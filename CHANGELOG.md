@@ -2,25 +2,35 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - unreleased
 
 ### Added
-- English web interface, with Vietnamese kept as an option. The language is `settings.lang` when set, else the browser language (`vi*` gives Vietnamese, anything else English); the switch is in Settings > Appearance and saves `settings.lang` like any other change. Dates, numbers and the `<html lang>` follow it. All interface text lives in `ui/i18n/en.js` and `ui/i18n/vi.js`.
-
-- Today: the upcoming charges block leads with the total in the report currency, the split by card with share bars, and one row per charge; the nearest charge is tinted and has a countdown chip. Plans, Domains, Ledger and Today now show two aligned money columns, "Original" (the provider's own currency) and "≈ <report currency>", and the converted column adds up to the total shown. With no exchange rate the cell says so and the total gets "≥".
-- Today: the right column is "AI quota" for every provider that has usage readings (`usageStatus(db, accountId, nowMs)` in the core, state `ready`, `low`, `limit` or `unknown`). With no readings it shows the next block that has data: payment cards, domains expiring, savings hints.
-- "Arrange page" on every page: drag blocks (or use the arrow keys on a handle), hide or show them, set each to 1, 2 or 3 columns. The layout is saved as `settings.ui.layout[page]` through the normal write path, and `validate` checks its shape. "Reset to default" removes it. A layout that is broken, or names a block that no longer exists, falls back to the default for that page.
-- Payment cards and Domains expiring are normal Today blocks (arrangeable, hideable); a block can sit under another in the same column. In arrange mode the handle, eye and 1/2/3 sit in each block's own header. A row that no longer fits shares its row instead of leaving an empty slot, and Done saves the layout at once.
-- "What you track": the app follows what you track. Seven groups (apps, AI, domains, bills, insurance, memberships, loans) plus groups of your own; `settings.tracking = { groups, custom: [{ id: "grp_...", name }] }`, set in Settings. The sidebar shows AI and Domains only when that group is on, gives each other group on a page (Plans filtered to it, with one filter chip per group), and says what is hidden. Today leaves out the blocks of a hidden group. Hiding changes no data and the Ledger still counts the money paid. With no setting, `core.trackingOf(db)` turns on every group that has data and writes nothing.
-- Plan categories `bill`, `insurance`, `membership` and `loan`; an optional `groupId` (a custom group) and `priceVaries: true` for a bill that changes every month (the price is a typical amount, totals that include it show "≈"). New validation codes `bad_tracking`, `bad_tracking_custom`, `duplicate_tracking_group`, `unknown_tracking_group`, `dangling_group`, `bad_price_varies`.
-- `core.convertColumn(db, entries, to)`: converts one table column and returns the rows and a total that add up exactly.
-- `stacktally summary` lists every account with usage readings (`usage` in `--json`), not only Claude.
+- English web interface, with Vietnamese as an option. The language is `settings.lang` when set, else the browser language (`vi*` gives Vietnamese, anything else English). Switch it in Settings > Appearance; it saves `settings.lang` like any other change. Dates, numbers and `<html lang>` follow it. All interface text lives in `ui/i18n/en.js` and `ui/i18n/vi.js`.
+- Any report currency. `settings.reportCurrency` is an ISO 4217 code and sets the currency of every total. `settings.fx` holds dated rate pairs such as `USD_VND` or `EUR_USD`; a conversion uses the pair, its inverse, or a cross through one shared currency, and a missing rate stays unknown. Settings has a report currency selector, a rate-pair editor and budgets in their own currency. The demo workspace reports in USD.
+- Today page redesign. The total of upcoming charges is the largest number on the page, split by card with share bars. The nearest charge leads the list and has a countdown chip. Plans, Domains, Ledger and Today show two aligned money columns, "Original" (the provider's own currency) and "≈ report currency", and the converted column adds up to the total above it. With no rate, the cell says so and the total gets "≥".
+- "AI quota" block for any provider that has usage readings (`core.usageStatus(db, accountId, nowMs)`, state `ready`, `low`, `limit` or `unknown`). With no readings, the right column shows the next block that has data: payment cards, domains expiring, savings hints. `stacktally summary` lists every account with usage readings (`usage` in `--json`).
+- Arrange page on every page: drag blocks (or use the arrow keys on a handle), hide or show them, and set each to 1, 2 or 3 columns. The layout is saved as `settings.ui.layout[page]` through the normal write path, and `validate` checks its shape. "Reset to default" removes it. A broken layout, or one naming a block that no longer exists, falls back to the default for that page. Payment cards and Domains expiring are normal Today blocks.
+- Tracking groups. `settings.tracking` picks what the app follows: apps, AI, domains, bills, insurance, memberships, loans, and groups of your own (`custom: [{ id: "grp_...", name }]`). The sidebar, Plans filters, chips and Today follow the groups that are on, and Settings has a "What you track" section. Hiding a group changes no data; its upcoming charges still show on Today, and the Ledger still counts the money paid. With no setting, `core.trackingOf(db)` turns on every group that has data and writes nothing.
+- Plan categories `bill`, `insurance`, `membership` and `loan`; an optional `groupId` (a custom group); `priceVaries: true` for a bill that changes every month (the price is a typical amount and totals that include it show "≈"). New validation codes: `bad_tracking`, `bad_tracking_custom`, `duplicate_tracking_group`, `unknown_tracking_group`, `dangling_group`, `bad_price_varies`.
+- Page titles that name the page, light and dark favicons, a web app manifest, and basic accessibility labels.
+- Onboarding illustrations for empty pages.
+- First-run setup: a five-step setup on an empty workspace; skippable; a demo workspace stays separate.
+- `core.convertColumn(db, entries, to)` converts one table column and returns rows and a total that add up exactly.
 
 ### Changed
-- The web UI writes the Vietnamese dong as the letter d with a stroke instead of the dong sign, whose underline made figures look like links.
+- Schema version 2. On load, `settings.budgets` items with `monthlyVND` become `{ monthly, currency }`, keeping the number in VND. Older files migrate on their own; a file saved by 0.2.0 has schema 2.
+- Report currency default: with no `settings.reportCurrency`, a workspace with any VND data stays in VND, a new one follows the currency most amounts use, else USD. Totals on a real VND workspace are unchanged (checked on 303 totals over 25 months).
+- Neutral money field names (`amount`, `total`, `monthly`). `core.toVND` is deprecated and kept until 0.3.
 - `core.claudeStatus` is now a thin alias of `usageStatus` and keeps its old state names; it is removed in 0.3. In `summary --json`, `claude` stays for one release; read `usage` instead.
-- The NameSilo logo is cropped to its mark so it is the same size as the other logos.
-- `validate` returns each error and warning as `{code, at, params}` instead of a Vietnamese sentence. The UI and the CLI write the sentence in their language, so an English CLI no longer prints Vietnamese validation messages. `validate --json` and `apply --json` now list these objects. Match hints, verification reasons and savings hints are codes too, and the core no longer holds the Vietnamese status labels (`core.L`, `core.COLL_NAME` are gone; `exportCols` takes the translator).
+- One money formatter (`Intl`) for the web UI and the CLI. Amounts never break across lines. "≈" marks only conversions and forecasts; "≥" marks totals with a missing price or rate.
+- The Vietnamese dong is written as the letter d with a stroke in the web UI instead of the dong sign, whose underline made figures look like links.
+- `validate` returns each error and warning as `{code, at, params}` instead of a Vietnamese sentence. The UI and the CLI write the sentence in their language, so an English CLI no longer prints Vietnamese validation messages. `validate --json` and `apply --json` list these objects. Match hints, verification reasons and savings hints are codes too, and the core no longer holds the Vietnamese status labels (`core.L` and `core.COLL_NAME` are gone; `exportCols` takes the translator).
+- The UI is split into plain ES modules (`ui/state.js`, `ui/render.js`, `ui/views/`, `ui/lib/` and others). The server serves `/lib/<name>.js` and `/views/<name>.js` (names `a-z0-9-` only).
+- Cards keep their content height outside Today's first row. The NameSilo logo is cropped to its mark so it matches the other logos.
+
+### Fixed
+- Layout: toolbars wrap instead of overflowing, "Export CSV" stays on the toolbar row, "(N charges)" never splits, long emails are cut with the full address on hover, and the backup note is one sentence.
+- Wording pass in both languages: one "Matched / Not matched" wording, "Unknown provider", shorter Ledger intro, "Chưa chốt" for an open renewal decision, and no doubled "Tháng" on month cards.
 
 ## [0.1.0] - 2026-12-07
 
@@ -58,5 +68,5 @@ First public version.
 - Edits made while a save is in flight are kept and saved next.
 - A missing `xdg-open` or `open` no longer crashes the CLI; the address is printed instead.
 
-[Unreleased]: https://github.com/vinclairvn/stacktally/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/vinclairvn/stacktally/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/vinclairvn/stacktally/releases/tag/v0.1.0
