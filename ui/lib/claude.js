@@ -6,11 +6,11 @@ import { L } from '../state.js';
 
 var CL_IC = { ready: 'check', low: 'alert', limited: 'alert', likely_reset: 'refresh', no_pct: 'search', no_data: 'search' };
 export function claudeCard(x, pick) {
-  var st = x.st, pct = st.pct, plan = x.sub ? (x.sub.tier || x.sub.plan) : null;
+  var st = x.st, pct = st.pct != null && isFinite(Number(st.pct)) ? Number(st.pct) : null, plan = x.sub ? (x.sub.tier || x.sub.plan) : null;
   var name = x.email ? x.email.address : (x.a.handle || x.a.id);
   var bar = pct == null ? '<div class="bar"><i style="width:0"></i></div><div class="pct"><span>' + (st.state === 'likely_reset' ? t('cl.past_reset', { date: fmtDT(st.lastResetAt) }) : t('cl.no_pct')) + '</span></div>' :
     '<div class="bar ' + (pct >= 90 ? 'red' : pct >= 75 ? 'amber' : 'green') + '"><i style="width:' + pct + '%"></i></div><div class="pct"><span>' + t('cl.used_week') + '</span><span class="num">' + pct + '%</span></div>';
-  var reset = st.resetAt ? '<div class="reset"><small>' + t(st.state === 'limited' || st.state === 'low' ? 'cl.reopens_in' : 'cl.resets_in') + '</small><span class="cd num" data-until="' + st.resetAt + '">' + countdown(st.resetAt) + '</span><small>' + wdName(core.vn(st.resetAt).wd) + ' ' + fmtDate(st.resetAt, false) + ' ' + d2(core.vn(st.resetAt).h) + ':' + d2(core.vn(st.resetAt).mi) + (st.estimated ? ' (' + t('cl.estimated') + ')' : '') + '</small></div>' : '<div class="reset"><small>' + t('cl.no_reset') + '</small></div>';
+  var reset = st.resetAt ? '<div class="reset"><small>' + t(st.state === 'limited' || st.state === 'low' ? 'cl.reopens_in' : 'cl.resets_in') + '</small><span class="cd num" data-until="' + (isFinite(Number(st.resetAt)) ? Number(st.resetAt) : 0) + '">' + countdown(st.resetAt) + '</span><small>' + wdName(core.vn(st.resetAt).wd) + ' ' + fmtDate(st.resetAt, false) + ' ' + d2(core.vn(st.resetAt).h) + ':' + d2(core.vn(st.resetAt).mi) + (st.estimated ? ' (' + t('cl.estimated') + ')' : '') + '</small></div>' : '<div class="reset"><small>' + t('cl.no_reset') + '</small></div>';
   var lr = st.obs && (st.obs.limitResets || []).filter(function (y) { return !y.expiresAt || core.parseT(y.expiresAt) > now(); });
   if (lr && lr.length) reset += '<div><span class="chip teal" title="' + h(t('cl.resets_title')) + '">' + h(tn('cl.resets_n', lr.length, { kind: lr[0].kind, date: fmtD(lr[0].expiresAt) })) + '</span></div>';
   var obs = st.obs ? t('cl.shot_date', { date: fmtD(st.obs.observedAt) }) + (st.obs._meta && st.obs._meta.status !== 'verified' ? ' · ' + t('cl.not_verified') : '') : t('cl.no_shot');

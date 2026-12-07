@@ -2,7 +2,7 @@ import { arrange } from '../arrange.js';
 import { CAT_CLS, spendChart } from '../lib/chart.js';
 import { pmChip } from '../lib/chips.js';
 import { blk, h, ic, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
-import { fmtD, fmtDate, fmtMoney, fmtRep, fmtShort, monthText, now, reportCurrency } from '../lib/format.js';
+import { fmtD, fmtDate, fmtMoney, fmtRep, fmtShort, monthText, now, partialNote, reportCurrency } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { pmLogo, provTile } from '../lib/logos.js';
 import { get, label, repCell, totalText, whyText } from '../lib/records.js';
@@ -62,10 +62,10 @@ export function vLedger() {
         if (r.recon === 'matched') return '<span class="chip green">' + ic('check') + L.recon.matched + '</span>';
         var cand = core.matchCandidates(S.db, r.src)[0];
         return '<span class="chip ' + (r.recon === 'disputed' ? 'red' : 'amber') + '">' + (L.recon[r.recon] || L.recon.unmatched) + '</span>' + (cand ? '<div style="margin-top:4px"><button class="btn sm" data-act="match" data-t="' + h(r.src.id) + '" data-s="' + h(cand.sub.id) + '" title="' + h(tr('led.match_with', { name: cand.sub.name, why: whyText(cand.why) })) + '">' + tr('dr.match') + '</button><small class="cand">' + h(cand.sub.name) + '</small></div>' : ''); } }],
-    total: function (rs) { var c = ledgerColumn(rs); return { what: '<b>' + tr('led.total') + '</b> <small>' + tn('tb.u.item', rs.length) + '</small>', rep: '<b class="num">' + h(totalText(c.total)) + '</b>' + (c.total.unknown ? '<small>' + tn('chart.tip_nofx', c.total.unknown) + '</small>' : '') }; },
+    total: function (rs) { var c = ledgerColumn(rs); return { what: '<b>' + tr('led.total') + '</b> <small>' + tn('tb.u.item', rs.length) + '</small>', rep: '<b class="num">' + h(totalText(c.total)) + '</b>' + (c.total.partial ? '<small>' + h(partialNote(c.total)) + '</small>' : '') + (c.total.unknown ? '<small>' + tn('chart.tip_nofx', c.total.unknown) + '</small>' : '') }; },
     bulk: [bulkSelect('ledger', 'scope', tr('bulk.scope'), [['business', L.scope.business], ['personal', L.scope.personal]])],
     empty: S.db.transactions.length || S.db.invoices.length ? 'led.empty_filter' : 'led.empty' });
-  B.push({ id: 'ledger', w: 3, html: blk(3, sectionHead('ledger', tr('led.paid'), rows.length, '', '<span class="sh-a" style="color:var(--text)">' + (f.m ? monthText(f.m) : tr('fmt.allMonths')) + ': <b class="num">' + h(totalText(ledgerColumn(rows).total)) + '</b></span>', null, 'money') + '<div class="tb" style="padding:0 18px">' + filters + '</div>' + toolbar('ledger', [], 'tb.u.item') + table, 'flat') });
+  B.push({ id: 'ledger', w: 3, html: blk(3, sectionHead('ledger', tr('led.paid'), rows.length, '', '<span class="sh-a" style="color:var(--text)">' + (f.m ? monthText(f.m) : tr('fmt.allMonths')) + ': <b class="num">' + h(totalText(ledgerColumn(rows).total)) + '</b>' + (ledgerColumn(rows).total.partial ? ' <small>' + h(partialNote(ledgerColumn(rows).total)) + '</small>' : '') + '</span>', null, 'money') + '<div class="tb" style="padding:0 18px">' + filters + '</div>' + toolbar('ledger', [], 'tb.u.item') + table, 'flat') });
   var profiles = S.db.settings.csvProfiles || [];
   B.push({ id: 'import', w: 3, html: '<details class="blk s3" id="csv-import"><summary>' + sectionHead('download', tr('led.import'), profiles.length || null, '') + '</summary>' + (profiles.length ? '<div class="filters" style="margin:8px 0 0"><select id="csvprof">' + profiles.map(function (p) { return '<option value="' + h(p.id) + '">' + h(p.bank || p.id) + '</option>'; }).join('') + '</select><label class="btn sm" style="cursor:pointer">' + tr('led.pick_csv') + '<input type="file" accept=".csv,.txt" id="csvfile" hidden></label><span class="muted">' + tr('led.import_again') + '</span></div>' :
     '<p class="muted" style="margin:8px 0 0">' + tr('led.no_profile') + '</p>') + '</details>' });

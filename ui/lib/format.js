@@ -18,8 +18,11 @@ export function fmtShort(n, o) { return money(n, repCur, Object.assign({ compact
 export function fmtAxis(v) { return money(v, repCur, { compact: true, bare: true, min: 1000 }); }
 // {amount, currency} in its own currency; no currency = the report currency
 export function fmtMoney(m, o) { return !m || m.amount == null ? '—' : money(m.amount, m.currency, o); }
-// the mark in front of a converted figure: "≥ " when some items had no rate or price, "≈ " when a rate was used, else nothing
-export function approx(r) { return r && r.unknown ? '≥ ' : r && r.estimated ? '≈ ' : ''; }
+// the mark in front of a converted figure: "≈ " for a partial result (a refund of unknown amount, so the real figure can be lower or higher),
+// "≥ " when some items had no rate or price, "≈ " when a rate was used, else nothing. A result without `partial` keeps the old behaviour.
+export function approx(r) { return r && r.partial ? '≈ ' : r && r.unknown ? '≥ ' : r && r.estimated ? '≈ ' : ''; }
+// the short note that goes with a partial figure; empty for any other
+export function partialNote(r) { return r && r.partial ? t('fmt.partial') : ''; }
 // "1 USD = 25,990 VND" from the pair key; the rate keeps up to 6 decimals
 export function fmtRate(key, rate) { return '1 ' + key.slice(0, 3) + ' = ' + Number(rate).toLocaleString(locale(), { maximumFractionDigits: 6 }) + ' ' + key.slice(4); }
 export function d2(n) { return (n < 10 ? '0' : '') + n; }

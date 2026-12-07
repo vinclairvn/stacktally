@@ -13,7 +13,7 @@ import { COLL_NAME, S } from './state.js';
 // each other group that is on (bills, insurance, memberships, loans, the user's own) opens Plans filtered to it.
 // An entry is [id, label, icon, href, on]; the label is a ready text.
 function navItems() {
-  var on = S.db ? groupsOn() : ['apps', 'ai', 'domains'], plan = S.view === 'subs' ? S.subsGroup || '' : '', own = on.filter(function (g) { return g !== 'apps' && g !== 'ai' && g !== 'domains'; }), out = [['today', t('nav.today'), 'today', '#/today', S.view === 'today']];
+  var on = S.db ? groupsOn() : ['apps', 'ai', 'domains'], plan = S.view === 'subs' ? S.subsGroup || '' : '', own = on.filter(function (g) { return BUILTIN.indexOf(g) >= 0 || CUSTOM_ID.test(g); }), out = [['today', t('nav.today'), 'today', '#/today', S.view === 'today']];
   if (on.indexOf('ai') >= 0) out.push(['ai', t('nav.ai'), 'ai', '#/ai', S.view === 'ai']);
   out.push(['subs', t('nav.subs'), 'subs', '#/subs/all', S.view === 'subs' && own.indexOf(plan) < 0]);
   own.forEach(function (g) { out.push(['g:' + g, groupName(g), groupIcon(g), '#/subs/' + g, S.view === 'subs' && plan === g]); });
@@ -27,6 +27,7 @@ function hiddenLine() {
   var names = off.map(groupName);
   return '<div class="nav-hidden" title="' + h(t('trk.hidden', { names: names.join(', ') })) + '"><span>' + h(names.length > 1 ? tn('trk.hidden_c', names.length) : t('trk.hidden', { names: names[0] })) + '</span> <a href="#/settings/track">' + h(t('trk.manage')) + '</a></div>';
 }
+var BUILTIN = ['bills', 'insurance', 'memberships', 'loans'], CUSTOM_ID = /^grp_[a-z0-9_-]+$/; // a group link is built only from a built-in group or a well-formed custom id
 var NAV_OF = { verify: 'today', cards: 'ledger', txns: 'ledger' };
 function tasksNow(c, groups) { return (groups || todoGroups()).reduce(function (s, g) { return s + g.items.length; }, 0) + (c.verify ? 1 : 0) + (c.unmatched ? 1 : 0); }
 // For the browser tab: how many to-dos are open, and whether one is red (a red to-do group or a red concentration risk).
@@ -35,7 +36,7 @@ export function shell(inner) {
   var c = S.db ? counts() : null, theme = document.documentElement.dataset.theme;
   var nav = navItems().map(function (n) {
     var nT = c && n[0] === 'today' ? tasksNow(c) : 0, b = nT ? '<span class="badge">' + nT + '</span>' : c && n[0] === 'ledger' && c.unmatched ? '<span class="badge">' + c.unmatched + '</span>' : '';
-    return '<a href="' + n[3] + '" title="' + h(n[1]) + '" class="' + (n[4] ? 'on' : '') + '"' + (n[4] ? ' aria-current="page"' : '') + '>' + ic(n[2]) + '<span>' + h(n[1]) + '</span>' + b + '</a>';
+    return '<a href="' + h(n[3]) + '" title="' + h(n[1]) + '" class="' + (n[4] ? 'on' : '') + '"' + (n[4] ? ' aria-current="page"' : '') + '>' + ic(n[2]) + '<span>' + h(n[1]) + '</span>' + b + '</a>';
   }).join('');
   var conn = S.mode === 'rw' ? '<span class="dot ok" title="' + h(t('shell.running_title')) + '"></span><span class="lbl">' + h(t('shell.running', { name: dataName() })) + '</span>' : S.mode === 'ro' ? '<span class="dot warn" title="' + h(t('shell.ro_title')) + '"></span><span class="lbl">' + h(t('shell.ro')) + '</span>' : '<span class="dot bad" title="' + h(t('shell.off_title')) + '"></span><span class="lbl">' + h(t('shell.off')) + '</span>';
   var saveState = !S.db ? '' : S.saving ? '<span class="muted">' + t('shell.saving') + '</span>' : S.pending.length ? (S.mode === 'rw' ? '<span class="chip amber">' + tn('shell.pending', S.pending.length) + '</span><button class="btn sm' + (S.arrange ? '' : ' pri') + '" data-act="save">' + t('shell.save') + '</button>' : '<span class="chip amber">' + tn('shell.unwritten', S.pending.length) + '</span><button class="btn sm pri" data-act="export">' + ic('download') + t('shell.export') + '</button>') : '<span class="chip green"><span class="dot ok"></span>' + t('shell.saved') + '</span>';

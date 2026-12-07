@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { core } from '../src/core/index.js';
 const T = (s) => core.parseT(s);
-import { moveStep, moveTo, normalizeLayout, packRows, savedFor, setHidden, setWidth, uiWith } from '../ui/lib/layout.js';
+import { keepUnknown, moveStep, moveTo, normalizeLayout, packRows, savedFor, setHidden, setWidth, stackGroups, uiWith } from '../ui/lib/layout.js';
 
 const DEFS = [{ id: 'hero', w: 2 }, { id: 'ai', w: 1 }, { id: 'k1', w: 1 }, { id: 'k2', w: 1 }, { id: 'k3', w: 1 }];
 const ids = (l) => l.map((b) => b.id).join(',');
@@ -24,6 +24,23 @@ test('layout: a broken or unknown layout falls back, a gone block is dropped, a 
   assert.equal(l[0].w, 3);
   assert.equal(l[1].w, 2, 'a bad width falls back to the default width');
   assert.equal(l[1].hidden, true);
+});
+
+test('layout: saved ids named like Object members are unknown ids, not blocks (Today must not break on them)', () => {
+  const saved = JSON.parse('[{"id":"constructor","w":2},{"id":"__proto__","w":1},{"id":"toString","w":3},{"id":"hasOwnProperty"},{"id":"k2","w":3},{"id":"valueOf","hidden":true}]');
+  const l = normalizeLayout(saved, DEFS);
+  assert.equal(ids(l), 'k2,hero,ai,k1,k3', 'only the real block keeps its saved place');
+  assert.equal(l[0].w, 3);
+  assert.ok(l.every((b) => b.hidden === false));
+  // the same steps the page takes with the result: group the visible blocks, pack the rows, look the blocks up by id
+  const by = Object.create(null); DEFS.forEach((d) => { by[d.id] = d; });
+  const rows = packRows(stackGroups(l.filter((b) => !b.hidden).map((b) => ({ id: b.id, w: b.w, stack: by[b.id].stack === true }))));
+  assert.equal(rows.flat().length, DEFS.length);
+  // the entries of blocks the page did not build are kept as they are, in their own place, and nothing is read from the object prototype
+  const built = l.map((b) => ({ id: b.id, w: b.w, hidden: b.hidden }));
+  assert.deepEqual(keepUnknown(saved, built).map((b) => b.id).sort(), ['__proto__', 'ai', 'constructor', 'hasOwnProperty', 'hero', 'k1', 'k2', 'k3', 'toString', 'valueOf']);
+  assert.equal(Object.getPrototypeOf(keepUnknown(saved, built)[0]), Object.prototype);
+  assert.equal(savedFor({ layout: { constructor: [{ id: 'hero' }] } }, 'toString'), null);
 });
 
 test('layout: a row that no longer fits pushes the block to the next row', () => {

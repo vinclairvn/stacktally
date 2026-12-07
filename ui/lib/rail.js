@@ -3,7 +3,7 @@ import { blk, h, ic, lrow, okLine, sectionHead, shLink } from './dom.js';
 import { countdown, fmtDate, fmtShort, now } from './format.js';
 import { t as tr } from './i18n.js';
 import { logoImg, logoOf, pmLogo, provTile } from './logos.js';
-import { get } from './records.js';
+import { cardExp, get } from './records.js';
 import { fitCount } from './layout.js';
 import { startedBlock } from './started.js';
 import { groupOn } from './tracking.js';
@@ -29,12 +29,12 @@ function quotaRows() {
   return order.map(function (k) { var g = by[k]; g.rows.sort(function (x, y) { return (ORDER[x.u.state] - ORDER[y.u.state]) || ((x.u.resetAt || 0) - (y.u.resetAt || 0)); }); return g; });
 }
 function quotaRow(r) {
-  var u = r.u, tone = u.state === 'ready' ? 'green' : u.state === 'low' ? 'amber' : u.state === 'limit' ? 'red' : '', pct = u.pct;
+  var u = r.u, tone = u.state === 'ready' ? 'green' : u.state === 'low' ? 'amber' : u.state === 'limit' ? 'red' : '', pct = u.pct != null && isFinite(Number(u.pct)) ? Number(u.pct) : null, until = Number(u.resetAt); // numbers are coerced, a stored value never reaches the HTML as text
   var full = [u.observedAt != null ? tr('aiq.recorded', { ago: ago(u.observedAt) }) : null, u.resetAt ? tr('aiq.resets_in', { cd: countdown(u.resetAt) }) : null].filter(Boolean).join(' · ');
-  var meta = [u.resetAt ? tr('aiq.resets_in', { cd: '<span class="cd num" data-until="' + u.resetAt + '">' + h(countdown(u.resetAt)) + '</span>' }) : null, u.observedAt != null ? ago(u.observedAt) : null].filter(Boolean).join(' · ');
+  var meta = [u.resetAt ? tr('aiq.resets_in', { cd: '<span class="cd num" data-until="' + (isFinite(until) ? until : 0) + '">' + h(countdown(u.resetAt)) + '</span>' }) : null, u.observedAt != null ? ago(u.observedAt) : null].filter(Boolean).join(' · ');
   // line 1: who + plan, state chip; line 2: % bar, the % itself, when it resets and how old the reading is
   return '<div class="aq-r" data-open="accounts:' + h(r.a.id) + '" title="' + h(full) + '"><div class="aq-who"><b title="' + h(r.name) + '">' + h(r.name) + '</b>' + (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div><span class="chip ' + tone + '">' + h(L.cl[u.detail] || u.state) + '</span>' +
-    '<div class="aq-l2"><div class="bar ' + tone + '"><i style="width:' + (pct == null ? 0 : Math.min(100, pct)) + '%"></i></div><span class="num aq-pct">' + (pct == null ? '—' : pct + '%') + '</span><small class="aq-meta">' + meta + '</small></div></div>';
+    '<div class="aq-l2"><div class="bar ' + tone + '"><i style="width:' + (pct == null ? 0 : Math.max(0, Math.min(100, pct))) + '%"></i></div><span class="num aq-pct">' + (pct == null ? '—' : h(pct + '%')) + '</span><small class="aq-meta">' + meta + '</small></div></div>';
 }
 function quotaBlock() {
   var groups = quotaRows(); if (!groups.length) return null;
@@ -52,7 +52,7 @@ function cardsBlock() {
   var ix = core.index(S.db);
   S.db.domains.forEach(function (d) { if (d.status !== 'active' || d.autoRenew === false || !d.paymentMethodId || !d.renewalPrice || core.billedByPlan(ix, d)) return; var v = core.toReport(S.db, d.renewalPrice, null, cur); if (v.amount) per[d.paymentMethodId] = (per[d.paymentMethodId] || 0) + v.amount / 12; });
   var rows = pms.slice().sort(function (a, b) { return (per[b.id] || 0) - (per[a.id] || 0); }).map(function (p) {
-    var exp = p.expMonth && p.expYear ? tr('fb.card_expires', { date: (p.expMonth < 10 ? '0' : '') + p.expMonth + '/' + p.expYear }) : '';
+    var exp = cardExp(p) ? tr('fb.card_expires', { date: cardExp(p) }) : '';
     return lrow('<span class="logo">' + pmLogo(p) + '</span>', h(p.label), h(exp), per[p.id] ? '<b class="num">' + h(fmtShort(per[p.id])) + '</b><small>' + h(tr('today.per_month')) + '</small>' : '<small>' + tr('fb.card_none') + '</small>', 'paymentMethods:' + p.id);
   }).join('');
   return { cls: '', head: sectionHead('cards', tr('fb.cards'), pms.length, '', shLink('#/ledger', tr('nav.ledger'))), body: rows };

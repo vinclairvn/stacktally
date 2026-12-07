@@ -1,10 +1,10 @@
 import { autoChip, dueChip, fieldChip, metaChip } from './lib/chips.js';
 import { claudeCard } from './lib/claude.js';
 import { copyable, extBtn, h, ic, sectionHead } from './lib/dom.js';
-import { d2, fmtD, fmtDT, fmtDate, fmtMoney, fmtRep, isEmpty, now, reportCurrency } from './lib/format.js';
+import { fmtD, fmtDT, fmtDate, fmtMoney, fmtRep, isEmpty, now, reportCurrency } from './lib/format.js';
 import { has, t, tn } from './lib/i18n.js';
 import { logoOf, pmLogo, provTile } from './lib/logos.js';
-import { RES_IC, get, label, link, subUrl, whyText } from './lib/records.js';
+import { RES_IC, cardExp, get, label, link, subUrl, whyText } from './lib/records.js';
 import { groupName } from './lib/tracking.js';
 import { COLL_NAME, L, S } from './state.js';
 
@@ -30,7 +30,7 @@ function showVal(c, f, r) {
   if (ty === 'ref') return link(f[2], v);
   if (ty === 'refs') return v.map(function (x) { return link(f[2], x); }).join(', ');
   if (ty === 'enum') return h(L[f[2]][v] || v);
-  if (ty === 'money') return h(fmtMoney(v)) + (v.amount && v.currency && v.currency !== reportCurrency() ? ' <span class="muted">≈ ' + fmtRep(core.toReport(S.db, v, null, reportCurrency()).amount) + '</span>' : '');
+  if (ty === 'money') return h(fmtMoney(v)) + (v.amount && v.currency && v.currency !== reportCurrency() ? ' <span class="muted">≈ ' + h(fmtRep(core.toReport(S.db, v, null, reportCurrency()).amount)) + '</span>' : '');
   if (ty === 'date') return fmtD(v);
   if (ty === 'datetime') return fmtDT(core.parseT(v));
   if (ty === 'bool' || ty === 'check') return v ? t('yes') : t('no');
@@ -65,11 +65,11 @@ function drawerHead(c, r) {
   var sl = L[STATUS_L[c]], stc = r.status && sl ? '<span class="chip ' + (['active', 'paid', 'on'].indexOf(r.status) >= 0 ? 'green' : ['canceling', 'unknown'].indexOf(r.status) >= 0 ? 'amber' : ['restricted', 'suspended', 'expired'].indexOf(r.status) >= 0 ? 'red' : '') + '">' + h(sl[r.status] || r.status) + '</span>' : '';
   var price = '';
   if (c === 'subscriptions') { var m = r.expectedRenewal || r.price, nr = core.parseT(r.nextRenewalAt), v = m && m.amount && m.currency && m.currency !== reportCurrency() ? core.toReport(S.db, m, null, reportCurrency()).amount : null;
-    price = (m ? '<b class="num">' + h(fmtMoney(m)) + '</b><small>' + (r.cycle ? '/ ' + h(r.cycle === 'term' ? tn('fmt.months', r.termMonths) : L.cycle[r.cycle] || r.cycle) : '') + (v != null ? ' ≈ ' + fmtRep(v) : '') + '</small>' : '') + (nr ? '<span class="chip teal">' + t('dr.renews', { date: fmtDate(nr) }) + '</span>' + dueChip(nr) : ''); }
+    price = (m ? '<b class="num">' + h(fmtMoney(m)) + '</b><small>' + (r.cycle ? '/ ' + h(r.cycle === 'term' ? tn('fmt.months', r.termMonths) : L.cycle[r.cycle] || r.cycle) : '') + (v != null ? ' ≈ ' + h(fmtRep(v)) : '') + '</small>' : '') + (nr ? '<span class="chip teal">' + t('dr.renews', { date: fmtDate(nr) }) + '</span>' + dueChip(nr) : ''); }
   if (c === 'domains') { var e = core.parseT(r.expiresAt); price = (r.renewalPrice ? '<b class="num">' + h(fmtMoney(r.renewalPrice)) + '</b><small>' + t('dr.per_year') + '</small>' : '<small>' + t('dr.no_price') + '</small>') + (e ? '<span class="chip teal">' + t('dr.expires', { date: fmtDate(e) }) + '</span>' + dueChip(e) : '') + autoChip(r); }
   if (c === 'transactions') price = (r.original ? '<b class="num">' + h(fmtMoney(r.original)) + '</b>' : '') + (r.chargedVND != null ? '<small>' + t('dr.bank_charged', { v: h(fmtMoney({ amount: r.chargedVND, currency: 'VND' })) }) + '</small>' : '');
   if (c === 'invoices') price = r.total ? '<b class="num">' + h(fmtMoney(r.total)) + '</b>' : '';
-  if (c === 'paymentMethods') price = r.expMonth ? '<small>' + t('dr.card_expires', { date: d2(r.expMonth) + '/' + r.expYear }) + '</small>' : '';
+  if (c === 'paymentMethods') price = cardExp(r) ? '<small>' + h(t('dr.card_expires', { date: cardExp(r) })) + '</small>' : '';
   return '<div class="dh">' + logo + '<div class="kind">' + h(COLL_NAME[c]) + '</div><h2>' + h(label(c, r)) + stc + '</h2></div>' + (price ? '<div class="dprice">' + price + '</div>' : '');
 }
 export function drawer() {
@@ -82,7 +82,7 @@ export function drawer() {
   var m = r._meta || {}, adv = kv(restOf(c));
   if (c !== 'evidence') adv += '<h3 style="margin:12px 0 4px">' + t('dr.sources') + ' ' + metaChip(r) + '</h3><ul class="mini">' + (m.sources || []).map(function (e) { var ev = get('evidence', e); return '<li data-open="evidence:' + h(e) + '"><span>' + h(ev ? (ev.note || ev.ref) : e) + '</span><small>' + h(ev ? fmtD(ev.capturedAt) : '') + '</small>' + (ev && /^imports\//.test(ev.ref || '') ? extBtn(ev.ref, t('dr.open_source', { ref: ev.ref })) : '') + '</li>'; }).join('') + '</ul><p class="muted" style="font-size:13px">' + t('dr.first_seen', { date: fmtDT(core.parseT(m.capturedAt)) }) + (m.verifiedAt ? ' · ' + t('dr.verified_at', { date: fmtDT(core.parseT(m.verifiedAt)) }) : '') + '</p>';
   var hist = S.db.audit.filter(function (a) { return a.ref === r.id; }).slice(-12).reverse();
-  if (hist.length) adv += '<h3 style="margin:12px 0 4px">' + t('dr.history') + '</h3><ul class="mini">' + hist.map(function (a) { return '<li><span class="num">' + fmtDT(core.parseT(a.at)) + '</span><span>' + (a.op === 'create' ? t('dr.h_create') : a.op === 'delete' ? t('dr.h_delete') : t('dr.h_edit') + ' ' + (a.after && typeof a.after === 'object' ? Object.keys(a.after).join(', ') : '')) + (a.note ? ' — ' + h(a.note) : '') + '</span><small>' + h(a.by === 'ui' ? t('dr.by_ui') : a.by) + '</small></li>'; }).join('') + '</ul>';
+  if (hist.length) adv += '<h3 style="margin:12px 0 4px">' + t('dr.history') + '</h3><ul class="mini">' + hist.map(function (a) { return '<li><span class="num">' + fmtDT(core.parseT(a.at)) + '</span><span>' + h(a.op === 'create' ? t('dr.h_create') : a.op === 'delete' ? t('dr.h_delete') : t('dr.h_edit') + ' ' + (a.after && typeof a.after === 'object' ? Object.keys(a.after).join(', ') : '')) + (a.note ? ' — ' + h(a.note) : '') + '</span><small>' + h(a.by === 'ui' ? t('dr.by_ui') : a.by) + '</small></li>'; }).join('') + '</ul>';
   adv += '<p class="muted" style="font-size:12px;margin:8px 0 0">' + t('dr.record_id') + ' <code>' + h(r.id) + '</code></p>';
   body += '<details class="dsec"><summary>' + sectionHead('settings', t('dr.advanced'), null, '', null, null, 'data') + '</summary>' + adv + '</details>';
   var pay = c === 'subscriptions' ? core.safeUrl(subUrl(r)) : c === 'domains' ? core.safeUrl((get('providers', r.registrarId) || {}).billingUrl) : null;
@@ -91,7 +91,7 @@ export function drawer() {
 }
 function related(c, r) {
   var out = '';
-  function list(title, coll, items) { if (!items.length) return ''; return '<div class="sec"><h3>' + h(title) + ' <span class="chip">' + items.length + '</span></h3><ul class="mini">' + items.map(function (x) { return '<li data-open="' + coll + ':' + h(x.id) + '">' + h(label(coll, x)) + '<small>' + (x.status ? (L.sub[x.status] || L.acct[x.status] || '') : x.recon ? L.recon[x.recon] : '') + '</small></li>'; }).join('') + '</ul></div>'; }
+  function list(title, coll, items) { if (!items.length) return ''; return '<div class="sec"><h3>' + h(title) + ' <span class="chip">' + items.length + '</span></h3><ul class="mini">' + items.map(function (x) { return '<li data-open="' + coll + ':' + h(x.id) + '">' + h(label(coll, x)) + '<small>' + h(x.status ? (L.sub[x.status] || L.acct[x.status] || '') : x.recon ? L.recon[x.recon] : '') + '</small></li>'; }).join('') + '</ul></div>'; }
   var db = S.db;
   if (c === 'emails') { out += list(t('dr.rel_accounts_email'), 'accounts', db.accounts.filter(function (a) { return a.loginEmailId === r.id || a.recoveryEmailId === r.id; })); out += list(t('dr.rel_plans_of_accounts'), 'subscriptions', db.subscriptions.filter(function (s) { var a = get('accounts', s.accountId); return a && a.loginEmailId === r.id; })); }
   if (c === 'accounts') {
