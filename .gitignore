@@ -1,0 +1,14 @@
+# never commit a real data workspace
+data/
+backups/
+imports/
+receipts/
+exports/
+.stacktally/
+tmp/
+*.env
+.env*
+node_modules/
+*.log
+/logos/
+dist/

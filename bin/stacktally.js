@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+// stacktally CLI. `stacktally` = start the local server and open the browser.
+// Data workspace: --data <dir>, else STACKTALLY_DATA, else %LOCALAPPDATA%\StackTally (~/.stacktally elsewhere).
+// When the server for that workspace is running, writes go through it; otherwise the CLI takes the file lock itself.
+// All text goes through src/i18n/cli.js (en, vi): workspace settings.lang, else STACKTALLY_LANG, else en.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { core } from '../src/core/index.js';
+import { defaultDataDir, ensureWorkspace, migrateLegacy, readDb, applyAndWrite, paths, workspaceInfo, listBackups, langOf } from '../src/server/store.js';
+import { createServer, findRunning, DEFAULT_PORT } from '../src/server/server.js';
+import { addLogo, findLogo, slugOf } from '../src/server/logos.js';
+import { buildDemo, demoDir, isDemoWorkspace, DemoError } from '../src/demo.js';
+import { translator, fmtVND } from '../src/i18n/cli.js';
+
+const VALUE_FLAGS = ['data', 'port', 'by', 'ev', 'from', 'to', 'card', 'out', 'slug', 'file', 'color'];
+
+function parse(argv) {
+  const out = { _: [], flags: {} };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) { const k = a.slice(2); const nx = argv[i + 1]; if (VALUE_FLAGS.includes(k)) { out.flags[k] = nx; i++; } else out.flags[k] = true; }
+    else out._.push(a);
+  }
+  return out;
+}
+
+// A missing xdg-open or open must never crash the CLI: the address is printed instead.
+function openBrowser(url, onFail) {
+  const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  try {
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+    child.on('error', onFail);
+    child.unref();
+  } catch { onFail(); }
+}
+
+async function write(dir, ops, by, baseRev, t) {
+  const run = await findRunning(dir);
+  if (run) {
+    const r = await fetch(`http://127.0.0.1:${run.port}/api/ops`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-stacktally': '1', 'x-stacktally-token': run.token }, body: JSON.stringify({ ops, baseRev, by: 'cli' }) });
+    const j = await r.json();
+    if (r.status !== 200) throw new Error(j.error || t('serverStatus', { status: r.status }));
+    return { rev: j.rev, changes: j.changes, via: 'server' };
+  }
+  const out = applyAndWrite(dir, ops, by, baseRev);
+  return { rev: out.db.meta.revision, changes: out.changes.length, via: 'file' };
+}
+
+// Exports never replace a file and never land inside the workspace's data, backups or server-state folders.
+function checkExportTarget(dir, out, t) {
+  const real = (p) => { let cur = path.resolve(p); const rest = []; while (!fs.existsSync(cur)) { const up = path.dirname(cur); if (up === cur) break; rest.unshift(path.basename(cur)); cur = up; } return path.join(fs.realpathSync(cur), ...rest); };
+  const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const p = paths(dir), target = norm(real(out));
+  for (const guarded of [path.dirname(p.data), p.backups, p.state]) {
+    const rel = path.relative(norm(real(guarded)), target);
+    if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) throw new Error(t('exportInside', { dir: guarded }));
+  }
+  if (fs.existsSync(out)) throw new Error(t('exportExists', { file: out }));
+}
+
+// Start the server for `dir` and keep running. `demo` = the fictional workspace was just built (or is already running).
+async function serve(dir, a, t, cmd) {
+  ensureWorkspace(dir);
+  const noOpen = !!a.flags['no-open'], openFail = (url) => () => console.log(t('openFailed', { url }));
+  const run = await findRunning(dir);
+  if (run) {
+    const url = `http://127.0.0.1:${run.port}/`;
+    console.log(t('alreadyRunning', { url }));
+    if (cmd !== 'start' && !noOpen) openBrowser(url, openFail(url));
+    return;
+  }
+  const srv = createServer(dir);
+  const port = await srv.start(a.flags.port ? +a.flags.port : DEFAULT_PORT);
+  const url = `http://127.0.0.1:${port}/`;
+  console.log(t('started', { url, dir }));
+  if (cmd === 'demo') console.log(t('startedDemo', { dir }));
+  if (!noOpen) openBrowser(url, openFail(url));
+  const bye = () => srv.close(() => process.exit(0));
+  process.on('SIGINT', bye); process.on('SIGTERM', bye);
+}
+
+async function main(argv) {
+  const a = parse(argv), cmd = a._[0] || 'open', rest = a._.slice(1), json = !!a.flags.json;
+  const dir = path.resolve(a.flags.data || (cmd === 'demo' ? demoDir() : defaultDataDir()));
+  const say = (obj, text) => { if (json) console.log(JSON.stringify(obj, null, 2)); else console.log(text); };
+  if (cmd === 'help' || a.flags.help) { console.log(translator(langOf(dir))('help')); return; }
+
+  if (cmd === 'demo') {
+    const t0 = translator(langOf(dir));
+    // a running workspace is reused only when it is a demo; otherwise it is real data and the command stops
+    if (await findRunning(dir)) { if (!isDemoWorkspace(dir)) throw new DemoError(t0('demoReal', { dir })); }
+    else { const r = buildDemo(dir); console.log(t0('demoBuilt', { file: r.file, n: r.records })); }
+    return serve(dir, a, translator(langOf(dir)), 'demo');
+  }
+  if (cmd !== 'stop' && cmd !== 'status') migrateLegacy(dir);
+  const lang = langOf(dir), t = translator(lang), money = (n) => fmtVND(lang, n);
+  const fmtT = (ms) => (ms == null ? '—' : core.isoVN(ms).slice(0, 16).replace('T', ' '));
+
+  if (cmd === 'open' || cmd === 'start') return serve(dir, a, t, cmd);
+  if (cmd === 'stop') {
+    const run = await findRunning(dir);
+    if (!run) return say({ running: false }, t('notRunning'));
+    await fetch(`http://127.0.0.1:${run.port}/api/shutdown`, { method: 'POST', headers: { 'x-stacktally': '1', 'x-stacktally-token': run.token } });
+    return say({ stopped: true, port: run.port }, t('stopped', { port: run.port }));
+  }
+  if (cmd === 'status') {
+    const run = await findRunning(dir);
+    return say({ running: !!run, port: run ? run.port : null, dataDir: dir }, run ? t('statusRunning', { port: run.port, dir }) : t('statusStopped', { dir }));
+  }
+
+  if (!fs.existsSync(paths(dir).data)) { console.error(t('noData', { dir })); process.exitCode = 2; return; }
+  const { db, ok, errors } = readDb(dir), now = Date.now();
+  if (core.COLLECTIONS.some((k) => !Array.isArray(db[k]))) { console.error([t('badShape')].concat(core.COLLECTIONS.filter((k) => !Array.isArray(db[k])).map((c) => t('notArray', { c }))).join('\n')); process.exitCode = 1; return; }
+
+  if (cmd === 'doctor') {
+    const info = workspaceInfo(dir), run = await findRunning(dir), major = +process.versions.node.split('.')[0];
+    const checks = [
+      [t('doctorNode'), major >= 22, process.versions.node],
+      [t('doctorValid'), ok, ok ? t('doctorRevision', { rev: db.meta.revision }) : errors.slice(0, 3).join('; ')],
+      [t('doctorBackups'), info.backups > 0, t('doctorBackupsN', { n: info.backups })],
+      [t('doctorEnv'), !info.hasEnvFile, info.hasEnvFile ? t('doctorEnvBad') : 'ok'],
+      [t('doctorServer'), true, run ? t('doctorServerOn', { port: run.port }) : t('doctorServerOff')]];
+    if (json) return console.log(JSON.stringify({ dataDir: dir, checks: checks.map(([name, pass, detail]) => ({ name, pass, detail })) }, null, 2));
+    console.log(t('doctorData', { dir })); checks.forEach(([n, p, d]) => console.log(`${p ? t('doctorOk') : t('doctorFail')} ${n}: ${d}`));
+    process.exitCode = checks.every((c) => c[1]) ? 0 : 1; return;
+  }
+  if (cmd === 'validate') {
+    const v = core.validate(db);
+    if (json) { console.log(JSON.stringify({ ok: v.ok, revision: db.meta.revision, errors: v.errors, warnings: v.warnings }, null, 2)); process.exitCode = v.ok ? 0 : 1; return; }
+    v.errors.forEach((e) => console.log(t('tagError') + e)); v.warnings.forEach((e) => console.log(t('tagWarn') + e));
+    console.log(`${v.ok ? 'OK' : 'FAIL'} revision=${db.meta.revision} ${core.COLLECTIONS.map((c) => `${c}=${db[c].length}`).join(' ')}`);
+    process.exitCode = v.ok ? 0 : 1; return;
+  }
+  if (cmd === 'apply') {
+    const file = rest[0]; if (!file) throw new Error(t('missingOps'));
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')), ops = Array.isArray(raw) ? raw : raw.ops, by = a.flags.by || 'cli';
+    const res = core.applyOps(db, ops, by, now), v = core.validate(res.db);
+    const lines = res.changes.map((c) => `${c.op.padEnd(7)} ${c.c || 'settings'} ${c.id || c.key}${c.fields ? ' [' + c.fields.join(',') + ']' : ''}`);
+    if (!v.ok) { say({ ok: false, errors: v.errors }, lines.concat(v.errors.map((e) => t('tagError') + e)).join('\n')); process.exitCode = 1; return; }
+    if (a.flags.dry || !res.changes.length) return say({ ok: true, dry: !!a.flags.dry, changes: res.changes.length }, lines.concat([a.flags.dry ? t('dryResult', { n: res.changes.length }) : t('noChanges')]).join('\n'));
+    const w = await write(dir, ops, by, db.meta.revision, t);
+    return say({ ok: true, revision: w.rev, changes: w.changes, via: w.via }, lines.concat([t('written', { rev: w.rev, n: w.changes, via: w.via })]).join('\n'));
+  }
+  if (cmd === 'find') {
+    const q = rest.join(' ').toLowerCase(), hits = [];
+    core.COLLECTIONS.filter((c) => c !== 'audit').forEach((c) => db[c].forEach((r) => { if (JSON.stringify(r).toLowerCase().includes(q)) hits.push({ c, id: r.id, rec: Object.fromEntries(Object.entries(r).filter(([k]) => k !== '_meta')) }); }));
+    return say(hits, hits.map((x) => `${x.c}\t${x.id}\t${JSON.stringify(x.rec)}`).join('\n') || t('nothing'));
+  }
+  if (cmd === 'risks') {
+    const r = core.concentrationRisks(db, now, workspaceInfo(dir));
+    return say(r.map((x) => ({ kind: x.kind, level: x.level, n: x.n || null })), r.map((x) => `${x.level.toUpperCase().padEnd(6)} ${x.kind}${x.n ? ' ×' + x.n : ''}${x.email ? ' ' + x.email.address : ''}${x.pm ? ' ' + x.pm.label : ''}`).join('\n') || t('noRisks'));
+  }
+  if (cmd === 'summary') {
+    const ix = core.index(db), p = core.vn(now), rec = core.recurring(db), f = core.forecastMonth(db, p.y, p.m, now);
+    const claude = db.accounts.filter((x) => x.platform === 'claude' || x.providerId === 'prov_anthropic').map((x) => { const s = core.claudeStatus(db, x.id, now), em = ix.emails[x.loginEmailId]; return { who: em ? em.address : x.handle || x.id, state: s.state, pct: s.pct, resetAt: s.resetAt }; });
+    const due = core.renewals(db, now, now + 30 * core.DAY).map((e) => ({ at: e.at, kind: e.kind, name: e.sub ? e.sub.name : e.domain.name, money: e.money, vnd: e.vnd }));
+    const risks = core.concentrationRisks(db, now, workspaceInfo(dir)).filter((x) => x.level !== 'info');
+    const obj = { revision: db.meta.revision, claude, due30: due, month: { spentVND: f.actualVND, forecastVND: f.totalVND, recurringMonthlyVND: rec.monthlyVND, recurringUnknown: rec.unknown }, verify: core.verificationQueue(db, now).length, risks: risks.map((x) => x.kind) };
+    if (json) return console.log(JSON.stringify(obj, null, 2));
+    console.log(t('sumHead', { rev: db.meta.revision, time: fmtT(now) }));
+    if (claude.length) { console.log('\n' + t('sumClaude')); claude.forEach((c) => console.log(`  ${c.who.padEnd(32)} ${c.state.padEnd(13)} ${c.pct != null ? c.pct + '%' : '  '} reset ${fmtT(c.resetAt)}`)); }
+    console.log('\n' + t('sumDue')); due.forEach((e) => console.log(`  ${fmtT(e.at).slice(0, 10)} ${e.kind.padEnd(16)} ${e.name.padEnd(30)} ${e.money ? e.money.amount + ' ' + e.money.currency : '—'} ≈ ${money(e.vnd)}`));
+    console.log('\n' + t('sumMonth', { m: p.m, spent: money(f.actualVND), forecast: (f.unknown ? '≥ ' : '') + money(f.totalVND), rec: (rec.unknown ? '≥ ' : '') + money(rec.monthlyVND) }) + (rec.unknown ? t('sumUnknown', { n: rec.unknown }) : ''));
+    console.log(t('sumVerify', { n: obj.verify, r: risks.length }));
+    return;
+  }
+  if (cmd === 'import-csv') {
+    const [profileId, file] = rest, profile = (db.settings.csvProfiles || []).find((x) => x.id === profileId);
+    if (!profile) throw new Error(t('noProfile', { id: profileId }));
+    const res = core.csvToOps(db, fs.readFileSync(file, 'utf8').replace(new RegExp('^' + String.fromCharCode(0xfeff)), ''), profile, a.flags.ev || null);
+    if (a.flags.dry || !res.ops.length) return say({ newTransactions: res.ops.length, skipped: res.skipped, dry: true }, t('csvDry', { n: res.ops.length, skipped: res.skipped.join(',') || t('csvNone') }));
+    const w = await write(dir, res.ops, 'cli', db.meta.revision, t);
+    return say({ newTransactions: res.ops.length, skipped: res.skipped, revision: w.rev }, t('csvWritten', { n: res.ops.length, rev: w.rev }));
+  }
+  if (cmd === 'match') {
+    const out = db.transactions.filter((x) => ['unmatched', 'possible', 'amount_mismatch'].includes(x.recon)).map((x) => ({ id: x.id, merchant: x.merchant, vnd: core.txnVND(db, x).vnd, candidates: core.matchCandidates(db, x).map((m) => ({ score: m.score, subscriptionId: m.sub.id, why: m.why })) }));
+    const dup = core.duplicateSuspects(db);
+    if (json) return console.log(JSON.stringify({ unmatched: out, duplicateSuspects: dup }, null, 2));
+    out.forEach((x) => { console.log(`${x.id} ${x.merchant} ${money(x.vnd)}`); x.candidates.forEach((m) => console.log(`   ${String(m.score).padStart(3)} ${m.subscriptionId} (${m.why.join(', ')})`)); });
+    dup.forEach((d) => console.log(t('dupSuspect', { pair: d.join(' ~ ') })));
+    return;
+  }
+  if (cmd === 'export') {
+    const view = rest[0], cols = core.exportCols(db, view);
+    if (!cols) throw new Error(t('noView', { view }));
+    let rows;
+    if (view === 'ledger') { rows = core.ledger(db, a.flags.from ? core.parseT(a.flags.from) : null, a.flags.to ? core.parseT(a.flags.to) : null); if (a.flags.card) rows = rows.filter((x) => x.paymentMethodId === a.flags.card); }
+    else rows = db[view];
+    const out = path.resolve(a.flags.out || path.join(dir, 'exports', `${view}${a.flags.from ? '_' + a.flags.from : ''}${a.flags.to ? '_' + a.flags.to : ''}.csv`));
+    checkExportTarget(dir, out, t);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    try { fs.writeFileSync(out, core.toCSV(rows, cols), { flag: 'wx' }); }
+    catch (e) { if (e.code === 'EEXIST') throw new Error(t('exportExists', { file: out })); throw e; }
+    const total = view === 'ledger' ? rows.reduce((s, x) => s + (x.vnd || 0), 0) : null;
+    return say({ rows: rows.length, totalVND: total, file: out }, t('exportDone', { n: rows.length, total: total != null ? t('exportTotal', { total: money(total) }) : '', file: out }));
+  }
+  if (cmd === 'inbox') {
+    const inbox = path.join(paths(dir).imports, 'inbox');
+    fs.mkdirSync(inbox, { recursive: true });
+    const files = fs.readdirSync(inbox).filter((f) => !f.startsWith('.')).map((f) => { const st = fs.statSync(path.join(inbox, f)); return { file: f, kb: Math.round(st.size / 1024), modified: fmtT(st.mtimeMs) }; });
+    return say(files, files.length ? files.map((f) => `${f.file}\t${f.kb} KB\t${f.modified}`).join('\n') + '\n' + t('inboxCount', { n: files.length }) : t('inboxEmpty'));
+  }
+  if (cmd === 'logo') {
+    const sub = rest[0];
+    // status codes are the same in every language; the text view translates them
+    const status = (p) => { const f = p.logo ? findLogo(dir, p.logo) : null; return p.logo ? (f ? f.where : 'missing_file') : (findLogo(dir, slugOf(p.name)) ? 'unlinked' : 'none'); };
+    const label = { missing_file: t('logoStMissing'), unlinked: t('logoStUnlinked'), none: t('logoStNone') };
+    if (sub === 'list') {
+      const rows = db.providers.map((p) => ({ id: p.id, name: p.name, logo: p.logo || null, status: status(p) }));
+      return say(rows, rows.map((r) => `${r.id.padEnd(24)} ${String(r.name).padEnd(24)} ${(r.logo || '—').padEnd(16)} ${label[r.status] || r.status}`).join('\n') + '\n' + t('logoListFooter', { n: rows.filter((r) => r.status === 'none' || r.status === 'missing_file').length, total: rows.length }));
+    }
+    if (sub === 'add') {
+      const q = rest.slice(1).join(' ').trim(); if (!q) throw new Error(t('logoNeedName'));
+      const matches = db.providers.filter((p) => p.id === q || String(p.name).toLowerCase() === q.toLowerCase());
+      if (matches.length > 1) throw new Error(t('logoAmbiguous', { n: matches.length, q }));
+      const prov = matches[0] || null, lines = [];
+      const res = await addLogo({ dir, lang, name: prov ? prov.name : q, slug: a.flags.slug, from: a.flags.from || 'simpleicons', file: a.flags.file, color: a.flags.color, force: !!a.flags.force, log: (m) => lines.push(m) });
+      lines.push(t('logoSaved', { file: res.file, color: res.color }));
+      let w = null;
+      if (!prov) lines.push(t('logoUnlinked', { q, slug: res.slug }));
+      else if (prov.logo !== res.slug) { w = await write(dir, [{ op: 'upsert', c: 'providers', id: prov.id, set: { logo: res.slug } }], 'cli', db.meta.revision, t); lines.push(t('logoLinked', { slug: res.slug, name: prov.name, rev: w.rev })); }
+      else lines.push(t('logoAlready', { name: prov.name, slug: res.slug }));
+      lines.push(t('logoTrademark'));
+      return say({ ok: true, provider: prov ? prov.id : null, slug: res.slug, file: res.file, source: res.source, color: res.color, revision: w ? w.rev : db.meta.revision }, lines.join('\n'));
+    }
+    throw new Error(t('logoUsage'));
+  }
+  if (cmd === 'backups') { const list = listBackups(dir); return say(list, list.join('\n') || t('noBackups')); }
+  console.log(t('help')); process.exitCode = 2;
+}
+
+main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exitCode = 1; });

@@ -1,0 +1,32 @@
+{
+  "name": "stacktally",
+  "version": "0.1.0",
+  "description": "Know what renews. A local-first tracker for subscriptions, domains, cards and AI plans: what renews, what it costs, what to cut.",
+  "type": "module",
+  "bin": { "stacktally": "bin/stacktally.js" },
+  "files": ["bin/", "src/", "ui/", "assets/"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node bin/stacktally.js",
+    "test": "node --test \"test/*.test.js\"",
+    "check:clean": "node scripts/check-clean.js"
+  },
+  "keywords": [
+    "subscriptions",
+    "renewals",
+    "domains",
+    "expenses",
+    "budget",
+    "finance",
+    "ai-subscriptions",
+    "local-first",
+    "self-hosted",
+    "privacy",
+    "cli"
+  ],
+  "author": "VINCLAIR",
+  "license": "MIT",
+  "repository": "github:vinclairvn/stacktally",
+  "homepage": "https://github.com/vinclairvn/stacktally#readme",
+  "bugs": { "url": "https://github.com/vinclairvn/stacktally/issues" }
+}

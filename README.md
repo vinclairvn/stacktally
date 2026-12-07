@@ -1,0 +1,100 @@
+English | [Tiếng Việt](docs/README.vi.md)
+
+<p align="center"><img src="assets/brand/stacktally.svg" width="72" height="72" alt="stacktally"></p>
+
+<h1 align="center">stacktally</h1>
+<p align="center"><b>Know what renews.</b></p>
+<p align="center">A product of <b>VINCLAIR</b></p>
+
+<p align="center">
+  <a href="https://github.com/vinclairvn/stacktally/actions/workflows/ci.yml"><img src="https://github.com/vinclairvn/stacktally/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D22-brightgreen" alt="Node 22 or newer">
+</p>
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.png"><img src="docs/images/today.png" width="900" alt="The Today page of stacktally on made-up demo data: next charges, AI quota, this month's spend"></picture></p>
+
+> The web UI is in Vietnamese for now and reports in VND; English UI and other currencies are in progress.
+
+stacktally tracks everything you pay for on repeat: software and AI subscriptions, domains, hosting, and the cards they charge. Your data stays in one folder on your machine. No account, no cloud, nothing sent over the network.
+
+## Features
+
+- **What renews next**: how much, on which card, in how many days.
+- **What you spent this month**, the full-month forecast, and your fixed monthly cost.
+- **What to cut**: plans no project uses anymore, domains with no website, plans that just got more expensive.
+- **Where one loss breaks many things**: one email logging into too many accounts, one card paying almost everything, one registrar login holding a whole batch of domains.
+- **A command line for scripts and AI agents**: every command can print JSON, and every write is validated, backed up and logged.
+
+## Quick start
+
+You need [Node.js](https://nodejs.org) 22 or newer. There is nothing else to install: no dependencies.
+
+**1. Run it straight from GitHub**
+
+```sh
+npx github:vinclairvn/stacktally
+```
+
+Your browser opens `http://127.0.0.1:4747`. To look around first with made-up data:
+
+```sh
+npx github:vinclairvn/stacktally demo
+```
+
+**2. Or download a release**
+
+Download the zip from [GitHub Releases](https://github.com/vinclairvn/stacktally/releases), unzip it, then run `start.cmd` (Windows, double-click) or `./start.sh` (macOS, Linux).
+
+Your data lives in `%LOCALAPPDATA%\StackTally` (Windows) or `~/.stacktally` (macOS, Linux) unless you pass `--data <folder>`. To work on the code, see [CONTRIBUTING](.github/CONTRIBUTING.md).
+
+## Command line
+
+Every command accepts `--json`. Messages are English unless `settings.lang` or `STACKTALLY_LANG` says `vi`. Full reference: [docs/cli.md](docs/cli.md).
+
+| Command | What it does |
+|---|---|
+| `stacktally` / `open` | Start the local server and open the browser |
+| `stacktally start [--port N] [--no-open]` | Run the server and keep this window open |
+| `stacktally stop` / `status` / `doctor` | Stop it, show its state, check the setup |
+| `stacktally demo` | Build a fictional workspace in your user folder (`StackTally-demo`) and open it |
+| `stacktally validate` | Check all data |
+| `stacktally apply ops.json [--dry]` | Write a batch of changes (backed up and logged) |
+| `stacktally find <text>` | Find records |
+| `stacktally summary` | Claude usage, charges in the next 30 days, this month's spend, risks |
+| `stacktally risks` | Where too much depends on one place |
+| `stacktally import-csv <profile> <file.csv>` | Import a bank statement |
+| `stacktally match` | Suggest matches between bank transactions and plans |
+| `stacktally export <table>` | Export CSV (`ledger`, `subscriptions`, `domains`, `accounts`, `websites`) |
+| `stacktally inbox` / `backups` | Files waiting to import / list backups |
+| `stacktally logo list` / `logo add <provider>` | Providers without a logo / download one logo |
+
+With the npx form, put the command after the package: `npx github:vinclairvn/stacktally summary`.
+
+## Data and privacy
+
+- One folder holds everything: `data/stacktally.json`, `backups/` (the last 30 versions, copied on every save) and `imports/` (invoices and statements you drop in).
+- The server listens on `127.0.0.1` only and checks every request.
+- It refuses to store passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV and PIN. Cards keep only the last 4 digits and the expiry month.
+- Only `stacktally logo add`, which you run by hand, uses the network.
+
+More in [SECURITY](.github/SECURITY.md) and [docs/architecture.md](docs/architecture.md).
+
+## Logos
+
+Brand icons in `assets/logos/` come from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) and, for Ideogram, from [theSVG](https://github.com/glincker/thesvg) (MIT, as declared on its icon page). Versions and sources are in `assets/logos/sources.json`. Logos are trademarks of their owners and are used only to identify the services. A provider with no logo shows a tile with its first letters.
+
+To add a logo we do not ship: `stacktally logo add "Provider name"` downloads it once from Simple Icons (or theSVG with `--from thesvg`) into `<workspace>/logos/` and links it to the provider. See [docs/cli.md](docs/cli.md#logos).
+
+## Contributing
+
+Small on purpose: Node 22, no dependencies, no build step. Read [CONTRIBUTING](.github/CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Docs: [architecture](docs/architecture.md), [data model](docs/data-model.md), [CLI](docs/cli.md), [changelog](CHANGELOG.md).
+
+MIT © 2026 VINCLAIR. Nunito font under the SIL Open Font License 1.1.
+
+## By VINCLAIR
+
+stacktally is a product of VINCLAIR.
+
+- Website: [vinclair.cloud](https://vinclair.cloud)
+- Threads: [@vinclair.93](https://www.threads.net/@vinclair.93)

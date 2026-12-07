@@ -1,0 +1,100 @@
+[English](../README.md) | Tiếng Việt
+
+<p align="center"><img src="../assets/brand/stacktally.svg" width="72" height="72" alt="stacktally"></p>
+
+<h1 align="center">stacktally</h1>
+<p align="center"><b>Biết trước khoản sắp trừ.</b> · <i>Know what renews.</i></p>
+<p align="center">Một sản phẩm của <b>VINCLAIR</b></p>
+
+<p align="center">
+  <a href="https://github.com/vinclairvn/stacktally/actions/workflows/ci.yml"><img src="https://github.com/vinclairvn/stacktally/actions/workflows/ci.yml/badge.svg" alt="Trạng thái CI"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="Giấy phép MIT"></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D22-brightgreen" alt="Node 22 trở lên">
+</p>
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="images/today-dark.png"><img src="images/today.png" width="900" alt="Trang Hôm nay của stacktally trên dữ liệu mẫu bịa ra: khoản sắp trừ, hạn mức AI, tiền tháng này"></picture></p>
+
+> Giao diện web đang bằng tiếng Việt và báo cáo bằng VND. Giao diện tiếng Anh và các loại tiền khác đang làm tiếp.
+
+stacktally là sổ theo dõi mọi khoản bạn trả tiền định kỳ: gói phần mềm, gói AI, domain, hosting, thẻ thanh toán. Dữ liệu nằm trong một thư mục trên máy bạn. Không có tài khoản, không có cloud, không gửi gì lên mạng.
+
+## Tính năng
+
+- **Khoản nào sắp trừ**, trừ bao nhiêu, trừ vào thẻ nào, còn mấy ngày.
+- **Tháng này đã chi bao nhiêu**, cả tháng dự kiến bao nhiêu, mỗi tháng phải trả cố định bao nhiêu.
+- **Nên cắt gì**: gói không còn dự án nào dùng, domain không gắn website, gói vừa tăng giá.
+- **Chỗ nào mất một thứ là hỏng nhiều thứ**: một email đăng nhập quá nhiều tài khoản, một thẻ trả gần hết các khoản, một tài khoản giữ cả lô domain.
+- **Dòng lệnh cho script và AI agent**: lệnh nào cũng in được JSON, mỗi lần ghi đều được kiểm tra, sao lưu và ghi nhật ký.
+
+## Chạy thử
+
+Cần [Node.js](https://nodejs.org) bản 22 trở lên. Không cần cài thêm gì: dự án không có thư viện phụ thuộc.
+
+**1. Chạy thẳng từ GitHub**
+
+```sh
+npx github:vinclairvn/stacktally
+```
+
+Trình duyệt tự mở `http://127.0.0.1:4747`. Muốn xem thử bằng dữ liệu mẫu (bịa ra) trước:
+
+```sh
+npx github:vinclairvn/stacktally demo
+```
+
+**2. Hoặc tải bản phát hành**
+
+Tải file zip ở [GitHub Releases](https://github.com/vinclairvn/stacktally/releases), giải nén, rồi chạy `start.cmd` (Windows, bấm đúp) hoặc `./start.sh` (macOS, Linux).
+
+Dữ liệu mặc định nằm ở `%LOCALAPPDATA%\StackTally` (Windows) hoặc `~/.stacktally` (macOS, Linux). Muốn để chỗ khác, thêm `--data <thư mục>`. Muốn sửa code, xem [CONTRIBUTING](../.github/CONTRIBUTING.md).
+
+## Dòng lệnh
+
+Lệnh nào cũng có `--json`. Thông báo bằng tiếng Anh, trừ khi `settings.lang` hoặc `STACKTALLY_LANG` đặt là `vi`. Bản đầy đủ: [cli.md](cli.md) (tiếng Anh).
+
+| Lệnh | Làm gì |
+|---|---|
+| `stacktally` / `open` | Chạy server trên máy và mở trình duyệt |
+| `stacktally start [--port N] [--no-open]` | Chạy server, để cửa sổ này mở |
+| `stacktally stop` / `status` / `doctor` | Tắt, xem trạng thái, kiểm tra cài đặt |
+| `stacktally demo` | Tạo dữ liệu mẫu (bịa ra) trong thư mục riêng của bạn (`StackTally-demo`) và mở ra xem |
+| `stacktally validate` | Kiểm tra toàn bộ dữ liệu |
+| `stacktally apply ops.json [--dry]` | Ghi một lô thay đổi (có sao lưu, có nhật ký) |
+| `stacktally find <chữ>` | Tìm bản ghi |
+| `stacktally summary` | Tóm tắt: Claude, sắp trừ 30 ngày, tiền tháng này, rủi ro |
+| `stacktally risks` | Chỗ nào đang dồn quá nhiều vào một nơi |
+| `stacktally import-csv <mẫu> <file.csv>` | Nhập sao kê ngân hàng |
+| `stacktally match` | Gợi ý khớp giao dịch ngân hàng với gói |
+| `stacktally export <bảng>` | Xuất CSV (`ledger`, `subscriptions`, `domains`, `accounts`, `websites`) |
+| `stacktally inbox` / `backups` | File đang chờ nhập / liệt kê bản sao lưu |
+| `stacktally logo list` / `logo add <nhà cung cấp>` | Nhà cung cấp chưa có logo / tải một logo |
+
+Khi chạy bằng npx, đặt lệnh sau tên gói: `npx github:vinclairvn/stacktally summary`.
+
+## Dữ liệu và riêng tư
+
+- Một thư mục giữ tất cả: `data/stacktally.json`, `backups/` (30 bản gần nhất, tự chép mỗi lần lưu) và `imports/` (hóa đơn, sao kê bạn thả vào).
+- Server chỉ lắng nghe ở `127.0.0.1` và kiểm tra từng yêu cầu.
+- stacktally chặn lưu mật khẩu, API key, token, cookie, mã khôi phục, số thẻ đầy đủ, CVV và mã PIN. Chỉ giữ 4 số cuối và tháng hết hạn của thẻ.
+- Chỉ lệnh `stacktally logo add`, do bạn tự chạy, mới dùng mạng.
+
+Đọc thêm ở [SECURITY](../.github/SECURITY.md) và [architecture.md](architecture.md) (tiếng Anh).
+
+## Logo
+
+Biểu tượng thương hiệu trong `assets/logos/` lấy từ [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0). Riêng Ideogram lấy từ [theSVG](https://github.com/glincker/thesvg) (MIT, theo trang icon của theSVG). Phiên bản và nguồn nằm trong `assets/logos/sources.json`. Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để nhận ra dịch vụ. Nhà cung cấp chưa có logo sẽ hiện ô chữ cái đầu tên.
+
+Muốn thêm logo mà stacktally chưa có: `stacktally logo add "Tên nhà cung cấp"` tải logo một lần từ Simple Icons (hoặc theSVG với `--from thesvg`) vào `<thư mục dữ liệu>/logos/` rồi gắn cho nhà cung cấp đó. Xem [cli.md](cli.md#logos).
+
+## Đóng góp
+
+Dự án nhỏ có chủ đích: Node 22, không thư viện phụ thuộc, không bước build. Đọc [CONTRIBUTING](../.github/CONTRIBUTING.md) và [AGENTS.md](../AGENTS.md). Tài liệu (tiếng Anh): [architecture](architecture.md), [data-model](data-model.md), [cli](cli.md), [changelog](../CHANGELOG.md).
+
+MIT © 2026 VINCLAIR. Font Nunito theo SIL Open Font License 1.1.
+
+## Của VINCLAIR
+
+stacktally là sản phẩm của VINCLAIR.
+
+- Website: [vinclair.cloud](https://vinclair.cloud)
+- Threads: [@vinclair.93](https://www.threads.net/@vinclair.93)
