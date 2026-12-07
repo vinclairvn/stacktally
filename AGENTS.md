@@ -33,7 +33,7 @@ Always work against the demo workspace, never a real one.
 | HTTP server, API, Host/Origin/token checks | `src/server/server.js` |
 | CLI commands | `bin/stacktally.js` |
 | Demo workspace builder | `src/demo.js` |
-| UI (vanilla JS and CSS) | `ui/index.html`, `ui/boot.js`, `ui/app.js` (bootstrap), `ui/app.css`; modules: `ui/state.js` (shared state `S`), `ui/render.js`, `ui/shell.js`, `ui/events.js`, `ui/drawer.js`, `ui/editor.js`, `ui/lib/` (i18n, dom, format, records, chips, logos, api, table, chart, todo, claude), `ui/i18n/` (en, vi), `ui/views/` (one file per page) |
+| UI (vanilla JS and CSS) | `ui/index.html`, `ui/boot.js`, `ui/app.js` (bootstrap), `ui/app.css`; modules: `ui/state.js` (shared state `S`), `ui/render.js`, `ui/shell.js`, `ui/events.js`, `ui/drawer.js`, `ui/editor.js`, `ui/arrange.js` (Arrange page mode), `ui/lib/` (i18n, dom, format, records, chips, logos, api, table, chart, todo, claude, rail, layout), `ui/i18n/` (en, vi), `ui/views/` (one file per page) |
 | Brand, provider logos, fonts | `assets/` |
 | Tests | `test/*.test.js` |
 | Release guard | `scripts/check-clean.js` |

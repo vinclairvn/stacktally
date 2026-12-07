@@ -42,7 +42,7 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 | `status` | Show whether a server runs for this workspace, and on which port. |
 | `doctor` | Check Node version, data validity, backups, a stray `.env` in the data folder, and the server state. Exit code 1 if a check fails. |
 | `validate` | Validate all data. Exit code 1 on errors. |
-| `summary` | Renewals in the next 30 days, this month's spend and forecast, fixed monthly cost, items needing verification, risks. |
+| `summary` | Renewals in the next 30 days, quota of every account with usage readings (`usage` in `--json`), this month's spend and forecast, fixed monthly cost, items needing verification, risks. |
 | `risks` | Concentration risks (see [data-model.md](data-model.md#risk-checks)). |
 | `apply <ops.json> [--dry] [--by name]` | Apply a batch of operations. `--dry` shows the changes and writes nothing. The file is an array of operations or `{ "ops": [...] }`. |
 | `find <text>` | Case-insensitive search across all collections except the audit log. |

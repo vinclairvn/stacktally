@@ -155,13 +155,14 @@ async function main(argv) {
   }
   if (cmd === 'summary') {
     const ix = core.index(db), p = core.vn(now), rec = core.recurring(db), f = core.forecastMonth(db, p.y, p.m, now);
-    const claude = db.accounts.filter((x) => x.platform === 'claude' || x.providerId === 'prov_anthropic').map((x) => { const s = core.claudeStatus(db, x.id, now), em = ix.emails[x.loginEmailId]; return { who: em ? em.address : x.handle || x.id, state: s.state, pct: s.pct, resetAt: s.resetAt }; });
+    const usage = core.usageAccounts(db).map((x) => { const u = core.usageStatus(db, x.id, now), em = ix.emails[x.loginEmailId], pv = ix.providers[x.providerId]; return { provider: pv ? pv.name : null, who: em ? em.address : x.handle || x.id, state: u.state, pct: u.pct, resetAt: u.resetAt, observedAt: u.observedAt }; });
+    const claude = usage.filter((x) => /anthropic|claude/i.test(x.provider || '')).map((x) => ({ who: x.who, state: x.state, pct: x.pct, resetAt: x.resetAt })); // kept for one release: read usage instead
     const due = core.renewals(db, now, now + 30 * core.DAY).map((e) => ({ at: e.at, kind: e.kind, name: e.sub ? e.sub.name : e.domain.name, money: e.money, amount: e.amount }));
     const risks = core.concentrationRisks(db, now, workspaceInfo(dir)).filter((x) => x.level !== 'info');
-    const obj = { revision: db.meta.revision, claude, due30: due, currency: cur, month: { spent: f.actual, forecast: f.total, recurringMonthly: rec.monthly, recurringUnknown: rec.unknown }, verify: core.verificationQueue(db, now).length, risks: risks.map((x) => x.kind) };
+    const obj = { revision: db.meta.revision, usage, claude, due30: due, currency: cur, month: { spent: f.actual, forecast: f.total, recurringMonthly: rec.monthly, recurringUnknown: rec.unknown }, verify: core.verificationQueue(db, now).length, risks: risks.map((x) => x.kind) };
     if (json) return console.log(JSON.stringify(obj, null, 2));
     console.log(t('sumHead', { rev: db.meta.revision, time: fmtT(now) }));
-    if (claude.length) { console.log('\n' + t('sumClaude')); claude.forEach((c) => console.log(`  ${c.who.padEnd(32)} ${c.state.padEnd(13)} ${c.pct != null ? c.pct + '%' : '  '} reset ${fmtT(c.resetAt)}`)); }
+    if (usage.length) { console.log('\n' + t('sumClaude')); usage.forEach((c) => console.log(`  ${(c.provider ? c.provider + ' ' : '') + c.who}`.padEnd(40) + ` ${c.state.padEnd(8)} ${c.pct != null ? c.pct + '%' : '  '} reset ${fmtT(c.resetAt)}`)); }
     console.log('\n' + t('sumDue')); due.forEach((e) => console.log(`  ${fmtT(e.at).slice(0, 10)} ${e.kind.padEnd(16)} ${e.name.padEnd(30)} ${e.money ? e.money.amount + ' ' + e.money.currency : '—'} ≈ ${money(e.amount)}`));
     console.log('\n' + t('sumMonth', { m: p.m, spent: money(f.actual), forecast: (f.unknown ? '≥ ' : '') + money(f.total), rec: (rec.unknown ? '≥ ' : '') + money(rec.monthly) }) + (rec.unknown ? t('sumUnknown', { n: rec.unknown }) : ''));
     console.log(t('sumVerify', { n: obj.verify, r: risks.length }));

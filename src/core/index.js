@@ -29,7 +29,20 @@ var core = (function () {
   // Settings with a fixed set of values. Other settings are free-form. lang = language of the CLI and server text (unset = STACKTALLY_LANG, then en).
   var CURRENCY_RE = /^[A-Z]{3}$/;
   // reportCurrency = ISO 4217 code every report number is in (unset: see reportCurrencyOf).
-  var SETTINGS_SPEC = { lang: { enums: ['en', 'vi'] }, reportCurrency: { pattern: CURRENCY_RE, allowed: 'AAA (ISO 4217)' } };
+  // ui = { layout: { <page>: [{ id, w: 1|2|3, hidden }] } }: which blocks a page shows, in what order and width (see ui/lib/layout.js).
+  var ID_RE = /^[A-Za-z0-9_.:-]{1,80}$/, PAGE_RE = /^[a-z]{1,24}$/;
+  function checkUiSetting(v) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+    if (v.layout === undefined) return true;
+    var L = v.layout; if (!L || typeof L !== 'object' || Array.isArray(L)) return false;
+    return Object.keys(L).every(function (page) {
+      var list = L[page];
+      return PAGE_RE.test(page) && Array.isArray(list) && list.length <= 60 && list.every(function (b) {
+        return b && typeof b === 'object' && !Array.isArray(b) && typeof b.id === 'string' && ID_RE.test(b.id) && (b.w === undefined || b.w === 1 || b.w === 2 || b.w === 3) && (b.hidden === undefined || typeof b.hidden === 'boolean');
+      });
+    });
+  }
+  var SETTINGS_SPEC = { lang: { enums: ['en', 'vi'] }, reportCurrency: { pattern: CURRENCY_RE, allowed: 'AAA (ISO 4217)' }, ui: { check: checkUiSetting, allowed: '{ layout: { page: [{ id, w: 1|2|3, hidden }] } }' } };
   var COLLECTIONS = Object.keys(SPEC);
   var META_STATUS = ['verified', 'unverified', 'inferred', 'superseded'];
 
@@ -179,6 +192,21 @@ var core = (function () {
     return { amount: roundTo(money.amount * i.rate, to), currency: to, estimated: true, fxDate: i.date, fxAfter: i.after, fxVia: i.via };
   }
   function toReport(db, money, atMs, to) { return convert(db, money, atMs, to || reportCurrencyOf(db)); }
+  // One converted money column of a table. entries[i] is a row: money {amount, currency} (no currency = already in `to`),
+  // null = the row has no price (counts as unknown), undefined = the row is not part of the sum.
+  // Returns { rows: [{ amount, estimated, missingFx }], total: { amount, currency, estimated, unknown } }. Each row is rounded to the
+  // currency's digits before it is added, so the column adds up to the total exactly as it is shown.
+  function convertColumn(db, entries, to, atMs) {
+    to = to || reportCurrencyOf(db); var sum = 0, est = false, unknown = 0;
+    var rows = entries.map(function (m) {
+      if (m === undefined) return { amount: null, estimated: false, skipped: true };
+      if (m === null || m.amount == null) { unknown++; return { amount: null, estimated: false, noPrice: true }; }
+      var v = convert(db, m, atMs == null ? null : atMs, to);
+      if (v.amount == null) { unknown++; return { amount: null, estimated: true, missingFx: true }; }
+      sum += v.amount; est = est || v.estimated; return { amount: v.amount, estimated: v.estimated };
+    });
+    return { rows: rows, total: { amount: roundTo(sum, to), currency: to, estimated: est, unknown: unknown } };
+  }
   // Deprecated, removed in 0.3: use toReport(db, money, atMs, 'VND'). Returns the old shape {vnd, ...} plus the new fields.
   function toVND(db, money, atMs) { var r = convert(db, money, atMs, 'VND'); r.vnd = r.amount; return r; }
   // Text typed by a person -> a rate (null when it is not one). The language says which mark groups thousands: en "25,990" or "1.08", vi "25.990" or "1,08".
@@ -275,8 +303,8 @@ var core = (function () {
     });
     Object.keys(SETTINGS_SPEC).forEach(function (k) {
       var v = (db.settings || {})[k], sp = SETTINGS_SPEC[k]; if (v == null) return;
-      var good = sp.enums ? sp.enums.indexOf(v) >= 0 : typeof v === 'string' && sp.pattern.test(v);
-      if (!good) errors.push(issue('bad_setting', 'settings.' + k, { key: k, value: JSON.stringify(v), allowed: sp.enums ? sp.enums.join(' | ') : sp.allowed }));
+      var good = sp.check ? sp.check(v) : sp.enums ? sp.enums.indexOf(v) >= 0 : typeof v === 'string' && sp.pattern.test(v);
+      if (!good) errors.push(issue('bad_setting', 'settings.' + k, { key: k, value: JSON.stringify(v).slice(0, 60), allowed: sp.enums ? sp.enums.join(' | ') : sp.allowed }));
     });
     scanSecrets(db, '$', []).forEach(function (s) { errors.push(s); });
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
@@ -378,13 +406,25 @@ var core = (function () {
     if (t <= afterMs) t += 7 * DAY;
     return t;
   }
-  // state: no_data | no_pct | ready | low | limited | likely_reset
-  function claudeStatus(db, accountId, nowMs) {
-    var o = latestObs(db, accountId), max = db.settings.usageReadyMaxPct || 90;
-    if (!o || o.resetWeekday == null) return { state: 'no_data', obs: o };
+  // Quota status of any account that has usage readings (Claude, ChatGPT, Gemini...), from its latest reading.
+  // state: ready | low | limit | unknown. detail keeps the finer cause: no_data | no_pct | ready | low | limited | likely_reset.
+  // pct = percent used in the current window, resetAt = next reset (ms), observedAt = when the reading was taken (ms).
+  function usageStatus(db, accountId, nowMs) {
+    var o = latestObs(db, accountId), max = db.settings.usageReadyMaxPct || 90, lowAt = db.settings.usageLowPct || 75;
+    if (!o || o.resetWeekday == null) return { state: 'unknown', detail: 'no_data', obs: o, pct: null, resetAt: null, observedAt: o ? parseT(o.observedAt) : null };
     var obsAt = parseT(o.observedAt), r1 = nextWeekday(obsAt, o.resetWeekday, o.resetTime);
-    if (nowMs < r1) return { state: o.weekPct == null ? 'no_pct' : o.weekPct >= max ? 'limited' : o.weekPct >= (db.settings.usageLowPct || 75) ? 'low' : 'ready', obs: o, resetAt: r1, pct: o.weekPct, estimated: false };
-    return { state: 'likely_reset', obs: o, resetAt: nextWeekday(nowMs, o.resetWeekday, o.resetTime), lastResetAt: r1, pct: null, estimated: true };
+    if (nowMs < r1) {
+      var detail = o.weekPct == null ? 'no_pct' : o.weekPct >= max ? 'limited' : o.weekPct >= lowAt ? 'low' : 'ready';
+      return { state: detail === 'limited' ? 'limit' : detail === 'no_pct' ? 'unknown' : detail, detail: detail, obs: o, resetAt: r1, pct: o.weekPct, estimated: false, observedAt: obsAt };
+    }
+    return { state: 'unknown', detail: 'likely_reset', obs: o, resetAt: nextWeekday(nowMs, o.resetWeekday, o.resetTime), lastResetAt: r1, pct: null, estimated: true, observedAt: obsAt };
+  }
+  // Kept for one release: the same answer with the Claude-era state names (no_data | no_pct | ready | low | limited | likely_reset).
+  function claudeStatus(db, accountId, nowMs) { var u = usageStatus(db, accountId, nowMs); u.state = u.detail; return u; }
+  // Accounts that have at least one usage reading, in the order they are stored.
+  function usageAccounts(db) {
+    var seen = {}; db.usageObs.forEach(function (o) { if (!(o._meta && o._meta.status === 'superseded')) seen[o.accountId] = 1; });
+    return db.accounts.filter(function (a) { return seen[a.id] && a.status !== 'closed'; });
   }
 
   // ---------- renewals (computed, never stored) ----------
@@ -854,7 +894,7 @@ var core = (function () {
 
   return { SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
-    fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
+    fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
     ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, ERROR_CODES: ERROR_CODES, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };

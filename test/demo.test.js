@@ -98,3 +98,15 @@ test('`stacktally demo --data <running real workspace>` refuses instead of reusi
     assert.equal(r.status, 1); assert.match(r.stderr, /real data/); assert.doesNotMatch(r.stdout, /already running/);
   } finally { await new Promise((res) => s.close(res)); }
 });
+
+test('the demo has usage readings for Claude and for another provider, and `summary --json` lists both through usageStatus', (t) => {
+  const dir = tmp(); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  buildDemo(dir, { lang: 'en' });
+  const r = spawnSync(process.execPath, [CLI, 'summary', '--json', '--data', dir], { encoding: 'utf8', env: { ...process.env, STACKTALLY_LANG: 'en' } });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  const providers = new Set(out.usage.map((u) => u.provider));
+  assert.ok(providers.has('Anthropic') && providers.has('OpenAI'), 'both providers are listed: ' + [...providers]);
+  assert.ok(out.usage.every((u) => ['ready', 'low', 'limit', 'unknown'].includes(u.state) && u.observedAt != null));
+  assert.ok(out.claude.length >= 1 && out.claude.every((c) => /^(ready|low|limited|no_pct|no_data|likely_reset)$/.test(c.state)), 'the old claude key keeps the old state names for one release');
+});

@@ -24,7 +24,7 @@ export function tbl(sp) {
   var pk = S.picked[sp.key] || {}, ids = rows.map(sp.id), nPick = ids.filter(function (i) { return pk[i]; }).length, ncol = sp.cols.length + (sp.pick ? 1 : 0);
   var head = (sp.pick ? '<th class="ck"><input type="checkbox" data-act="pickall" data-t="' + sp.key + '"' + (nPick && nPick === ids.length ? ' checked' : '') + ' aria-label="' + h(tr('tb.pick_all')) + '"></th>' : '') + sp.cols.map(function (c) {
     var on = col && col.k === c.k;
-    return '<th class="' + (c.cls || '') + (c.sort ? ' srt' : '') + (on ? ' on' : '') + '"' + (c.sort ? ' data-act="sort" data-t="' + sp.key + '" data-k="' + c.k + '" title="' + h(tr('tb.sort')) + '"' : '') + '>' + (c.h && HEAD_IC[c.h] ? ic(HEAD_IC[c.h]) : '') + h(tr(c.h)) + (c.sort ? '<span class="ar">' + (on ? (st.dir > 0 ? '▲' : '▼') : '↕') + '</span>' : '') + '</th>';
+    return '<th class="' + (c.cls || '') + (c.sort ? ' srt' : '') + (on ? ' on' : '') + '"' + (c.sort ? ' data-act="sort" data-t="' + sp.key + '" data-k="' + c.k + '" title="' + h(tr('tb.sort')) + '"' : '') + '>' + (c.h && HEAD_IC[c.h] ? ic(HEAD_IC[c.h]) : '') + h(tr(c.h, c.hp)) + (c.hs ? '<small>' + h(tr(c.hs)) + '</small>' : '') + (c.sort ? '<span class="ar">' + (on ? (st.dir > 0 ? '▲' : '▼') : '↕') + '</span>' : '') + '</th>';
   }).join('');
   var body = '', lastG = null;
   rows.forEach(function (r) {
@@ -35,16 +35,18 @@ export function tbl(sp) {
       sp.cols.map(function (c) { return '<td class="' + (c.cls || '') + '">' + c.cell(r) + '</td>'; }).join('') + '</tr>';
   });
   if (!rows.length) body = '<tr class="none"><td colspan="' + ncol + '"><div class="empty">' + h(tr(sp.empty || 'tb.empty')) + '</div></td></tr>';
-  var foot = sp.total && rows.length ? '<tfoot><tr><td colspan="' + ncol + '">' + sp.total(rows) + '</td></tr></tfoot>' : '';
+  // sp.total(rows): html for one full-width cell, or an object { <column key>: html } so a total sits under its own column
+  var tot = sp.total && rows.length ? sp.total(rows) : null;
+  var foot = !tot ? '' : typeof tot === 'object' ? '<tfoot><tr class="tfa">' + (sp.pick ? '<td></td>' : '') + sp.cols.map(function (c) { return '<td class="' + (c.cls || '') + '">' + (tot[c.k] || '') + '</td>'; }).join('') + '</tr></tfoot>' : '<tfoot><tr><td colspan="' + ncol + '">' + tot + '</td></tr></tfoot>';
   var bar = nPick ? '<div class="bulk"><b>' + tr('tb.picked', { n: nPick }) + '</b>' + (sp.bulk || []).join('') + '<span class="sp"></span>' + (sp.csv ? '<button class="btn sm" data-act="csv" data-t="' + sp.key + '" data-only="picked">' + ic('download') + tr('tb.csv_picked') + '</button>' : '') + '<button class="btn sm ghost" data-act="unpick" data-t="' + sp.key + '">' + tr('tb.unpick') + '</button></div>' : '';
   return '<div class="tbl-wrap"><table class="t"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody>' + foot + '</table></div>' + bar;
 }
-var HEAD_IC = { 'col.plan': 'subs', 'col.account': 'accounts', 'col.renewal': 'cal', 'col.price_cycle': 'wallet', 'col.card': 'cards', 'col.decision': 'check', 'col.domain': 'domains', 'col.expires': 'cal', 'col.autorenew': 'refresh', 'col.renew_price': 'wallet', 'col.website': 'globe', 'col.date': 'cal', 'col.item': 'list', 'col.amount': 'wallet', 'col.invoice': 'doc', 'col.recon': 'check', 'col.email': 'accounts', 'col.login_email': 'accounts', 'col.accounts_using': 'accounts', 'col.status': 'alert', 'col.twofa': 'check', 'col.project': 'projects', 'col.hosting': 'globe', 'col.cms': 'settings' };
+var HEAD_IC = { 'col.plan': 'subs', 'col.account': 'accounts', 'col.renewal': 'cal', 'col.original': 'wallet', 'col.in_report': 'wallet', 'col.card': 'cards', 'col.decision': 'check', 'col.domain': 'domains', 'col.expires': 'cal', 'col.autorenew': 'refresh', 'col.website': 'globe', 'col.date': 'cal', 'col.item': 'list', 'col.amount': 'wallet', 'col.invoice': 'doc', 'col.recon': 'check', 'col.email': 'accounts', 'col.login_email': 'accounts', 'col.accounts_using': 'accounts', 'col.status': 'alert', 'col.twofa': 'check', 'col.project': 'projects', 'col.hosting': 'globe', 'col.cms': 'settings' };
 export function toolbar(key, chips, unit, extra) {
   var st = tbState(key), n = S.tbls[key] ? S.tbls[key].rows.length : 0;
-  return '<div class="tb"><div class="tb-l"><label class="tq">' + ic('search') + '<input id="tq-' + key + '" data-tq="' + key + '" placeholder="' + h(tr('tb.filter')) + '" value="' + h(st.q) + '" autocomplete="off"></label>' +
+  return '<div class="tb tb2"><div class="tb-l"><label class="tq">' + ic('search') + '<input id="tq-' + key + '" data-tq="' + key + '" placeholder="' + h(tr('tb.filter')) + '" value="' + h(st.q) + '" autocomplete="off"></label>' + ((chips || []).length || extra ? '<div class="tb-chips">' : '') +
     (chips || []).map(function (c) { return '<button class="fchip ' + (c.tone || '') + (st.chips[c.k] ? ' on' : '') + '" data-act="chip" data-t="' + key + '" data-k="' + c.k + '">' + h(c.label) + ' <b>' + c.n + '</b></button>'; }).join('') +
-    (extra || '') + '</div><div class="tb-r"><span class="muted cnt-l">' + tn(unit, n) + '</span>' + (S.tbls[key] && S.tbls[key].sp.csv ? '<button class="btn sm" data-act="csv" data-t="' + key + '">' + ic('download') + tr('tb.csv') + '</button>' : '') + '</div></div>';
+    (extra || '') + ((chips || []).length || extra ? '</div>' : '') + '</div><div class="tb-r"><span class="muted cnt-l">' + tn(unit, n) + '</span>' + (S.tbls[key] && S.tbls[key].sp.csv ? '<button class="btn sm" data-act="csv" data-t="' + key + '">' + ic('download') + tr('tb.csv') + '</button>' : '') + '</div></div>';
 }
 export function bulkSelect(key, field, ph, opts) { return '<select class="bsel" data-bulk="' + key + '.' + field + '"><option value="">' + h(ph) + '</option>' + opts.map(function (o) { return '<option value="' + h(o[0]) + '">' + h(o[1]) + '</option>'; }).join('') + '</select>'; }
 export function bulkCommon(key) { return ['<button class="btn sm pri" data-act="bulk" data-t="' + key + '" data-op="verify">' + ic('check') + tr('tb.verify') + '</button>']; }

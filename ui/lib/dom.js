@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { S } from '../state.js';
 // ---------- helpers ----------
 export function h(s) { return s == null ? '' : String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 export function ic(name) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
@@ -31,7 +32,11 @@ var ICONS = {
   refresh: '<path d="M20 11a8 8 0 0 0-14.8-3.5L3 10"/><path d="M3 4v6h6"/><path d="M4 13a8 8 0 0 0 14.8 3.5L21 14"/><path d="M21 20v-6h-6"/>',
   doc: '<path d="M6 2.5h8l4 4V21H6z"/><path d="M14 2.5V7h4"/><path d="M9 12h6M9 16h6"/>',
   ledger: '<path d="M5 3.5h12a2 2 0 0 1 2 2V21H7a2 2 0 0 1-2-2z"/><path d="M5 17.5a2 2 0 0 1 2-2h12"/><path d="M9 7.5h6M9 11h4"/>',
-  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>'
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>',
+  gauge: '<path d="M4.5 18a9 9 0 1 1 15 0"/><path d="M12 14l4-5"/><path d="M12 14v.01"/>',
+  grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
+  eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  arrange: '<rect x="3" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="14" width="7.5" height="6.5" rx="1.5"/><path d="M14 18l2.2 2.2 4.3-4.8"/>'
 };
 var LOGO = '<img src="assets/brand/stacktally.svg" width="36" height="36" alt="stacktally" style="display:block">';
 export function copyBtn(text, title) { return text ? '<button class="ib" data-act="copy" data-v="' + h(text) + '" title="' + h(title || t('dom.copy')) + '" aria-label="' + h(title || t('dom.copy')) + '">' + ic('copy') + '</button>' : ''; }
@@ -40,7 +45,7 @@ export function copyable(text) { return '<span class="copyable"><span title="' +
 export function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
 // ---------- glance building blocks ----------
 // Section header: icon tile + title + count pill (colour = meaning) + hairline + action. One anatomy on every page.
-var SC = { wallet: 'money', trend: 'money', ledger: 'money', subs: 'money', ai: 'money', txns: 'money', cal: 'up', list: 'todo', alert: 'todo', search: 'todo', domains: 'domain', globe: 'domain', accounts: 'acct', cards: 'acct', projects: 'acct', refresh: 'claude', check: 'save', doc: 'data', settings: 'data', folder: 'data', download: 'data', sun: 'data' };
+var SC = { wallet: 'money', trend: 'money', ledger: 'money', subs: 'money', ai: 'money', txns: 'money', cal: 'up', list: 'todo', alert: 'todo', search: 'todo', domains: 'domain', globe: 'domain', accounts: 'acct', cards: 'acct', projects: 'acct', refresh: 'claude', gauge: 'claude', check: 'save', doc: 'data', settings: 'data', folder: 'data', download: 'data', sun: 'data' };
 export function sectionHead(icon, title, count, tone, right, id, sc) {
   var isIc = !!ICONS[icon], tile = isIc ? ic(icon) : icon;
   return '<div class="sh"' + (id ? ' id="' + id + '"' : '') + '><span class="sh-ic ' + (isIc ? 'sc-' + (sc || SC[icon] || 'data') : 'lg') + '">' + tile + '</span><h2>' + h(title) + '</h2>' + (count != null && count !== '' ? '<span class="cnt ' + (tone || '') + '">' + h(count) + '</span>' : '') + '<i class="sh-line"></i>' + (right || '') + '</div>';
@@ -50,7 +55,12 @@ export function shLink(href, text) { return '<a class="sh-a" href="' + h(href) +
 // ---------- layout helpers: one 3-column grid; every block spans 1, 2 or 3 columns ----------
 export function g3(inner, cls) { return '<div class="g3 ' + (cls || '') + '">' + inner + '</div>'; }
 export function blk(span, inner, cls, attrs) { return '<section class="blk s' + span + ' ' + (cls || '') + '"' + (attrs || '') + '>' + inner + '</section>'; }
-export function pageHead(title, lede, acts) { return '<div class="ph"><div><h1>' + h(title) + '</h1>' + (lede ? '<p class="lede">' + lede + '</p>' : '') + '</div>' + (acts ? '<div class="acts">' + acts + '</div>' : '') + '</div>'; }
+// Every page head carries the "Arrange page" button; in arrange mode a sticky bar with Done and Reset sits above the head (see ui/arrange.js).
+export function pageHead(title, lede, acts) {
+  var on = S.arrange && S.arrange === S.view, btn = S.db && !on ? '<button class="btn" data-act="arrange">' + ic('arrange') + t('arr.button') + '</button>' : '';
+  var bar = on ? '<div class="ab-top" role="region" aria-label="' + h(t('arr.title')) + '"><span class="ab-top-ic">' + ic('arrange') + '</span><div><b>' + t('arr.title') + '</b><small>' + t('arr.hint') + '</small></div><span class="sp"></span><button class="btn" data-act="ab-reset">' + t('arr.reset') + '</button><button class="btn pri" data-act="ab-done">' + t('arr.done') + '</button></div>' : '';
+  return bar + '<div class="ph"><div><h1>' + h(title) + '</h1>' + (lede ? '<p class="lede">' + lede + '</p>' : '') + '</div>' + (acts || btn ? '<div class="acts">' + (acts || '') + btn + '</div>' : '') + '</div>';
+}
 export function lrow(logo, title, sub, right, open, cls) { return '<div class="lr ' + (cls || '') + '"' + (open ? ' data-open="' + h(open) + '"' : '') + '>' + logo + '<div class="tw"><b title="' + h(String(title).replace(/<[^>]+>/g, '')) + '">' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>' + (right ? '<div class="r">' + right + '</div>' : '') + '</div>'; }
 export function kpi(k, v, s, cls, href, icon, extra) { return '<div class="kpi ' + (cls || '') + '"' + (href ? ' style="cursor:pointer" data-go="' + href + '"' : '') + '><span class="kic">' + ic(icon || 'wallet') + '</span><div class="k">' + h(k) + '</div><div class="v num">' + h(v) + '</div><div class="s" title="' + h(s) + '">' + h(s) + '</div>' + (extra || '') + '</div>'; }
 export function copyText(v) {

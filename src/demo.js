@@ -65,9 +65,9 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
     ...[['dom_luna', 'lunabakery.example', 'prov_cloudflare', 'acct_cf', 12, true, 10.44], ['dom_river', 'riverbikes.example', 'prov_namecheap', 'acct_nc', 41, false, 15.98],
       ['dom_tea', 'quietteahouse.example', 'prov_porkbun', null, 75, true, 11.08], ['dom_note', 'fieldnotes.example', 'prov_cloudflare', 'acct_cf', 160, true, 10.44]]
       .map(([id, name, reg, acct, exp, auto, price]) => ({ op: 'upsert', c: 'domains', id, set: { name, registrarId: reg, registrarAccountId: acct, expiresAt: inDays(exp), autoRenew: auto, renewalPrice: { amount: price, currency: 'USD' }, paymentMethodId: 'pm_mc', status: 'active' }, ev, status: 'verified' })),
-    // AI quota readings so the usage card is not empty: one account ready, one close to its weekly limit
+    // AI quota readings so the usage card is not empty: two Claude accounts (one ready, one close to its weekly limit) and a ChatGPT account at its limit
     { op: 'upsert', c: 'accounts', id: 'acct_claude2', set: { providerId: 'prov_anthropic', platform: 'claude', handle: 'linh.studio', loginEmailId: 'em_home', status: 'active', twoFA: 'unknown' }, ev, status: 'verified' },
-    ...[['uo_claude_1', 'acct_claude', 38, 2], ['uo_claude_2', 'acct_claude2', 84, 5]]
+    ...[['uo_claude_1', 'acct_claude', 38, 2], ['uo_claude_2', 'acct_claude2', 84, 5], ['uo_chatgpt_1', 'acct_chatgpt', 100, 3]]
       .map(([id, acct, pct, hoursAgo]) => ({ op: 'upsert', c: 'usageObs', id, set: { accountId: acct, observedAt: new Date(now - hoursAgo * 3600e3).toISOString(), weekPct: pct, resetWeekday: (new Date(now).getDay() + 3) % 7, resetTime: '09:00' }, ev, status: 'verified' })),
     { op: 'upsert', c: 'websites', id: 'web_luna', set: { name: 'Luna Bakery', url: 'https://lunabakery.example', domainId: 'dom_luna', cms: 'WordPress', status: 'active' }, ev, status: 'verified' },
   ];

@@ -1,4 +1,5 @@
 import { drawer } from './drawer.js';
+import { balanceToday } from './lib/rail.js';
 import { editor } from './editor.js';
 import { updateMeta } from './lib/pagemeta.js';
 import { shell, tabState, welcome } from './shell.js';
@@ -25,5 +26,9 @@ export function render() {
   if (keepId) { var q = document.getElementById(keepId); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
   var tab = tabState(); updateMeta(S.view, tab.n, tab.red);
   window.scrollTo(0, scrollY); var db = document.querySelector('.drawer-b'); if (db) db.scrollTop = dscroll;
+  balanceToday();
 }
-export function route() { var v = (location.hash.match(/^#\/(\w+)/) || [])[1]; if (v === 'txns') { lfState().unm = true; } if (v === 'cards') { lfState(); } v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today'; localStorage.setItem(LS.view, S.view); S.drawer = null; render(); window.scrollTo(0, 0); }
+var balanceTimer = null;
+window.addEventListener('resize', function () { clearTimeout(balanceTimer); balanceTimer = setTimeout(balanceToday, 120); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { balanceToday(); });
+export function route() { var v = (location.hash.match(/^#\/(\w+)/) || [])[1]; if (v === 'txns') { lfState().unm = true; } if (v === 'cards') { lfState(); } v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today'; localStorage.setItem(LS.view, S.view); S.drawer = null; S.arrange = null; render(); window.scrollTo(0, 0); }
