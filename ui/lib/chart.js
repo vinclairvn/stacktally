@@ -1,12 +1,13 @@
 import { h, sectionHead } from './dom.js';
-import { d2, fmtAxis, fmtMoney, fmtRep, fmtShort, monthText, now, ymLabel, ymShort } from './format.js';
+import { d2, fmtAxis, fmtMoney, fmtRep, fmtShort, monthText, now, reportCurrency, ymLabel, ymShort } from './format.js';
 import { t as tr, tn } from './i18n.js';
 import { S, lsGet } from '../state.js';
 
 // ---------- spend chart (Ledger): hybrid of bars and the monthly average line ----------
 // One colour per column with its amount on top; selected month amber; next 3 months dashed (from the renewal schedule);
 // dashed line = average of the 3 months before the selected one; category strip of the selected month. Pure SVG, no library.
-var shortTr = fmtAxis;
+// a bar's value: compact like the axis, except that a VND amount under 1 million is written in full (519.800, not 519,8 k)
+function shortTr(v) { return reportCurrency() === 'VND' && v < 1e6 ? fmtRep(v) : fmtAxis(v); }
 function niceStep(x) { if (!(x > 0)) return 1; var p = Math.pow(10, Math.floor(Math.log10(x))); return [1, 2, 5, 10].map(function (m) { return m * p; }).find(function (v) { return v >= x; }); }
 export var CAT_CLS = { ai: 'ai', domain: 'domain', hosting: 'hosting', 'wp-license': 'wp', saas: 'saas', email: 'email', social: 'social', other: 'other', none: 'none' };
 export function spendChart(f, keep, catName) {
@@ -19,7 +20,7 @@ export function spendChart(f, keep, catName) {
   var fut = [], labelled = f.scope || f.proj; // renewals carry no scope/project split, so no forecast under those filters
   if (!labelled) for (var i = 1; i <= 3; i++) {
     var y0 = p.y + Math.floor((p.m - 1 + i) / 12), m0 = (p.m - 1 + i) % 12 + 1, mr = core.monthRange(y0, m0);
-    var ev = core.renewals(S.db, mr.from, mr.to).filter(function (e) {
+    var ev = core.forecastWindow(S.db, mr.from, mr.to, t).filter(function (e) {
       if (e.kind !== 'charge' && e.kind !== 'domain_autorenew') return false;
       var pm = e.sub ? e.sub.paymentMethodId : e.domain.paymentMethodId, cat = e.sub ? (e.sub.category || 'none') : 'domain', pv = e.sub ? e.sub.providerId : e.domain.registrarId;
       return (!f.pm || pm === f.pm) && (!f.cat || cat === f.cat) && (!f.prov || pv === f.prov);
@@ -28,7 +29,7 @@ export function spendChart(f, keep, catName) {
   }
   var cols = past.concat(fut), sel = f.m || core.isoVN(t).slice(0, 7);
   var mx = Math.max.apply(null, cols.map(function (b) { return b.total; }).concat([1])), step = niceStep(mx / 3); mx = Math.max(mx, step * Math.ceil(mx / step));
-  var W = 600, H = 244, top = 26, bot = 50, ch = H - top - bot, x0 = 40, n = cols.length, gap = 8, bw = Math.min(46, (W - x0 - gap * (n - 1)) / n);
+  var W = 600, H = 244, top = 26, bot = 50, ch = H - top - bot, x0 = Math.max(40, Math.round(tr('chart.avg').length * 6.8 + 12)), n = cols.length, gap = 8, bw = Math.min(46, (W - x0 - gap * (n - 1)) / n);
   var Y = function (v) { return top + ch - v / mx * ch; };
   var pi0 = past.findIndex(function (b) { return b.ym === sel; }), avgFirst = null;
   if (pi0 >= 1) { var q3 = past.slice(Math.max(0, pi0 - 3), pi0); avgFirst = q3.reduce(function (s, b) { return s + b.total; }, 0) / q3.length; }

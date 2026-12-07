@@ -31,7 +31,8 @@ Always work against the demo workspace, never a real one.
 | Schema (`SPEC`), validation, secret scan, `applyOps`, money, dates, forecasts, risks, CSV | `src/core/index.js` |
 | Reading and writing a workspace: lock, revision, backups | `src/server/store.js` |
 | HTTP server, API, Host/Origin/token checks | `src/server/server.js` |
-| CLI commands | `bin/stacktally.js` |
+| CLI commands (all of them, including `backups --json` `{ file, date, revision, bytes }` and `restore <file\|latest> [--dry]`) | `src/cli.js` |
+| CLI entry: Node 22 check, then loads `src/cli.js` (keep it in old syntax) | `bin/stacktally.js` |
 | Demo workspace builder | `src/demo.js` |
 | UI (vanilla JS and CSS) | `ui/index.html`, `ui/boot.js`, `ui/app.js` (bootstrap), `ui/app.css`; modules: `ui/state.js` (shared state `S`), `ui/render.js`, `ui/shell.js`, `ui/events.js`, `ui/drawer.js`, `ui/editor.js`, `ui/arrange.js` (Arrange page mode), `ui/wizard.js` (first-run setup dialog), `ui/lib/` (i18n, dom, format, records, chips, logos, api, table, chart, todo, claude, rail, layout, tracking, setup (wizard and checklist logic), templates (typical plans), started (Getting started block), ill (inlined illustrations from `assets/illustrations/`)), `ui/i18n/` (en, vi), `ui/views/` (one file per page) |
 | Brand, provider logos, fonts | `assets/` |

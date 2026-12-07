@@ -46,7 +46,7 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 | `risks` | Concentration risks (see [data-model.md](data-model.md#risk-checks)). |
 | `apply <ops.json> [--dry] [--by name]` | Apply a batch of operations. `--dry` shows the changes and writes nothing. The file is an array of operations or `{ "ops": [...] }`. |
 | `find <text>` | Case-insensitive search across all collections except the audit log. |
-| `import-csv <profile> <file.csv> [--ev id] [--dry]` | Import transactions with a CSV profile from `settings.csvProfiles`. `--ev` links an evidence record. |
+| `import-csv <profile> <file.csv> [--ev id] [--dry]` | Import transactions with a CSV profile from `settings.csvProfiles`. `--ev` links an evidence record. Rows it skips are listed by line number; `--json` adds `skippedReasons` and the `sign` it used. See [CSV import and the sign of amounts](#csv-import-and-the-sign-of-amounts). |
 | `match` | Suggest which plan each unmatched transaction belongs to, and list suspected duplicates. Nothing is changed. |
 | `export <view> [--from date] [--to date] [--card id] [--out file]` | Write a CSV. `view` is `ledger`, `subscriptions`, `domains`, `accounts` or `websites`. Default output is `<workspace>/exports/`. |
 | `inbox` | List files waiting in `imports/inbox`. |
@@ -67,6 +67,29 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 5. It is saved as `<workspace>/logos/<slug>.svg` (an existing file is replaced only with `--force`) and `providers.logo` is set to the slug through the normal write path.
 
 The server answers `/logos/<slug>.svg` from `<workspace>/logos/` first, then from `assets/logos/`. It sends only files whose name is `a-z0-9-` plus `.svg`, re-checks them with the same rules, and adds `Content-Type: image/svg+xml`, `nosniff` and a locked-down Content-Security-Policy. Without a file, or when it fails to load, the page shows a tile with the provider's first letters.
+
+## CSV import and the sign of amounts
+
+A bank statement writes a debit (money you spent) with a plus sign at some banks and a minus sign at others. A profile with one `amount` column says which with `sign`:
+
+| `sign` | Meaning |
+|---|---|
+| `debit-positive` | A positive amount is a charge. A negative amount is a refund. (Typical for Vietnamese banks.) |
+| `debit-negative` | A negative amount is a charge. A positive amount is money coming in (pay, a transfer, a refund the bank cannot tell apart), so the row is **not imported** and is not counted as spending. (Typical for US banks.) |
+| `auto` (default when `sign` is missing) | Looks at the file. If at least two rows are negative and negative rows outnumber positive ones, it uses `debit-negative`; otherwise `debit-positive`, which is how profiles worked before `sign` existed. |
+
+A file with very few rows can fool `auto` (one lone refund, or one lone debit). Set `sign` yourself when you know it. With separate `debit` and `credit` columns, `sign` is not used.
+
+Skipped rows are reported in `skipped` (line numbers, counted from the first line of the file) and in `skippedReasons`: `{ "line": 4, "reason": "income" }` for a row that is money in, or `"reason": "unreadable"` for a row without a readable date or amount (or with amount 0). `--json` also returns `sign`: the one that was used. The text output says how many rows were skipped as incoming money.
+
+Example profile for a US bank:
+
+```json
+{ "id": "us_bank", "delimiter": ",", "decimal": ".", "dateFormat": "MM/DD/YYYY", "skipRows": 1, "currency": "USD", "sign": "debit-negative",
+  "cols": { "date": 0, "merchant": 1, "amount": 2 }, "paymentMethodId": "pm_visa" }
+```
+
+The import key of a row uses the amount exactly as written in the file, so importing the same file again still adds nothing.
 
 ## Backup and restore
 

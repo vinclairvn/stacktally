@@ -48,7 +48,7 @@ export function toolbar(key, chips, unit, extra) {
     (chips || []).map(function (c) { return '<button class="fchip ' + (c.tone || '') + (st.chips[c.k] ? ' on' : '') + '" data-act="chip" data-t="' + key + '" data-k="' + c.k + '">' + h(c.label) + ' <b>' + c.n + '</b></button>'; }).join('') +
     (extra || '') + ((chips || []).length || extra ? '</div>' : '') + '</div><div class="tb-r"><span class="muted cnt-l">' + tn(unit, n) + '</span>' + (S.tbls[key] && S.tbls[key].sp.csv ? '<button class="btn sm" data-act="csv" data-t="' + key + '">' + ic('download') + tr('tb.csv') + '</button>' : '') + '</div></div>';
 }
-export function bulkSelect(key, field, ph, opts) { return '<select class="bsel" data-bulk="' + key + '.' + field + '"><option value="">' + h(ph) + '</option>' + opts.map(function (o) { return '<option value="' + h(o[0]) + '">' + h(o[1]) + '</option>'; }).join('') + '</select>'; }
+export function bulkSelect(key, field, ph, opts) { return '<select class="bsel" data-bulk="' + key + '.' + field + '" aria-label="' + h(ph) + '"><option value="">' + h(ph) + '</option>' + opts.map(function (o) { return '<option value="' + h(o[0]) + '">' + h(o[1]) + '</option>'; }).join('') + '</select>'; }
 export function bulkCommon(key) { return ['<button class="btn sm pri" data-act="bulk" data-t="' + key + '" data-op="verify">' + ic('check') + tr('tb.verify') + '</button>']; }
 export function bulkDelete(key) { return '<button class="btn sm ghost danger" data-act="bulk" data-t="' + key + '" data-op="delete" title="' + h(tr('tb.delete_title')) + '">' + tr('tb.delete') + '</button>'; }
 // ---------- table actions ----------

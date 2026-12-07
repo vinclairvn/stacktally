@@ -5,7 +5,7 @@ stacktally is a small Node.js program (Node 22 or newer, no dependencies) that s
 ```
  browser UI (ui/)  ──HTTP──┐
                            ▼
- CLI (bin/)  ───────►  server (src/server/server.js) ──► store (src/server/store.js) ──► <workspace>/data/stacktally.json
+ CLI (src/cli.js)  ──►  server (src/server/server.js) ──► store (src/server/store.js) ──► <workspace>/data/stacktally.json
         │                                                   ▲
         └── server is off: CLI takes the file lock itself ──┘
  every layer imports the same logic: src/core/index.js
@@ -18,7 +18,7 @@ stacktally is a small Node.js program (Node 22 or newer, no dependencies) that s
 | Core | `src/core/index.js` | The schema (`SPEC`), validation, the secret scan, `applyOps`, money and FX, renewal dates, forecasts, risk checks, CSV import and export columns. Pure functions: no DOM, no file or network access. |
 | Store | `src/server/store.js` | Reading and writing the workspace: lock file, revision check, backups, atomic replace. |
 | Server | `src/server/server.js` | Static files, the JSON API, the Host/Origin/token checks, the pid and port file. |
-| CLI | `bin/stacktally.js` | Parses commands, calls core and store, or sends writes to the running server. |
+| CLI | `bin/stacktally.js`, `src/cli.js` | `bin/stacktally.js` is a guard: it checks for Node 22 in old syntax, then loads `src/cli.js`, which holds every command. The CLI parses commands, calls core and store, or sends writes to the running server. |
 | Messages | `src/i18n/cli.js` | The text of the CLI, the server API, the store, the logo tools and the release guard, in English and Vietnamese. Language: workspace `settings.lang`, else `STACKTALLY_LANG`, else `en`. The core returns codes only (validation errors `{code, at, params}`, match hints, status codes); the CLI and the UI turn them into words. |
 | Demo | `src/demo.js` | Builds the fictional workspace for `stacktally demo`, tests and screenshots. Refuses a folder with real data. |
 | UI | `ui/index.html`, `ui/boot.js`, `ui/app.js`, `ui/app.css`, `ui/lib/`, `ui/views/` | Vanilla JS and CSS, no framework, no build step. Plain ES modules the browser imports: `boot.js` imports the core and sets `window.core`, then `app.js` (bootstrap) pulls in the rest. Shared state `S` lives in `ui/state.js`; one file per page in `ui/views/`; helpers in `ui/lib/`. The UI text is in `ui/i18n/en.js` and `ui/i18n/vi.js` (one flat key-to-text table each, `{placeholders}`, `.one` and `.other` for counts); `ui/lib/i18n.js` exports `t(key, params)`, `tn(key, n, params)` and the current language. Language: workspace `settings.lang`, else the browser language (`vi*` gives Vietnamese, anything else English); the switch is in Settings and saves `settings.lang` through the normal write path. Dates and numbers go through `ui/lib/format.js`. |
@@ -31,7 +31,7 @@ The core is a single file written as an IIFE with an ES module export at the end
 <workspace>/
   data/stacktally.json        the database (one JSON file; called data/acc.json before 0.1.0, renamed on first open)
   data/stacktally.json.lock   exists only while a write is running
-  backups/             the last 30 versions, one copy per save (stacktally.<time>.r<revision>.json)
+  backups/             one copy per save, rotated by time (see cli.md) (stacktally.<time>.r<revision>.json)
   imports/             files you drop in (statements, invoices); imports/inbox is listed by `stacktally inbox`
   exports/             CSV files written by `stacktally export`
   logos/               logos added with `stacktally logo add`
@@ -54,7 +54,7 @@ Every write does the same steps, in `applyAndWrite` in the store:
 1. Take the lock file (`wx` open; a lock older than 30 seconds is treated as stale).
 2. Re-read the file and compare its `meta.revision` with the revision the caller started from. A mismatch is a conflict (HTTP 409) and the caller gets the current file back.
 3. Run `applyOps`, then `validate` on the result. Invalid data is never written.
-4. Copy the old file to `backups/`, keep the newest 30.
+4. Copy the old file to `backups/`. Backups are kept by time: the newest 30, the newest of each of the last 14 days, and the newest of each of the last 8 weeks.
 5. Write a temp file and rename it over `stacktally.json`, so a crash cannot leave half a file.
 
 `applyOps` appends one audit entry per change and raises `meta.revision` by one. Nothing edits `stacktally.json` by hand.
@@ -63,7 +63,7 @@ Every write does the same steps, in `applyAndWrite` in the store:
 
 - Binds `127.0.0.1` only. The default port is 4747; if it is busy, the next free port up to 20 ports away is used. A busy port belongs to another program and is left alone.
 - Every request must carry a `Host` of `127.0.0.1:<port>` or `localhost:<port>`, and any `Origin` must be the same. This blocks other websites and DNS rebinding.
-- Writes (any method other than GET on `/api/`) need the header `x-stacktally: 1` and the session token. The browser gets the token as an HttpOnly, SameSite=Strict cookie when it loads the page. The CLI reads the token from `.stacktally/server.json`.
+- Every `/api/` route except `GET /api/health` needs the session token, reads included (without it: 401). Writes (any method other than GET) also need the header `x-stacktally: 1`. The browser gets the token as an HttpOnly, SameSite=Strict cookie when it loads the page. The CLI reads the token from `.stacktally/server.json` and sends it in the `x-stacktally-token` header. A request body over the size limit gets 413.
 - No CORS, no default password, no CDN, no remote fonts, no analytics. The page is served with a Content-Security-Policy that allows only its own origin.
 - Responses are `no-store`.
 
@@ -71,7 +71,7 @@ Every write does the same steps, in `applyAndWrite` in the store:
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/health` | `{ name, version, pid, dataDir }`; used to find a running server |
+| `GET /api/health` | `{ name, version, pid, dataDir }`; the one route that needs no token; used to find a running server |
 | `GET /api/info` | Version plus workspace facts (data folder, backup count, `.env` present) |
 | `GET /api/rev` | Current `meta.revision` |
 | `GET /api/db` | The database text, its revision, and validation errors |
@@ -91,7 +91,7 @@ Static routes (GET only; anything else gets 405):
 | `/assets/*` | files under `assets/` (brand, fonts, bundled logos) |
 | `/logos/<slug>.svg` | the workspace's own logo first, then the bundled one; slug is `a-z0-9-` only |
 
-Every other path is 404. Mutating methods on `/api/` need the header and token described above.
+Every other path is 404. Every `/api/` route needs the token, and mutating methods also need the header, as described above.
 
 ## UI
 

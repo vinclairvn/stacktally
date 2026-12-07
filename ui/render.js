@@ -37,7 +37,7 @@ export function route() {
   var m = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = m[1], part = m[2];
   if (v === 'txns') { lfState().unm = true; } if (v === 'cards') { lfState(); } v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today'; localStorage.setItem(LS.view, S.view); S.drawer = null; S.arrange = null;
   if (S.view === 'subs' && part) S.subsGroup = part === 'all' ? '' : part;
-  if (S.view !== 'settings') S.trk = null;
+  if (S.view !== 'settings') { S.trk = null; S.fxForm = null; }
   render(); window.scrollTo(0, 0);
   if (S.view === 'settings' && part === 'track') { var el = document.getElementById('trk'); if (el) el.scrollIntoView(); }
   if (S.view === 'ledger' && part === 'import') { var im = document.getElementById('csv-import'); if (im) { im.open = true; im.scrollIntoView(); } }
