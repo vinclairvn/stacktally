@@ -24,7 +24,7 @@ function seed() {
 test('seed is valid, revision bumps once per apply, audit written', () => {
   const db = seed();
   const v = core.validate(db);
-  assert.equal(v.ok, true, v.errors.join('\n'));
+  assert.equal(v.ok, true, v.errors.map((e) => JSON.stringify(e)).join('\n'));
   assert.equal(db.meta.revision, 1);
   assert.ok(db.audit.length >= 9);
   assert.equal(db.accounts[0]._meta.status, 'verified');
@@ -38,11 +38,12 @@ test('validate catches broken refs, bad last4 and secrets', () => {
   db.accounts[0].note = 'card 4111 1111 1111 1111';
   const v = core.validate(db);
   assert.equal(v.ok, false);
-  const all = v.errors.join('\n');
-  assert.match(all, /pm_missing/);
-  assert.match(all, /last4/);
-  assert.match(all, /password/);
-  assert.match(all, /số thẻ/);
+  const has = (code, test) => v.errors.some((e) => e.code === code && test(e));
+  assert.ok(has('dangling_ref', (e) => e.params.value === 'pm_missing'));
+  assert.ok(has('bad_last4', (e) => /paymentMethods/.test(e.at)));
+  assert.ok(has('secret_key', (e) => /password$/.test(e.at)));
+  assert.ok(has('secret_value', (e) => e.params.what === 'card'));
+  assert.ok(v.errors.every((e) => core.ERROR_CODES.includes(e.code)), 'every code is listed in ERROR_CODES');
 });
 
 test('weekly reset: pending before the reset, likely_reset after, never guessed from billing', () => {

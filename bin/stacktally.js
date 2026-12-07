@@ -11,7 +11,7 @@ import { defaultDataDir, ensureWorkspace, migrateLegacy, readDb, applyAndWrite, 
 import { createServer, findRunning, DEFAULT_PORT } from '../src/server/server.js';
 import { addLogo, findLogo, slugOf } from '../src/server/logos.js';
 import { buildDemo, demoDir, isDemoWorkspace, DemoError } from '../src/demo.js';
-import { translator, fmtVND } from '../src/i18n/cli.js';
+import { translator, fmtVND, fmtError, fmtWhy } from '../src/i18n/cli.js';
 
 const VALUE_FLAGS = ['data', 'port', 'by', 'ev', 'from', 'to', 'card', 'out', 'slug', 'file', 'color'];
 
@@ -117,7 +117,7 @@ async function main(argv) {
     const info = workspaceInfo(dir), run = await findRunning(dir), major = +process.versions.node.split('.')[0];
     const checks = [
       [t('doctorNode'), major >= 22, process.versions.node],
-      [t('doctorValid'), ok, ok ? t('doctorRevision', { rev: db.meta.revision }) : errors.slice(0, 3).join('; ')],
+      [t('doctorValid'), ok, ok ? t('doctorRevision', { rev: db.meta.revision }) : errors.slice(0, 3).map((e) => fmtError(t, e)).join('; ')],
       [t('doctorBackups'), info.backups > 0, t('doctorBackupsN', { n: info.backups })],
       [t('doctorEnv'), !info.hasEnvFile, info.hasEnvFile ? t('doctorEnvBad') : 'ok'],
       [t('doctorServer'), true, run ? t('doctorServerOn', { port: run.port }) : t('doctorServerOff')]];
@@ -128,7 +128,7 @@ async function main(argv) {
   if (cmd === 'validate') {
     const v = core.validate(db);
     if (json) { console.log(JSON.stringify({ ok: v.ok, revision: db.meta.revision, errors: v.errors, warnings: v.warnings }, null, 2)); process.exitCode = v.ok ? 0 : 1; return; }
-    v.errors.forEach((e) => console.log(t('tagError') + e)); v.warnings.forEach((e) => console.log(t('tagWarn') + e));
+    v.errors.forEach((e) => console.log(t('tagError') + fmtError(t, e))); v.warnings.forEach((e) => console.log(t('tagWarn') + fmtError(t, e)));
     console.log(`${v.ok ? 'OK' : 'FAIL'} revision=${db.meta.revision} ${core.COLLECTIONS.map((c) => `${c}=${db[c].length}`).join(' ')}`);
     process.exitCode = v.ok ? 0 : 1; return;
   }
@@ -137,7 +137,7 @@ async function main(argv) {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8')), ops = Array.isArray(raw) ? raw : raw.ops, by = a.flags.by || 'cli';
     const res = core.applyOps(db, ops, by, now), v = core.validate(res.db);
     const lines = res.changes.map((c) => `${c.op.padEnd(7)} ${c.c || 'settings'} ${c.id || c.key}${c.fields ? ' [' + c.fields.join(',') + ']' : ''}`);
-    if (!v.ok) { say({ ok: false, errors: v.errors }, lines.concat(v.errors.map((e) => t('tagError') + e)).join('\n')); process.exitCode = 1; return; }
+    if (!v.ok) { say({ ok: false, errors: v.errors }, lines.concat(v.errors.map((e) => t('tagError') + fmtError(t, e))).join('\n')); process.exitCode = 1; return; }
     if (a.flags.dry || !res.changes.length) return say({ ok: true, dry: !!a.flags.dry, changes: res.changes.length }, lines.concat([a.flags.dry ? t('dryResult', { n: res.changes.length }) : t('noChanges')]).join('\n'));
     const w = await write(dir, ops, by, db.meta.revision, t);
     return say({ ok: true, revision: w.rev, changes: w.changes, via: w.via }, lines.concat([t('written', { rev: w.rev, n: w.changes, via: w.via })]).join('\n'));
@@ -177,12 +177,12 @@ async function main(argv) {
     const out = db.transactions.filter((x) => ['unmatched', 'possible', 'amount_mismatch'].includes(x.recon)).map((x) => ({ id: x.id, merchant: x.merchant, vnd: core.txnVND(db, x).vnd, candidates: core.matchCandidates(db, x).map((m) => ({ score: m.score, subscriptionId: m.sub.id, why: m.why })) }));
     const dup = core.duplicateSuspects(db);
     if (json) return console.log(JSON.stringify({ unmatched: out, duplicateSuspects: dup }, null, 2));
-    out.forEach((x) => { console.log(`${x.id} ${x.merchant} ${money(x.vnd)}`); x.candidates.forEach((m) => console.log(`   ${String(m.score).padStart(3)} ${m.subscriptionId} (${m.why.join(', ')})`)); });
+    out.forEach((x) => { console.log(`${x.id} ${x.merchant} ${money(x.vnd)}`); x.candidates.forEach((m) => console.log(`   ${String(m.score).padStart(3)} ${m.subscriptionId} (${fmtWhy(t, m.why)})`)); });
     dup.forEach((d) => console.log(t('dupSuspect', { pair: d.join(' ~ ') })));
     return;
   }
   if (cmd === 'export') {
-    const view = rest[0], cols = core.exportCols(db, view);
+    const view = rest[0], cols = core.exportCols(db, view, t);
     if (!cols) throw new Error(t('noView', { view }));
     let rows;
     if (view === 'ledger') { rows = core.ledger(db, a.flags.from ? core.parseT(a.flags.from) : null, a.flags.to ? core.parseT(a.flags.to) : null); if (a.flags.card) rows = rows.filter((x) => x.paymentMethodId === a.flags.card); }

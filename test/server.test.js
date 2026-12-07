@@ -91,7 +91,7 @@ test('the page has no inline script: boot.js is served and the CSP script-src is
   } finally { await close(s); }
 });
 
-test('UI modules in lib/ and views/ are served as JavaScript; paths that leave ui/ are refused', async () => {
+test('UI modules in lib/, views/ and i18n/ are served as JavaScript; paths that leave ui/ are refused', async () => {
   const dir = tmpDir(), { s, url, p } = await boot(dir);
   const raw = (target) => new Promise((resolve) => { const sock = net.connect(p, '127.0.0.1', () => sock.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${p}\r\nConnection: close\r\n\r\n`)); let d = ''; sock.on('data', (c) => { d += c; }); sock.on('end', () => resolve(d)); });
   try {
@@ -103,7 +103,7 @@ test('UI modules in lib/ and views/ are served as JavaScript; paths that leave u
       assert.equal(r.status, 200, m); assert.match(r.headers.get('content-type'), /^text\/javascript/, m);
       for (const [, spec] of (await r.text()).matchAll(/from '(\.[^']+)'/g)) todo.push(path.posix.join(path.posix.dirname(m), spec));
     }
-    assert.ok(seen.has('/lib/api.js') && seen.has('/views/today.js'), 'nested modules were reached');
+    assert.ok(seen.has('/lib/api.js') && seen.has('/views/today.js') && seen.has('/i18n/en.js') && seen.has('/i18n/vi.js'), 'nested modules were reached, with the language tables');
     for (const bad of ['/lib/../../package.json', '/lib/%2e%2e/%2e%2e/package.json', '/views/..%2f..%2fpackage.json', '/lib/..\..\package.json', '/lib/', '/lib/missing.js', '/views/today.json', '/lib/a.b.js', '/views/sub/x.js']) {
       assert.match(await raw(bad), /^HTTP\/1\.1 (404|400)/, bad);
     }

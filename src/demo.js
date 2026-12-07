@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { core } from './core/index.js';
 import { paths, userDataDir } from './server/store.js';
-import { pickLang, translator } from './i18n/cli.js';
+import { fmtError, pickLang, translator } from './i18n/cli.js';
 
 // A per-user folder next to the real data folder (never inside it): %LOCALAPPDATA%\StackTally-demo, or ~/.stacktally-demo.
 export const demoDir = () => userDataDir() + '-demo';
@@ -37,7 +37,7 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
   const ev = 'ev_demo';
   const ops = [
     { op: 'setting', key: 'fx', value: [{ date: iso(now - 30 * day), USD_VND: 26000, EUR_VND: 28000, source: 'demo' }] },
-    { op: 'upsert', c: 'evidence', id: ev, set: { type: 'manual', ref: 'Dữ liệu mẫu', capturedAt: iso(now) } },
+    { op: 'upsert', c: 'evidence', id: ev, set: { type: 'manual', ref: t('demoRef'), capturedAt: iso(now) } },
     // providers
     ...[['prov_openai', 'OpenAI', 'ai', 'openai'], ['prov_anthropic', 'Anthropic', 'ai', 'anthropic'], ['prov_elevenlabs', 'ElevenLabs', 'ai', 'elevenlabs'], ['prov_ideogram', 'Ideogram', 'ai', 'ideogram'],
       ['prov_cloudflare', 'Cloudflare', 'registrar', 'cloudflare'], ['prov_namecheap', 'Namecheap', 'registrar', 'namecheap'], ['prov_porkbun', 'Porkbun', 'registrar', 'porkbun'],
@@ -76,7 +76,7 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
   ops.push({ op: 'upsert', c: 'transactions', id: 'txn_demo_1', set: { type: 'charge', txnAt: inDays(-2), merchant: 'OPENAI *CHATGPT SUBSCR', original: { amount: 20, currency: 'USD' }, chargedVND: 527000, paymentMethodId: 'pm_mc', recon: 'unmatched' }, ev, status: 'verified' });
   const res = core.applyOps(core.emptyDb(), ops, 'demo');
   const v = core.validate(res.db);
-  if (!v.ok) throw new DemoError(v.errors.join('; '));
+  if (!v.ok) throw new DemoError(v.errors.map((e) => fmtError(t, e)).join('; '));
   res.db.meta.demo = true;
   fs.mkdirSync(path.dirname(p.data), { recursive: true, mode: 0o700 });
   fs.writeFileSync(p.data, core.serialize(res.db), { mode: 0o600 });

@@ -33,7 +33,7 @@ Always work against the demo workspace, never a real one.
 | HTTP server, API, Host/Origin/token checks | `src/server/server.js` |
 | CLI commands | `bin/stacktally.js` |
 | Demo workspace builder | `src/demo.js` |
-| UI (vanilla JS and CSS) | `ui/index.html`, `ui/boot.js`, `ui/app.js` (bootstrap), `ui/app.css`; modules: `ui/state.js` (shared state `S`), `ui/render.js`, `ui/shell.js`, `ui/events.js`, `ui/drawer.js`, `ui/editor.js`, `ui/lib/` (dom, format, records, chips, logos, api, table, chart, todo, claude), `ui/views/` (one file per page) |
+| UI (vanilla JS and CSS) | `ui/index.html`, `ui/boot.js`, `ui/app.js` (bootstrap), `ui/app.css`; modules: `ui/state.js` (shared state `S`), `ui/render.js`, `ui/shell.js`, `ui/events.js`, `ui/drawer.js`, `ui/editor.js`, `ui/lib/` (i18n, dom, format, records, chips, logos, api, table, chart, todo, claude), `ui/i18n/` (en, vi), `ui/views/` (one file per page) |
 | Brand, provider logos, fonts | `assets/` |
 | Tests | `test/*.test.js` |
 | Release guard | `scripts/check-clean.js` |
@@ -52,7 +52,7 @@ Always work against the demo workspace, never a real one.
 - Add no dependency without asking first. The zero-dependency promise is part of the product.
 - The core is the only copy of money, date, FX, validation and risk logic. UI, server, CLI and tests import it. Do not re-implement any of it elsewhere.
 - No DOM and no file or network access in `src/core/`.
-- Text printed by the CLI, the server API, the store, the logo tools and the release guard lives in `src/i18n/cli.js`, in English and Vietnamese together (a test checks both have the same keys). The web UI is Vietnamese only for now; do not translate the `ui/` modules piecemeal. Language: workspace `settings.lang`, else `STACKTALLY_LANG`, else `en`.
+- Text printed by the CLI, the server API, the store, the logo tools and the release guard lives in `src/i18n/cli.js`, in English and Vietnamese together (a test checks both have the same keys). The web UI has its own tables, `ui/i18n/en.js` and `ui/i18n/vi.js` (same keys; `t(key, params)` and `tn(key, n, params)` from `ui/lib/i18n.js`). No Vietnamese letters anywhere in `ui/` outside `ui/i18n/vi.js`, comments included (a test scans it); write comments in English. The core holds codes only (validation errors are `{code, at, params}`, status labels are `l.<group>.<code>` keys); text is added to both languages in the same change. Language: workspace `settings.lang`, else `STACKTALLY_LANG` (CLI) or the browser language (UI), else `en`.
 - A schema change goes in `SPEC`, with a migration if old files would break, a test, and a `CHANGELOG.md` line.
 - Read the code before you change it. Run the tests before you say it works.
 
@@ -76,7 +76,7 @@ Approved design. The look is set; do not restyle without the maintainer.
 - One amber primary button per page. One hero block (navy lip) per page. A problem card gets a red or amber lip.
 - Section colour only on the title icon tile (`sectionHead`). No tinted bands.
 - Status colour has one meaning: red = act now, amber = soon, green = fine.
-- Interface text is Vietnamese first, with the neutral "bạn". Plain sentences: who does what, with which amount, and what happens.
+- Interface text exists in English and Vietnamese. English: calm, plain, short. Vietnamese: the neutral "bạn". Plain sentences in both: who does what, with which amount, and what happens.
 - Vanilla JS and CSS only. Assets come from `assets/`; fonts are local.
 
 ## 7. Testing

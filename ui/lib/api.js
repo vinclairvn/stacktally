@@ -1,4 +1,5 @@
 import { toast } from './dom.js';
+import { errText, pickLang, setLang, t } from './i18n.js';
 import { now } from './format.js';
 import { get } from './records.js';
 import { render } from '../render.js';
@@ -11,31 +12,32 @@ export function api(path, opts) {
   if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
   return fetch(path, init).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._status = r.status; return j; }); });
 }
-export function dataName() { var d = (S.info && S.info.dataDir) || ''; return d.split(/[\\/]/).filter(Boolean).pop() || 'dữ liệu'; }
+export function dataName() { var d = (S.info && S.info.dataDir) || ''; return d.split(/[\\/]/).filter(Boolean).pop() || t('api.data'); }
 export function loadText(text, mod, mode) {
   var db;
   try { db = core.migrate(JSON.parse(text)); }
-  catch (e) { S.err = 'File dữ liệu bị hỏng nên không mở được. Khôi phục bản gần nhất trong thư mục backups/ rồi mở lại. (' + e.message + ')'; render(); return; }
+  catch (e) { S.err = t('api.broken', { msg: e.message }); render(); return; }
   core.configure(db.settings || {});
+  setLang(pickLang(db.settings && db.settings.lang, navigator.language));
   // a file that fails validation opens read-only, so one bad edit outside the app cannot be saved over
   var v = core.validate(db);
-  if (core.COLLECTIONS.some(function (c) { return !Array.isArray(db[c]); })) { S.err = 'File dữ liệu sai cấu trúc nên không mở được: ' + v.errors.slice(0, 2).join('; ') + '. Khôi phục bản gần nhất trong thư mục backups/.'; render(); return; }
+  if (core.COLLECTIONS.some(function (c) { return !Array.isArray(db[c]); })) { S.err = t('api.badshape', { list: v.errors.slice(0, 2).map(errText).join('; ') }); render(); return; }
   S.base = db; S.baseRev = db.meta.revision; S.pending = []; S.fileMod = mod; S.mode = v.ok ? mode : 'ro'; S.changedOnDisk = false;
-  S.err = v.ok ? null : 'Dữ liệu có ' + v.errors.length + ' lỗi nên trang chỉ cho xem, chưa cho lưu. Lỗi đầu: ' + v.errors.slice(0, 2).join('; ');
+  S.err = v.ok ? null : t('api.readonly', { n: v.errors.length, list: v.errors.slice(0, 2).map(errText).join('; ') });
   recompute(); render();
 }
-function recompute() { S.db = S.pending.length ? core.applyOps(S.base, S.pending, 'ui').db : S.base; S._ix = null; }
+function recompute() { S.db = S.pending.length ? core.applyOps(S.base, S.pending, 'ui').db : S.base; S._ix = null; setLang(pickLang(S.db.settings && S.db.settings.lang, navigator.language)); }
 export function loadFromServer() {
   return api('/api/db').then(function (j) {
-    if (j._status !== 200) { S.err = j.error || 'Không đọc được dữ liệu.'; render(); return; }
+    if (j._status !== 200) { S.err = j.error || t('api.unreadable'); render(); return; }
     S.offline = false; var keep = S.drawer; loadText(j.text, j.rev, 'rw'); S.drawer = keep; render();
-  }).catch(function () { S.offline = true; S.err = 'Không kết nối được stacktally trên máy này. Mở lại bằng lệnh stacktally hoặc Start.cmd.'; render(); });
+  }).catch(function () { S.offline = true; S.err = t('api.offline'); render(); });
 }
 var saveTimer = null;
 export function commit(ops, msg) {
   var trial = core.applyOps(S.db, ops, 'ui');
   var v = core.validate(trial.db);
-  if (!v.ok) { alert('Không lưu được:\n' + v.errors.slice(0, 8).join('\n')); return false; }
+  if (!v.ok) { alert(t('api.cannot_save') + '\n' + v.errors.slice(0, 8).map(errText).join('\n')); return false; }
   if (!trial.changes.length) return true;
   S.pending = S.pending.concat(ops); recompute(); render();
   if (msg) toast(msg);
@@ -53,11 +55,11 @@ export async function save(resolved) {
       if (rb.conflicts.length && !resolved) { S.saving = false; S.modal = { kind: 'conflict', conflicts: rb.conflicts, theirs: theirs }; render(); return; }
       j = await api('/api/ops', { method: 'POST', body: { baseRev: theirs.meta.revision, ops: ops } });
     }
-    if (j._status !== 200) throw new Error(j.error || ('máy chủ trả mã ' + j._status));
+    if (j._status !== 200) throw new Error(j.error || t('api.status', { status: j._status }));
     var db = core.migrate(JSON.parse(j.text));
     S.base = db; S.baseRev = db.meta.revision; S.pending = S.pending.slice(ops.length); S.changedOnDisk = false; S.err = null; // keep edits made while this save was in flight
     recompute();
-  } catch (e) { S.err = 'Lưu thất bại: ' + e.message; }
+  } catch (e) { S.err = t('api.save_failed', { msg: e.message }); }
   S.saving = false; render();
   if (S.pending.length && !S.err) { clearTimeout(saveTimer); saveTimer = setTimeout(save, 300); }
 }
@@ -76,7 +78,7 @@ export function poll() {
   if (!S.db || S.saving || S.offline) return;
   api('/api/rev').then(function (j) {
     if (j._status !== 200 || j.rev === S.baseRev) return;
-    if (!S.pending.length) return loadFromServer().then(function () { toast('Đã nạp dữ liệu mới'); });
+    if (!S.pending.length) return loadFromServer().then(function () { toast(t('api.reloaded')); });
     S.changedOnDisk = true; render();
   }).catch(function () { });
 }
@@ -86,6 +88,6 @@ export function exportFile() {
 }
 export function uiEvidence() {
   var id = 'ev_ui_manual';
-  return get('evidence', id) ? [] : [{ op: 'upsert', c: 'evidence', id: id, set: { type: 'manual', ref: 'Nhập trên giao diện stacktally', capturedAt: core.isoVN(now()).slice(0, 10) } }];
+  return get('evidence', id) ? [] : [{ op: 'upsert', c: 'evidence', id: id, set: { type: 'manual', ref: t('api.ev_ref'), capturedAt: core.isoVN(now()).slice(0, 10) } }];
 }
-export function decideOps(c, id, v, d) { return { op: 'upsert', c: c, id: id, set: { renewDecision: v === 'none' ? null : { value: v, for: d } }, ev: 'ev_ui_manual', note: v === 'keep' ? 'owner: giữ lần gia hạn ' + d : v === 'drop' ? 'owner: bỏ, không gia hạn ' + d : 'owner: chưa quyết' }; }
+export function decideOps(c, id, v, d) { return { op: 'upsert', c: c, id: id, set: { renewDecision: v === 'none' ? null : { value: v, for: d } }, ev: 'ev_ui_manual', note: t(v === 'keep' ? 'api.note_keep' : v === 'drop' ? 'api.note_drop' : 'api.note_undecided', { d: d }) }; }

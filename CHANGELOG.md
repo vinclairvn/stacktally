@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+- English web interface, with Vietnamese kept as an option. The language is `settings.lang` when set, else the browser language (`vi*` gives Vietnamese, anything else English); the switch is in Settings > Appearance and saves `settings.lang` like any other change. Dates, numbers and the `<html lang>` follow it. All interface text lives in `ui/i18n/en.js` and `ui/i18n/vi.js`.
+
+### Changed
+- `validate` returns each error and warning as `{code, at, params}` instead of a Vietnamese sentence. The UI and the CLI write the sentence in their language, so an English CLI no longer prints Vietnamese validation messages. `validate --json` and `apply --json` now list these objects. Match hints, verification reasons and savings hints are codes too, and the core no longer holds the Vietnamese status labels (`core.L`, `core.COLL_NAME` are gone; `exportCols` takes the translator).
+
 ## [0.1.0] - 2026-12-07
 
 First public version.

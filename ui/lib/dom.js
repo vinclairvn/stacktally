@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // ---------- helpers ----------
 export function h(s) { return s == null ? '' : String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 export function ic(name) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
@@ -33,9 +34,9 @@ var ICONS = {
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>'
 };
 var LOGO = '<img src="assets/brand/stacktally.svg" width="36" height="36" alt="stacktally" style="display:block">';
-export function copyBtn(text, title) { return text ? '<button class="ib" data-act="copy" data-v="' + h(text) + '" title="' + h(title || 'Chép') + '" aria-label="' + h(title || 'Chép') + '">' + ic('copy') + '</button>' : ''; }
-export function extBtn(url, title) { url = core.safeUrl(url); return url ? '<a class="ib" data-act="ext" href="' + h(url) + '" target="_blank" rel="noopener" title="' + h(title || 'Mở') + '" aria-label="' + h(title || 'Mở') + '">' + ic('ext') + '</a>' : ''; }
-export function copyable(text) { return '<span class="copyable"><span>' + h(text) + '</span>' + copyBtn(text, 'Chép ' + text) + '</span>'; } // muted, each at least 6:1 on white
+export function copyBtn(text, title) { return text ? '<button class="ib" data-act="copy" data-v="' + h(text) + '" title="' + h(title || t('dom.copy')) + '" aria-label="' + h(title || t('dom.copy')) + '">' + ic('copy') + '</button>' : ''; }
+export function extBtn(url, title) { url = core.safeUrl(url); return url ? '<a class="ib" data-act="ext" href="' + h(url) + '" target="_blank" rel="noopener" title="' + h(title || t('dom.open')) + '" aria-label="' + h(title || t('dom.open')) + '">' + ic('ext') + '</a>' : ''; }
+export function copyable(text) { return '<span class="copyable"><span>' + h(text) + '</span>' + copyBtn(text, t('dom.copy_x', { text: text })) + '</span>'; } // muted, each at least 6:1 on white
 export function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
 // ---------- glance building blocks ----------
 // Section header: icon tile + title + count pill (colour = meaning) + hairline + action. One anatomy on every page.
@@ -44,7 +45,7 @@ export function sectionHead(icon, title, count, tone, right, id, sc) {
   var isIc = !!ICONS[icon], tile = isIc ? ic(icon) : icon;
   return '<div class="sh"' + (id ? ' id="' + id + '"' : '') + '><span class="sh-ic ' + (isIc ? 'sc-' + (sc || SC[icon] || 'data') : 'lg') + '">' + tile + '</span><h2>' + h(title) + '</h2>' + (count != null && count !== '' ? '<span class="cnt ' + (tone || '') + '">' + h(count) + '</span>' : '') + '<i class="sh-line"></i>' + (right || '') + '</div>';
 }
-export function okLine(text) { return '<div class="ok-line">' + ic('check') + '<span>' + h(text || 'Không có gì cần làm') + '</span></div>'; }
+export function okLine(text) { return '<div class="ok-line">' + ic('check') + '<span>' + h(text || t('ok.nothing')) + '</span></div>'; }
 export function shLink(href, text) { return '<a class="sh-a" href="' + h(href) + '">' + h(text) + ' →</a>'; }
 // ---------- layout helpers: one 3-column grid; every block spans 1, 2 or 3 columns ----------
 export function g3(inner, cls) { return '<div class="g3 ' + (cls || '') + '">' + inner + '</div>'; }
@@ -53,7 +54,7 @@ export function pageHead(title, lede, acts) { return '<div class="ph"><div><h1>'
 export function lrow(logo, title, sub, right, open, cls) { return '<div class="lr ' + (cls || '') + '"' + (open ? ' data-open="' + h(open) + '"' : '') + '>' + logo + '<div class="tw"><b title="' + h(String(title).replace(/<[^>]+>/g, '')) + '">' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>' + (right ? '<div class="r">' + right + '</div>' : '') + '</div>'; }
 export function kpi(k, v, s, cls, href, icon, extra) { return '<div class="kpi ' + (cls || '') + '"' + (href ? ' style="cursor:pointer" data-go="' + href + '"' : '') + '><span class="kic">' + ic(icon || 'wallet') + '</span><div class="k">' + h(k) + '</div><div class="v num">' + h(v) + '</div><div class="s" title="' + h(s) + '">' + h(s) + '</div>' + (extra || '') + '</div>'; }
 export function copyText(v) {
-  var done = function () { toast('Đã chép: ' + v); };
+  var done = function () { toast(t('dom.copied', { v: v })); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(v).then(done, fallback); else fallback();
-  function fallback() { var ta = document.createElement('textarea'); ta.value = v; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { prompt('Chép thủ công:', v); } ta.remove(); }
+  function fallback() { var ta = document.createElement('textarea'); ta.value = v; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { prompt(t('dom.copy_manual'), v); } ta.remove(); }
 }

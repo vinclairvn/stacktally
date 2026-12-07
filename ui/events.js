@@ -2,6 +2,7 @@ import { newId, readForm } from './editor.js';
 import { commit, decideOps, exportFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
 import { copyText } from './lib/dom.js';
 import { now, slug } from './lib/format.js';
+import { t, tn } from './lib/i18n.js';
 import { get, label, nextDateOf } from './lib/records.js';
 import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/table.js';
 import { render, route } from './render.js';
@@ -20,6 +21,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'export') exportFile();
   else if (act === 'dismiss-err') { S.err = null; render(); }
   else if (act === 'theme') { document.documentElement.dataset.theme = v; localStorage.setItem(LS.theme, v); render(); }
+  else if (act === 'lang') { commit([{ op: 'setting', key: 'lang', value: v, note: t('ev.note_lang') }]); }
   else if (act === 'updays') { S.upDays = +v; render(); }
   else if (act === 'acctby') { S.acctBy = v; render(); }
   else if (act === 'domview') { S.domView = v; localStorage.setItem('stacktally:domview', v); render(); }
@@ -30,11 +32,11 @@ $app.addEventListener('click', function (e) {
   else if (act === 'edit') { S.modal = { c: S.drawer.c, id: S.drawer.id }; render(); }
   else if (act === 'new') { S.modal = { c: a.dataset.c, preset: {} }; render(); }
   else if (act === 'new-obs') { S.modal = { c: 'usageObs', preset: { accountId: v || null, observedAt: core.isoVN(now()), resetWeekday: null } }; var last = v && core.latestObs(S.db, v); if (last) { S.modal.preset.resetWeekday = last.resetWeekday; S.modal.preset.resetTime = last.resetTime; } render(); }
-  else if (act === 'del') { var r = get(S.drawer.c, S.drawer.id); if (confirm('Xóa “' + label(S.drawer.c, r) + '”? Bản cũ vẫn còn trong backups/ và nhật ký.')) { commit([{ op: 'delete', c: S.drawer.c, id: S.drawer.id, note: 'xóa trên giao diện' }], 'Đã xóa'); S.drawer = null; render(); } }
-  else if (act === 'verify-all') { var vops = uiEvidence(); a.dataset.refs.split(',').forEach(function (ref) { var p2 = ref.split(':'), r3 = get(p2[0], p2.slice(1).join(':')), f3 = {}; Object.keys((r3 && r3._meta && r3._meta.fields) || {}).forEach(function (f) { if (r3._meta.fields[f].status !== 'verified') f3[f] = 'verified'; }); vops.push({ op: 'upsert', c: p2[0], id: p2.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: f3, ev: 'ev_ui_manual', note: 'owner bấm Đúng hết' }); }); commit(vops, 'Đã ghi ' + (vops.length - (vops[0].c === 'evidence' ? 1 : 0)) + ' dòng là đúng'); }
+  else if (act === 'del') { var r = get(S.drawer.c, S.drawer.id); if (confirm(t('ev.confirm_delete', { name: label(S.drawer.c, r) }))) { commit([{ op: 'delete', c: S.drawer.c, id: S.drawer.id, note: t('ev.note_delete') }], t('ev.deleted')); S.drawer = null; render(); } }
+  else if (act === 'verify-all') { var vops = uiEvidence(); a.dataset.refs.split(',').forEach(function (ref) { var p2 = ref.split(':'), r3 = get(p2[0], p2.slice(1).join(':')), f3 = {}; Object.keys((r3 && r3._meta && r3._meta.fields) || {}).forEach(function (f) { if (r3._meta.fields[f].status !== 'verified') f3[f] = 'verified'; }); vops.push({ op: 'upsert', c: p2[0], id: p2.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: f3, ev: 'ev_ui_manual', note: t('ev.note_all_ok') }); }); commit(vops, tn('ev.marked', vops.length - (vops[0].c === 'evidence' ? 1 : 0))); }
   else if (act === 'verify') { var pr = a.dataset.ref.split(':'); var vr = get(pr[0], pr.slice(1).join(':')), vfs = {}; Object.keys((vr && vr._meta && vr._meta.fields) || {}).forEach(function (f) { if (vr._meta.fields[f].status !== 'verified') vfs[f] = 'verified'; });
-    commit(uiEvidence().concat([{ op: 'upsert', c: pr[0], id: pr.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: vfs, ev: 'ev_ui_manual', note: 'owner bấm Đúng rồi' }]), 'Đã ghi là đúng'); }
-  else if (act === 'match') { e.stopPropagation(); var tx = get('transactions', a.dataset.t), sb = get('subscriptions', a.dataset.s); if (confirm('Xác nhận giao dịch ' + label('transactions', tx) + ' là tiền trả cho ' + sb.name + '?')) commit(uiEvidence().concat([{ op: 'upsert', c: 'transactions', id: tx.id, set: { subscriptionId: sb.id, recon: 'matched', paymentMethodId: tx.paymentMethodId || sb.paymentMethodId || null }, ev: 'ev_ui_manual', fieldStatus: { subscriptionId: 'verified' }, note: 'owner xác nhận khớp' }]), 'Đã khớp'); }
+    commit(uiEvidence().concat([{ op: 'upsert', c: pr[0], id: pr.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: vfs, ev: 'ev_ui_manual', note: t('ev.note_ok') }]), t('ev.marked_one')); }
+  else if (act === 'match') { e.stopPropagation(); var tx = get('transactions', a.dataset.t), sb = get('subscriptions', a.dataset.s); if (confirm(t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }))) commit(uiEvidence().concat([{ op: 'upsert', c: 'transactions', id: tx.id, set: { subscriptionId: sb.id, recon: 'matched', paymentMethodId: tx.paymentMethodId || sb.paymentMethodId || null }, ev: 'ev_ui_manual', fieldStatus: { subscriptionId: 'verified' }, note: t('ev.note_match') }]), t('ev.matched')); }
   else if (act === 'sort') { var ts = tbState(a.dataset.t); if (ts.sort === a.dataset.k) { if (ts.dir > 0) ts.dir = -1; else { ts.sort = null; ts.dir = 1; } } else { ts.sort = a.dataset.k; ts.dir = 1; } tbSave(); render(); }
   else if (act === 'chip') { var tc = tbState(a.dataset.t); tc.chips[a.dataset.k] = !tc.chips[a.dataset.k]; tbSave(); render(); }
   else if (act === 'pick') { e.stopPropagation(); var pk = S.picked[a.dataset.t] || (S.picked[a.dataset.t] = {}); if (pk[v]) delete pk[v]; else pk[v] = 1; render(); }
@@ -43,13 +45,13 @@ $app.addEventListener('click', function (e) {
   else if (act === 'csv') { csvDownload(a.dataset.t, a.dataset.only === 'picked'); }
   else if (act === 'bulk') {
     var key = a.dataset.t, ids = pickedIds(key), cc = collOf(key), op = a.dataset.op; if (!ids.length) return;
-    if (op === 'verify') { var bo = uiEvidence(); ids.forEach(function (id) { var r = get(cc, id), f = {}; Object.keys((r && r._meta && r._meta.fields) || {}).forEach(function (k) { if (r._meta.fields[k].status !== 'verified') f[k] = 'verified'; }); bo.push({ op: 'upsert', c: cc, id: id, set: {}, status: 'verified', fieldStatus: f, ev: 'ev_ui_manual', note: 'owner bấm Đúng rồi (chọn nhiều dòng)' }); }); if (commit(bo, 'Đã ghi ' + ids.length + ' dòng là đúng')) { S.picked[key] = {}; render(); } }
-    else if (op === 'delete') { if (confirm('Xóa ' + ids.length + ' dòng? Bản cũ vẫn còn trong backups/ và nhật ký.')) { if (commit(ids.map(function (id) { return { op: 'delete', c: cc, id: id, note: 'xóa nhiều dòng trên giao diện' }; }), 'Đã xóa ' + ids.length + ' dòng')) { S.picked[key] = {}; render(); } } }
-    else if (op === 'keep' || op === 'drop') { var dops = uiEvidence(), nd = 0; ids.forEach(function (id) { var r = get(cc, id), tn = nextDateOf(cc, r); if (tn != null) { dops.push(decideOps(cc, id, op, core.dayKey(tn))); nd++; } }); if (nd && commit(dops, (op === 'keep' ? 'Giữ ' : 'Bỏ ') + nd + ' domain')) { S.picked[key] = {}; render(); } }
+    if (op === 'verify') { var bo = uiEvidence(); ids.forEach(function (id) { var r = get(cc, id), f = {}; Object.keys((r && r._meta && r._meta.fields) || {}).forEach(function (k) { if (r._meta.fields[k].status !== 'verified') f[k] = 'verified'; }); bo.push({ op: 'upsert', c: cc, id: id, set: {}, status: 'verified', fieldStatus: f, ev: 'ev_ui_manual', note: t('ev.note_ok_bulk') }); }); if (commit(bo, tn('ev.marked', ids.length))) { S.picked[key] = {}; render(); } }
+    else if (op === 'delete') { if (confirm(tn('ev.confirm_delete_n', ids.length))) { if (commit(ids.map(function (id) { return { op: 'delete', c: cc, id: id, note: t('ev.note_delete_bulk') }; }), tn('ev.deleted_n', ids.length))) { S.picked[key] = {}; render(); } } }
+    else if (op === 'keep' || op === 'drop') { var dops = uiEvidence(), nd = 0; ids.forEach(function (id) { var r = get(cc, id), tn = nextDateOf(cc, r); if (tn != null) { dops.push(decideOps(cc, id, op, core.dayKey(tn))); nd++; } }); if (nd && commit(dops, tn(op === 'keep' ? 'ev.kept_n' : 'ev.dropped_n', nd))) { S.picked[key] = {}; render(); } }
   }
-  else if (act === 'decide') { e.stopPropagation(); var pd = a.dataset.ref.split(':'); commit(uiEvidence().concat([decideOps(pd[0], pd.slice(1).join(':'), v, a.dataset.for)]), v === 'keep' ? 'Đã ghi: giữ' : v === 'drop' ? 'Đã ghi: bỏ. Nhớ tắt tự gia hạn trên trang nhà cung cấp.' : 'Đã bỏ quyết định'); }
-  else if (act === 'turned-off') { e.stopPropagation(); var po = a.dataset.ref.split(':'), ro = get(po[0], po.slice(1).join(':')); if (confirm('Bạn đã tắt tự gia hạn ' + ro.name + ' trên trang nhà cung cấp?')) { var so = po[0] === 'domains' ? { autoRenew: false } : { autoRenew: false, status: 'canceling', cancelsAt: ro.nextRenewalAt || null }; commit(uiEvidence().concat([{ op: 'upsert', c: po[0], id: ro.id, set: so, ev: 'ev_ui_manual', fieldStatus: { autoRenew: 'verified' }, note: 'owner: đã tắt tự gia hạn' }]), 'Đã ghi: tự gia hạn tắt'); } }
-  else if (act === 'todo-done') { e.stopPropagation(); var ptd = a.dataset.ref.split(':'); commit(uiEvidence().concat([{ op: 'upsert', c: ptd[0], id: ptd.slice(1).join(':'), set: { todo: null, todoNote: null }, ev: 'ev_ui_manual', note: 'owner: đã làm xong việc' }]), 'Đã xong'); }
+  else if (act === 'decide') { e.stopPropagation(); var pd = a.dataset.ref.split(':'); commit(uiEvidence().concat([decideOps(pd[0], pd.slice(1).join(':'), v, a.dataset.for)]), t(v === 'keep' ? 'ev.dec_keep' : v === 'drop' ? 'ev.dec_drop' : 'ev.dec_none')); }
+  else if (act === 'turned-off') { e.stopPropagation(); var po = a.dataset.ref.split(':'), ro = get(po[0], po.slice(1).join(':')); if (confirm(t('ev.confirm_off', { name: ro.name }))) { var so = po[0] === 'domains' ? { autoRenew: false } : { autoRenew: false, status: 'canceling', cancelsAt: ro.nextRenewalAt || null }; commit(uiEvidence().concat([{ op: 'upsert', c: po[0], id: ro.id, set: so, ev: 'ev_ui_manual', fieldStatus: { autoRenew: 'verified' }, note: t('ev.note_off') }]), t('ev.off_done')); } }
+  else if (act === 'todo-done') { e.stopPropagation(); var ptd = a.dataset.ref.split(':'); commit(uiEvidence().concat([{ op: 'upsert', c: ptd[0], id: ptd.slice(1).join(':'), set: { todo: null, todoNote: null }, ev: 'ev_ui_manual', note: t('ev.note_todo') }]), t('ev.todo_done')); }
   else if (act === 'upall') { S.upAll = !S.upAll; render(); }
   else if (act === 'todoall') { S.todoAll[v] = !S.todoAll[v]; render(); }
   else if (act === 'hintsall') { S.hintsAll = !S.hintsAll; render(); }
@@ -58,23 +60,23 @@ $app.addEventListener('click', function (e) {
   else if (act === 'chart-toggle') { localStorage.setItem('stacktally:chart', lsGet('stacktally:chart') === '0' ? '1' : '0'); render(); }
   else if (act === 'lfall') { S.lfAll[v] = !S.lfAll[v]; render(); }
   else if (act === 'proj-from-web') {
-    var ws = S.db.websites.filter(function (w) { return !w.projectId; }); if (!ws.length || !confirm('Tạo ' + ws.length + ' dự án, mỗi website một dự án, và gắn domain của website vào dự án đó?')) return;
-    var pops = uiEvidence(); ws.forEach(function (w) { var pid = 'proj_' + slug(w.name); if (!get('projects', pid)) pops.push({ op: 'upsert', c: 'projects', id: pid, set: { name: w.name, kind: 'website', status: ['active', 'building', 'paused', 'closed'].indexOf(w.status) >= 0 ? w.status : 'active', scope: 'business' }, ev: 'ev_ui_manual', status: 'verified', note: 'tạo từ website' }); pops.push({ op: 'upsert', c: 'websites', id: w.id, set: { projectId: pid }, ev: 'ev_ui_manual', note: 'gắn dự án' }); if (w.domainId && !(get('domains', w.domainId) || {}).projectId) pops.push({ op: 'upsert', c: 'domains', id: w.domainId, set: { projectId: pid }, ev: 'ev_ui_manual', note: 'gắn dự án theo website' }); });
-    commit(pops, 'Đã tạo ' + ws.length + ' dự án');
+    var ws = S.db.websites.filter(function (w) { return !w.projectId; }); if (!ws.length || !confirm(tn('ev.confirm_proj', ws.length))) return;
+    var pops = uiEvidence(); ws.forEach(function (w) { var pid = 'proj_' + slug(w.name); if (!get('projects', pid)) pops.push({ op: 'upsert', c: 'projects', id: pid, set: { name: w.name, kind: 'website', status: ['active', 'building', 'paused', 'closed'].indexOf(w.status) >= 0 ? w.status : 'active', scope: 'business' }, ev: 'ev_ui_manual', status: 'verified', note: t('ev.note_proj') }); pops.push({ op: 'upsert', c: 'websites', id: w.id, set: { projectId: pid }, ev: 'ev_ui_manual', note: t('ev.note_attach') }); if (w.domainId && !(get('domains', w.domainId) || {}).projectId) pops.push({ op: 'upsert', c: 'domains', id: w.domainId, set: { projectId: pid }, ev: 'ev_ui_manual', note: t('ev.note_attach_web') }); });
+    commit(pops, tn('ev.proj_made', ws.length));
   }
   else if (act === 'notif') { Notification.requestPermission().then(render); }
-  else if (act === 'fx-add') { var cur = (prompt('Loại tiền (USD, EUR, GBP…)', 'USD') || '').trim().toUpperCase(); if (!/^[A-Z]{3}$/.test(cur)) return; var r2 = prompt('Tỷ giá 1 ' + cur + ' = ? VND (theo sao kê hoặc ngân hàng)'); var rate = r2 && +r2.replace(/[^\d]/g, ''); if (rate > 0) { var fxe = { date: core.isoVN(now()).slice(0, 10), source: 'Owner nhập trên giao diện' }; fxe[cur + '_VND'] = rate; commit([{ op: 'setting', key: 'fx', value: (S.db.settings.fx || []).concat([fxe]) }], 'Đã thêm tỷ giá ' + cur); } }
+  else if (act === 'fx-add') { var cur = (prompt(t('ev.fx_cur'), 'USD') || '').trim().toUpperCase(); if (!/^[A-Z]{3}$/.test(cur)) return; var r2 = prompt(t('ev.fx_rate', { cur: cur })); var rate = r2 && +r2.replace(/[^\d]/g, ''); if (rate > 0) { var fxe = { date: core.isoVN(now()).slice(0, 10), source: t('ev.fx_source') }; fxe[cur + '_VND'] = rate; commit([{ op: 'setting', key: 'fx', value: (S.db.settings.fx || []).concat([fxe]) }], t('ev.fx_added', { cur: cur })); } }
   else if (act === 'budget-add') { S.modal = { kind: 'budget' }; budgetPrompt(); }
-  else if (act === 'budget-del') { var bs = (S.db.settings.budgets || []).slice(); bs.splice(+v, 1); commit([{ op: 'setting', key: 'budgets', value: bs }], 'Đã xóa ngân sách'); }
+  else if (act === 'budget-del') { var bs = (S.db.settings.budgets || []).slice(); bs.splice(+v, 1); commit([{ op: 'setting', key: 'budgets', value: bs }], t('ev.budget_deleted')); }
 });
 $app.addEventListener('submit', function (e) {
   e.preventDefault();
   if (e.target.id === 'cfform') { var fd = new FormData(e.target), ch = S.modal.conflicts.map(function (_, i) { return fd.get('c' + i); }); resolveConflicts(ch); return; }
   var m = S.modal, c = m.c, old = m.id ? get(c, m.id) : null, set = readForm(e.target, c, old);
-  if (!old && c === 'usageObs' && (!set.accountId || set.resetWeekday == null)) { alert('Cần chọn tài khoản và ngày reset.'); return; }
+  if (!old && c === 'usageObs' && (!set.accountId || set.resetWeekday == null)) { alert(t('ev.need_obs')); return; }
   if (!Object.keys(set).length) { S.modal = null; render(); return; }
   var id = m.id || newId(c, set), fs = {}; Object.keys(set).forEach(function (k) { fs[k] = 'verified'; });
-  var ok = commit(uiEvidence().concat([{ op: 'upsert', c: c, id: id, set: set, ev: 'ev_ui_manual', fieldStatus: c === 'evidence' ? undefined : fs, status: old ? undefined : 'verified', note: old ? 'sửa trên giao diện' : 'thêm trên giao diện' }]), old ? 'Đã sửa' : 'Đã thêm');
+  var ok = commit(uiEvidence().concat([{ op: 'upsert', c: c, id: id, set: set, ev: 'ev_ui_manual', fieldStatus: c === 'evidence' ? undefined : fs, status: old ? undefined : 'verified', note: t(old ? 'ev.note_edit' : 'ev.note_add') }]), t(old ? 'ev.edited' : 'ev.added'));
   if (ok) { S.modal = null; if (!old && c !== 'usageObs') S.drawer = { c: c, id: id }; render(); }
 });
 $app.addEventListener('input', function (e) {
@@ -82,21 +84,21 @@ $app.addEventListener('input', function (e) {
   if (e.target.dataset.tq) { tbState(e.target.dataset.tq).q = e.target.value; tbSave(); render(); }
 });
 $app.addEventListener('change', function (e) {
-  var t = e.target;
-  if (t.dataset.lsel) { var lf0 = lfState(); lf0[t.dataset.lsel] = t.value; localStorage.setItem('stacktally:lf', JSON.stringify(lf0)); S.picked.ledger = {}; render(); }
-  if (t.dataset.tsel) { var ps = t.dataset.tsel.split('.'); tbState(ps[0])[ps[1]] = t.value; tbSave(); render(); }
-  if (t.dataset.bulk) { var pb = t.dataset.bulk.split('.'); if (t.value) bulkSet(pb[0], pb[1], t.value); t.value = ''; }
-  if (t.dataset.filt) { var p = t.dataset.filt.split('.'); S.filt[p[0]][p[1]] = t.value; render(); }
-  if (t.dataset.setting) { var n = +t.value; if (n > 0) commit([{ op: 'setting', key: t.dataset.setting, value: n }], 'Đã lưu ngưỡng'); }
-  if (t.id === 'csvfile' && t.files[0]) {
+  var el = e.target;
+  if (el.dataset.lsel) { var lf0 = lfState(); lf0[el.dataset.lsel] = el.value; localStorage.setItem('stacktally:lf', JSON.stringify(lf0)); S.picked.ledger = {}; render(); }
+  if (el.dataset.tsel) { var ps = el.dataset.tsel.split('.'); tbState(ps[0])[ps[1]] = el.value; tbSave(); render(); }
+  if (el.dataset.bulk) { var pb = el.dataset.bulk.split('.'); if (el.value) bulkSet(pb[0], pb[1], el.value); el.value = ''; }
+  if (el.dataset.filt) { var p = el.dataset.filt.split('.'); S.filt[p[0]][p[1]] = el.value; render(); }
+  if (el.dataset.setting) { var n = +el.value; if (n > 0) commit([{ op: 'setting', key: el.dataset.setting, value: n }], t('ev.threshold_saved')); }
+  if (el.id === 'csvfile' && el.files[0]) {
     var prof = (S.db.settings.csvProfiles || []).find(function (p) { return p.id === document.getElementById('csvprof').value; });
-    t.files[0].text().then(function (text) {
+    el.files[0].text().then(function (text) {
       var res = core.csvToOps(S.db, text.replace(/^\uFEFF/, ''), prof, null);
-      if (!res.ops.length) { alert('Không có giao dịch mới.' + (res.skipped.length ? ' Bỏ qua dòng: ' + res.skipped.join(', ') : '')); return; }
-      if (confirm('Nhập ' + res.ops.length + ' giao dịch mới từ ' + t.files[0].name + '?' + (res.skipped.length ? '\nBỏ qua dòng: ' + res.skipped.join(', ') : ''))) {
-        var evId = 'ev_csv_' + slug(t.files[0].name) + '_' + core.isoVN(now()).slice(0, 10).replace(/-/g, '');
-        var ops = [{ op: 'upsert', c: 'evidence', id: evId, set: { type: 'csv', ref: 'imports/' + t.files[0].name, capturedAt: core.isoVN(now()).slice(0, 10), note: 'CSV ' + (prof.bank || prof.id) } }].concat(res.ops.map(function (o) { o.ev = [evId]; return o; }));
-        commit(ops, 'Đã nhập ' + res.ops.length + ' giao dịch');
+      if (!res.ops.length) { alert(t('ev.csv_none') + (res.skipped.length ? ' ' + t('ev.csv_skipped', { rows: res.skipped.join(', ') }) : '')); return; }
+      if (confirm(tn('ev.csv_confirm', res.ops.length, { file: el.files[0].name }) + (res.skipped.length ? '\n' + t('ev.csv_skipped', { rows: res.skipped.join(', ') }) : ''))) {
+        var evId = 'ev_csv_' + slug(el.files[0].name) + '_' + core.isoVN(now()).slice(0, 10).replace(/-/g, '');
+        var ops = [{ op: 'upsert', c: 'evidence', id: evId, set: { type: 'csv', ref: 'imports/' + el.files[0].name, capturedAt: core.isoVN(now()).slice(0, 10), note: 'CSV ' + (prof.bank || prof.id) } }].concat(res.ops.map(function (o) { o.ev = [evId]; return o; }));
+        commit(ops, tn('ev.csv_done', res.ops.length));
       }
     });
   }
