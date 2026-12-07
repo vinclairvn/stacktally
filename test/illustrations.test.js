@@ -76,10 +76,16 @@ for (const name of NAMES) {
     const xml = fs.readFileSync(path.join(DIR, name + '.svg'), 'utf8');
     assert.match(xml, /var\(--ill-navy, #14213D\)/);
     // Every colour literal is the fallback inside var(), and belongs to the brand palette.
-    const bare = xml.replace(/var\(--ill-[a-z]+, (#[0-9A-Fa-f]{6})\)/g, (_, hex) => {
+    const bare = xml.replace(/var\(--ill-[a-z-]+, (#[0-9A-Fa-f]{6})\)/g, (_, hex) => {
       assert.ok(PALETTE.includes(hex.toUpperCase()), 'off-palette colour ' + hex);
       return '';
     });
     assert.doesNotMatch(bare, /(?<!&)#[0-9A-Fa-f]{3,8}\b/, 'colour not wrapped in a theme variable');
+  });
+
+  test(`${name}.svg keeps one outline weight (2.5px root stroke, no thinner overrides)`, () => {
+    const xml = fs.readFileSync(path.join(DIR, name + '.svg'), 'utf8');
+    assert.match(xml.match(/<svg\b[^>]*>/)[0], /stroke-width="2\.5"/);
+    for (const m of xml.matchAll(/stroke-width="([\d.]+)"/g)) assert.ok(Number(m[1]) >= 2.5, 'thin stroke ' + m[1]);
   });
 }

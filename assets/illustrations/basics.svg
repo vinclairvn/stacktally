@@ -1,11 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none" stroke="var(--ill-navy, #14213D)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-<ellipse cx="124" cy="158" rx="82" ry="6" fill="var(--ill-grey, #E8E6E1)" stroke="none"/>
-<circle cx="96" cy="98" r="54" fill="var(--ill-navy, #14213D)"/>
-<circle cx="96" cy="94" r="54" fill="var(--ill-white, #FFFAF2)"/>
-<g fill="var(--ill-teal, #005267)" stroke="none"><path d="M60 78q6-16 24-14t10 12q-8 10-20 6t-14-4z"/><path d="M104 62q12-6 22 4t-4 14q-12 0-18-8z"/><path d="M80 108q10-4 14 8t-4 22q-12 2-14-12t4-18z"/><path d="M116 98q14 0 18 10t-10 16q-12-8-8-26z"/></g>
-<circle cx="152" cy="118" r="30" fill="var(--ill-navy, #14213D)"/>
-<circle cx="152" cy="114" r="30" fill="var(--ill-amber, #FFB640)"/>
-<circle cx="152" cy="114" r="21" stroke-width="2"/>
-<path d="M159 105c-3-5-15-5-15 3s15 4 15 12s-13 7-17 1M151 97v6M151 125v6" stroke-width="3"/>
-<path d="M184 48l-4 9M194 59l-8 5M198 72l-9 2" stroke="var(--ill-coral, #F28C6B)" stroke-width="3"/>
+<ellipse cx="116" cy="160" rx="80" ry="6" fill="var(--ill-grey, #E8E6E1)" stroke="none"/>
+<rect x="34" y="44" width="124" height="104" rx="12" fill="var(--ill-navy, #14213D)"/>
+<rect x="34" y="40" width="124" height="104" rx="12" fill="var(--ill-white, #FFFAF2)"/>
+<path d="M54 68h84" stroke="var(--ill-grey, #E8E6E1)" stroke-width="5"/><path d="M54 68h52" stroke="var(--ill-teal, #005267)" stroke-width="5"/><circle cx="106" cy="68" r="8" fill="var(--ill-amber, #FFB640)"/>
+<path d="M54 94h84" stroke="var(--ill-grey, #E8E6E1)" stroke-width="5"/><path d="M54 94h26" stroke="var(--ill-teal, #005267)" stroke-width="5"/><circle cx="80" cy="94" r="8" fill="var(--ill-coral, #F28C6B)"/>
+<rect x="54" y="110" width="40" height="22" rx="11" fill="var(--ill-teal, #005267)"/><circle cx="83" cy="121" r="6" fill="var(--ill-white, #FFFAF2)"/>
+<path d="M104 121h34" stroke="var(--ill-grey, #E8E6E1)" stroke-width="5"/>
+<circle cx="176" cy="54" r="24" fill="var(--ill-navy, #14213D)"/>
+<circle cx="176" cy="50" r="24" fill="var(--ill-white, #FFFAF2)"/>
+<ellipse cx="176" cy="50" rx="10" ry="24"/><path d="M152 50h48"/>
+<circle cx="170" cy="122" r="26" fill="var(--ill-navy, #14213D)"/>
+<circle cx="170" cy="118" r="26" fill="var(--ill-amber, #FFB640)"/>
+<circle cx="170" cy="118" r="17"/>
+<path d="M176 110c-3-5-14-5-14 2s14 4 14 11s-12 7-15 1M169 103v5M169 128v5"/>
+<path d="M206 84l8-5M210 100l10-1M208 32l5-8" stroke="var(--ill-coral, #F28C6B)" stroke-width="3"/>
 </svg>
