@@ -24,6 +24,10 @@ The database is one JSON file, `data/stacktally.json` (named `data/acc.json` bef
 - `settings.fx` is a list of dated rates. Each entry holds one or more pairs `"AAA_BBB": n` (one AAA buys n BBB), for example `{ "date": "2026-01-01", "USD_VND": 25000, "EUR_USD": 1.08 }`. A conversion uses the pair, else its inverse, else a cross through one shared currency (EUR → USD → VND). The rate in force on a date is the latest one dated on or before it; with none, the earliest later rate stands in and the result is marked as estimated. A missing rate gives `null`, never a guess.
 - `settings.budgets` items are `{ id, scope, key, monthly, currency }` (schema 2; schema 1 files with `monthlyVND` are migrated on load, the number kept in VND).
 - `transactions[].chargedVND` is what a Vietnamese bank actually took, in VND. It wins over the converted original when the report currency is VND.
+- Schema 1 amounts without a currency retain their value in VND during migration. Budget currencies count toward report currency inference.
+- CSV imports use the row currency, then the profile currency, then VND. Only a VND row supplies a bank amount in VND.
+- Conversion rounds decimal ties away from zero at the report currency's precision. A cross rate records both quote dates in leg order and reports the later date. Either leg can mark the rate as a future fallback.
+- Paid totals count matching rows with unknown amounts in `unknown`. An unknown refund sets `partial` because the known net can exceed the final net. Budgets apply these flags after matching their scope.
 
 ## Collections
 
