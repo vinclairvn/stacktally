@@ -1,5 +1,5 @@
 import { h, ic } from './dom.js';
-import { cap, fmtD, fmtMoney, fmtRep, now, reportCurrency } from './format.js';
+import { approx, cap, fmtD, fmtMoney, fmtRep, now, reportCurrency } from './format.js';
 import { t } from './i18n.js';
 import { L, S } from '../state.js';
 
@@ -11,6 +11,21 @@ export function moneyCell(m, atMs) {
   var v = rep(m, atMs);
   return '<b class="num">' + h(fmtMoney(m)) + '</b><small class="num">' + (v.amount == null ? t('rec.no_rate') : '≈ ' + fmtRep(v.amount)) + '</small>';
 }
+// The two money columns of a table: "Original" = what the provider charges, in its own currency; "≈ <report currency>" = the same charge converted
+// (core.convertColumn rounds each row, so the column adds up to its total). With no rate the cell says so; with no price it is a dash.
+export function origCell(m) { return !m || m.amount == null ? '<span class="muted">—</span>' : '<span class="num orig">' + h(fmtMoney(m)) + '</span>'; }
+export function repCell(r) {
+  if (r && r.amount != null) return '<b class="num">' + h(fmtRep(r.amount)) + '</b>';
+  if (r && r.missingFx) return '<span class="muted">' + t('rec.no_rate') + '</span>';
+  return '<span class="muted">—</span>';
+}
+// The monthly cost of a plan as an entry for core.convertColumn: only live plans are summed (undefined = not part of the sum); no price or no rate = null.
+export function planMonthly(s) {
+  if (['active', 'trial'].indexOf(s.status) < 0) return { entry: undefined };
+  var mc = core.monthlyCost(S.db, s, reportCurrency());
+  return mc.unknown ? { entry: null, missingFx: !!mc.missingFx } : { entry: { amount: mc.amount, currency: reportCurrency() } };
+}
+export function totalText(total) { return approx(total) + fmtRep(total.amount); }
 function ix() { return S._ix || (S._ix = core.index(S.db)); }
 export function get(c, id) { return id ? ix()[c][id] : null; }
 export function label(c, r) {

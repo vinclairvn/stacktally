@@ -1,3 +1,4 @@
+import { arrangeAct } from './arrange.js';
 import { newId, readForm } from './editor.js';
 import { commit, decideOps, exportFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
 import { copyText } from './lib/dom.js';
@@ -12,11 +13,13 @@ import { budgetPrompt } from './views/settings.js';
 // ---------- events ----------
 $app.addEventListener('click', function (e) {
   var a = e.target.closest('[data-act],[data-open],[data-go]'); if (!a) return;
+  if (S.arrange && !a.dataset.act) { e.preventDefault(); return; } // arrange mode: the blocks are for moving, not for opening
   if (a.dataset.go) { location.hash = '#/' + a.dataset.go; return; }
   if (a.dataset.open && !a.dataset.act) { e.preventDefault(); var p = a.dataset.open.split(':'); S.drawer = { c: p[0], id: p.slice(1).join(':') }; S.q = ''; render(); return; }
   var act = a.dataset.act, v = a.dataset.v;
   if (act === 'ext') { e.stopPropagation(); return; }
   if (act === 'copy') { e.preventDefault(); e.stopPropagation(); copyText(v); return; }
+  if (arrangeAct(act, a)) return;
   if (act === 'save') save();
   else if (act === 'export') exportFile();
   else if (act === 'dismiss-err') { S.err = null; render(); }

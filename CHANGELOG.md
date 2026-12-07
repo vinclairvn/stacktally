@@ -7,7 +7,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added
 - English web interface, with Vietnamese kept as an option. The language is `settings.lang` when set, else the browser language (`vi*` gives Vietnamese, anything else English); the switch is in Settings > Appearance and saves `settings.lang` like any other change. Dates, numbers and the `<html lang>` follow it. All interface text lives in `ui/i18n/en.js` and `ui/i18n/vi.js`.
 
+- Today: the upcoming charges block leads with the total in the report currency, the split by card with share bars, and one row per charge; the nearest charge is tinted and has a countdown chip. Plans, Domains, Ledger and Today now show two aligned money columns, "Original" (the provider's own currency) and "≈ <report currency>", and the converted column adds up to the total shown. With no exchange rate the cell says so and the total gets "≥".
+- Today: the right column is "AI quota" for every provider that has usage readings (`usageStatus(db, accountId, nowMs)` in the core, state `ready`, `low`, `limit` or `unknown`). With no readings it shows the next block that has data: payment cards, domains expiring, savings hints.
+- "Arrange page" on every page: drag blocks (or use the arrow keys on a handle), hide or show them, set each to 1, 2 or 3 columns. The layout is saved as `settings.ui.layout[page]` through the normal write path, and `validate` checks its shape. "Reset to default" removes it. A layout that is broken, or names a block that no longer exists, falls back to the default for that page.
+- Payment cards and Domains expiring are normal Today blocks (arrangeable, hideable); a block can sit under another in the same column. In arrange mode the handle, eye and 1/2/3 sit in each block's own header. A row that no longer fits shares its row instead of leaving an empty slot, and Done saves the layout at once.
+- `core.convertColumn(db, entries, to)`: converts one table column and returns the rows and a total that add up exactly.
+- `stacktally summary` lists every account with usage readings (`usage` in `--json`), not only Claude.
+
 ### Changed
+- The web UI writes the Vietnamese dong as the letter d with a stroke instead of the dong sign, whose underline made figures look like links.
+- `core.claudeStatus` is now a thin alias of `usageStatus` and keeps its old state names; it is removed in 0.3. In `summary --json`, `claude` stays for one release; read `usage` instead.
+- The NameSilo logo is cropped to its mark so it is the same size as the other logos.
 - `validate` returns each error and warning as `{code, at, params}` instead of a Vietnamese sentence. The UI and the CLI write the sentence in their language, so an English CLI no longer prints Vietnamese validation messages. `validate --json` and `apply --json` now list these objects. Match hints, verification reasons and savings hints are codes too, and the core no longer holds the Vietnamese status labels (`core.L`, `core.COLL_NAME` are gone; `exportCols` takes the translator).
 
 ## [0.1.0] - 2026-12-07

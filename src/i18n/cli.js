@@ -79,7 +79,7 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   noRisks: 'No concentration risks found.',
   // summary
   sumHead: 'revision {rev} — {time}',
-  sumClaude: 'CLAUDE',
+  sumClaude: 'AI QUOTA',
   sumDue: 'CHARGES IN THE NEXT 30 DAYS',
   sumMonth: 'Spent in month {m}: {spent} | forecast for the month: {forecast} | recurring per month: {rec}',
   sumUnknown: ' ({n} items without a price are not counted)',
@@ -379,7 +379,7 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   nothing: 'Không thấy.',
   noRisks: 'Không thấy rủi ro dồn một chỗ.',
   sumHead: 'lần lưu {rev} — {time}',
-  sumClaude: 'CLAUDE',
+  sumClaude: 'HẠN MỨC AI',
   sumDue: 'SẮP TRỪ TIỀN (30 ngày)',
   sumMonth: 'Đã chi tháng {m}: {spent} | dự báo cả tháng: {forecast} | định kỳ/tháng: {rec}',
   sumUnknown: ' (chưa tính {n} khoản chưa có giá)',
