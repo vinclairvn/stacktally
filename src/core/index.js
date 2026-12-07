@@ -129,8 +129,12 @@ var core = (function () {
     });
     return db;
   }];
+  // A file from a newer stacktally, or with a format number that is not a positive whole number, is refused (error.code newer_schema | bad_schema_version);
+  // it is never rewritten, so nothing a newer version stored is lost. A file without a number is version 1.
   function migrate(db) {
-    var v = (db.meta && db.meta.schemaVersion) || 1, out = db;
+    var raw = db && db.meta ? db.meta.schemaVersion : undefined, v = raw == null ? 1 : raw, out = db;
+    if (typeof v !== 'number' || !isFinite(v) || Math.floor(v) !== v || v < 1) { var bad = new Error('invalid schemaVersion: ' + JSON.stringify(raw)); bad.code = 'bad_schema_version'; bad.params = { version: JSON.stringify(raw).slice(0, 40), supported: SCHEMA_VERSION }; throw bad; }
+    if (v > SCHEMA_VERSION) { var newer = new Error('this file was made by a newer stacktally (schemaVersion ' + v + ', supported ' + SCHEMA_VERSION + '): update first'); newer.code = 'newer_schema'; newer.params = { version: v, supported: SCHEMA_VERSION }; throw newer; }
     while (v < SCHEMA_VERSION) { out = MIGRATIONS[v](out); v++; out.meta.schemaVersion = v; }
     // fill only collections that are absent; a present collection of the wrong type is kept so validate() rejects it
     COLLECTIONS.forEach(function (c) { if (out[c] === undefined) out[c] = []; });
@@ -141,12 +145,18 @@ var core = (function () {
   function parseT(s) {
     if (s == null || s === '') return null;
     if (typeof s === 'number') return s;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Date.parse(s + 'T00:00:00' + tzStr());
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      // a day that does not exist (2026-13-45, 2026-02-30) is not a date; Date.parse would roll the last one into March
+      var y = +s.slice(0, 4), mo = +s.slice(5, 7), d = +s.slice(8, 10);
+      if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return null;
+      var day = Date.parse(s + 'T00:00:00' + tzStr()); return isNaN(day) ? null : day;
+    }
     var t = Date.parse(s); return isNaN(t) ? null : t;
   }
   // time zone comes from settings.tzOffsetMin through configure(); default +07:00
   function tzStr() { var o = TZ_OFFSET_MIN, s = o < 0 ? '-' : '+', a = Math.abs(o); return s + (a / 60 < 10 ? '0' : '') + Math.floor(a / 60) + ':' + (a % 60 < 10 ? '0' : '') + (a % 60); }
-  function configure(opts) { if (opts && typeof opts.tzOffsetMin === 'number' && isFinite(opts.tzOffsetMin)) TZ_OFFSET_MIN = opts.tzOffsetMin; return { tzOffsetMin: TZ_OFFSET_MIN }; }
+  function validTzOffset(n) { return typeof n === 'number' && Math.floor(n) === n && n >= -720 && n <= 840; }
+  function configure(opts) { if (opts && validTzOffset(opts.tzOffsetMin)) TZ_OFFSET_MIN = opts.tzOffsetMin; return { tzOffsetMin: TZ_OFFSET_MIN }; }
   function vn(ms) { var d = new Date(ms + TZ_OFFSET_MIN * 60000); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), wd: d.getUTCDay(), h: d.getUTCHours(), mi: d.getUTCMinutes() }; }
   function fromVN(y, m, d, h, mi) { return Date.UTC(y, m - 1, d, h || 0, mi || 0) - TZ_OFFSET_MIN * 60000; }
   function isoVN(ms) { var p = vn(ms); function z(n) { return (n < 10 ? '0' : '') + n; } return p.y + '-' + z(p.m) + '-' + z(p.d) + 'T' + z(p.h) + ':' + z(p.mi) + ':00' + tzStr(); }
@@ -336,23 +346,49 @@ var core = (function () {
   var ERROR_CODES = ['meta_revision_missing', 'not_array', 'missing_id', 'duplicate_id', 'bad_id_prefix', 'missing_field', 'bad_enum', 'bad_pattern', 'dangling_ref', 'not_list',
     'bad_meta_status', 'missing_source', 'no_meta', 'bad_last4', 'bad_renew_decision', 'bad_date', 'bad_setting', 'secret_key', 'secret_value',
     'bad_tracking', 'bad_tracking_custom', 'duplicate_tracking_group', 'unknown_tracking_group', 'dangling_group', 'bad_price_varies',
-    'bad_currency', 'bad_day_of_month', 'bad_exp_month', 'bad_exp_year'];
+    'bad_currency', 'bad_day_of_month', 'bad_exp_month', 'bad_exp_year', 'bad_amount', 'bad_tz_offset'];
   function issue(code, at, params) { return { code: code, at: at || null, params: params || {} }; }
   var SECRET_KEYS = /^(password|passwd|pass|pwd|cvv|cvc|pin|secret|token|accessToken|refreshToken|apiKey|api_key|cookie|sessionCookie|recoveryCode|recoveryCodes|privateKey|ssh|cardNumber|pan)$/i;
+  // Other secret shapes are matched on the value alone. A card number is not (see cardIn): any 13-19 digits would also match bank references and phone numbers.
   var SECRET_VALUES = [
-    { re: /(?:^|[^\d])(?:\d[ -]?){13,19}(?:$|[^\d])/, what: 'card' },
     { re: /\bsk-[A-Za-z0-9_-]{16,}/, what: 'api_key' },
     { re: /\b(?:ghp|gho|xox[abp])_[A-Za-z0-9]{16,}/, what: 'token' },
     { re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/, what: 'private_key' }
   ];
-  // returns [{code: 'secret_key' | 'secret_value', at: path, params: {what}}]
-  function scanSecrets(obj, path, out) {
+  // Fields that hold references and ids by design (a bank reference, an import key, an invoice number, any *Id): a long number there is not a card.
+  var REF_FIELD = /^(?:id|ref|reference|bankRef|importKey|invoiceNo|invoiceNumber|orderNo|orderNumber)$|(?:Id|Ids|Ref|Key)$/;
+  function luhn(digits) {
+    var sum = 0, dbl = false;
+    for (var i = digits.length - 1; i >= 0; i--) { var n = digits.charCodeAt(i) - 48; if (dbl) { n *= 2; if (n > 9) n -= 9; } sum += n; dbl = !dbl; }
+    return sum % 10 === 0;
+  }
+  // Does the text hold a card number: 13 to 19 digits (single spaces or dashes between digit groups allowed), standing alone between non-digits, that pass the Luhn check?
+  function cardIn(str) {
+    var runs = str.match(/\d+(?:[ -]\d+)*/g) || [];
+    for (var r = 0; r < runs.length; r++) {
+      var groups = runs[r].split(/[ -]/);
+      for (var i = 0; i < groups.length; i++) {
+        var digits = '';
+        for (var j = i; j < groups.length && digits.length + groups[j].length <= 19; j++) {
+          digits += groups[j];
+          if (digits.length >= 13 && luhn(digits)) return true;
+        }
+      }
+    }
+    return false;
+  }
+  // returns [{code: 'secret_key' | 'secret_value', at: path, params: {what}}]; key = the field name the value sits under
+  function scanSecrets(obj, path, out, key) {
     if (obj == null) return out;
-    if (typeof obj === 'string') { SECRET_VALUES.forEach(function (s) { if (s.re.test(obj)) out.push(issue('secret_value', path, { what: s.what })); }); return out; }
-    if (Array.isArray(obj)) { obj.forEach(function (v, i) { scanSecrets(v, path + '[' + i + ']', out); }); return out; }
+    if (typeof obj === 'string') {
+      SECRET_VALUES.forEach(function (s) { if (s.re.test(obj)) out.push(issue('secret_value', path, { what: s.what })); });
+      if (!(key && REF_FIELD.test(key)) && cardIn(obj)) out.push(issue('secret_value', path, { what: 'card' }));
+      return out;
+    }
+    if (Array.isArray(obj)) { obj.forEach(function (v, i) { scanSecrets(v, path + '[' + i + ']', out, key); }); return out; }
     if (typeof obj === 'object') Object.keys(obj).forEach(function (k) {
       if (SECRET_KEYS.test(k)) out.push(issue('secret_key', path + '.' + k));
-      scanSecrets(obj[k], path + '.' + k, out);
+      scanSecrets(obj[k], path + '.' + k, out, k);
     });
     return out;
   }
@@ -393,6 +429,7 @@ var core = (function () {
         if (c !== 'audit') Object.keys(r).forEach(function (f) {
           var m = r[f];
           if (f !== '_meta' && m && typeof m === 'object' && !Array.isArray(m) && m.amount != null && m.currency != null && !(typeof m.currency === 'string' && CURRENCY_RE.test(m.currency))) errors.push(issue('bad_currency', at, { field: f, value: JSON.stringify(m.currency).slice(0, 40) }));
+          if (f !== '_meta' && m && typeof m === 'object' && !Array.isArray(m) && m.amount != null && !(typeof m.amount === 'number' && isFinite(m.amount))) errors.push(issue('bad_amount', at, { field: f, value: JSON.stringify(m.amount).slice(0, 40) }));
         });
         if (r.renewDecision != null && (c !== 'subscriptions' && c !== 'domains' || typeof r.renewDecision !== 'object' || ['keep', 'drop'].indexOf(r.renewDecision.value) < 0 || parseT(r.renewDecision.for) == null)) errors.push(issue('bad_renew_decision', at));
         if (c === 'transactions' && r.last4Snapshot != null && !/^\d{4}$/.test(String(r.last4Snapshot))) errors.push(issue('bad_last4', at, { field: 'last4Snapshot' }));
@@ -406,6 +443,7 @@ var core = (function () {
       var good = sp.check ? sp.check(v) : sp.enums ? sp.enums.indexOf(v) >= 0 : typeof v === 'string' && sp.pattern.test(v);
       if (!good) errors.push(issue('bad_setting', 'settings.' + k, { key: k, value: JSON.stringify(v).slice(0, 60), allowed: sp.enums ? sp.enums.join(' | ') : sp.allowed }));
     });
+    if ((db.settings || {}).tzOffsetMin != null && !validTzOffset(db.settings.tzOffsetMin)) errors.push(issue('bad_tz_offset', 'settings.tzOffsetMin', { value: JSON.stringify(db.settings.tzOffsetMin).slice(0, 40) }));
     if ((db.settings || {}).tracking != null) trackingIssues(db.settings.tracking).forEach(function (e) { errors.push(e); });
     scanSecrets(db, '$', []).forEach(function (s) { errors.push(s); });
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
@@ -491,6 +529,8 @@ var core = (function () {
   function serialize(db) {
     var out = { meta: db.meta, settings: db.settings };
     COLLECTIONS.forEach(function (c) { out[c] = (db[c] || []).map(orderRecord); });
+    // a top-level key this version does not know (written by another version) is kept as it is
+    Object.keys(db).forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(out, k)) out[k] = db[k]; });
     return JSON.stringify(out, null, 2) + '\n';
   }
 
@@ -869,14 +909,19 @@ var core = (function () {
   }
   // profile: {id, bank, delimiter, decimal, dateFormat, skipRows, cols:{date, posted, merchant, amount, debit, credit, currency, ref}, paymentMethodId}
   function csvToOps(db, text, profile, evId) {
-    var rows = parseCSV(text, profile.delimiter).slice(profile.skipRows || 1), ops = [], col = profile.cols, skipped = [];
-    var existing = {}; db.transactions.forEach(function (t) { if (t.importKey) existing[t.importKey] = 1; });
+    var skip = profile.skipRows ?? 1; // 0 = a file without a header row
+    var rows = parseCSV(text, profile.delimiter).slice(skip), ops = [], col = profile.cols, skipped = [];
+    var existing = {}, seen = {}; db.transactions.forEach(function (t) { if (t.importKey) existing[t.importKey] = 1; });
     rows.forEach(function (r, i) {
       function g(k) { return col[k] == null ? null : r[col[k]]; }
       var date = csvDate(g('date'), profile.dateFormat), posted = csvDate(g('posted'), profile.dateFormat) || date;
       var amt = col.amount != null ? num(g('amount'), profile.decimal) : (num(g('debit'), profile.decimal) || -(num(g('credit'), profile.decimal) || 0));
-      if (!date || amt == null || amt === 0) { skipped.push(i + (profile.skipRows || 1) + 1); return; }
+      if (!date || amt == null || amt === 0) { skipped.push(i + skip + 1); return; }
       var key = [profile.id, date, g('merchant'), amt, g('ref') || ''].join('|');
+      // Two identical rows in one file are two real charges: the second, third... get an occurrence number in their key. Importing the same file again
+      // finds every key and adds nothing; the first row keeps the key it always had.
+      seen[key] = (seen[key] || 0) + 1;
+      if (seen[key] > 1) key = key + '|#' + seen[key];
       if (existing[key]) return; existing[key] = 1;
       var type = amt < 0 ? 'refund' : 'charge', cur = ((g('currency') || '').trim() || (profile.currency || '').trim() || 'VND').toUpperCase();
       var id = 'txn_' + date.replace(/-/g, '') + '_' + Math.abs(hash(key)).toString(36);

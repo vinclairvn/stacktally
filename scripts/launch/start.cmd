@@ -10,5 +10,11 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+node -e "process.exit(parseInt(process.versions.node)>=22?0:1)" >nul 2>nul
+if errorlevel 1 (
+  echo stacktally needs Node.js 22 or newer. Download it from https://nodejs.org
+  pause
+  exit /b 1
+)
 node bin\stacktally.js %*
 if errorlevel 1 pause

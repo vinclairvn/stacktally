@@ -194,6 +194,8 @@ export default {
   'err.bad_day_of_month': '{field} must be a whole number from 1 to 31 ({value})',
   'err.bad_exp_month': 'expMonth must be a whole number from 1 to 12 ({value})',
   'err.bad_exp_year': 'expYear must be a 4-digit year such as 2028 ({value})',
+  'err.bad_amount': '{field}: the amount {value} must be a number',
+  'err.bad_tz_offset': 'tzOffsetMin must be a whole number of minutes from -720 to 840 ({value})',
   'err.bad_setting': '{value} is not valid ({allowed})',
   'err.secret_key': 'SECRET: this field name is not allowed',
   'err.secret_value': 'SECRET: {what}',

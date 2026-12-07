@@ -50,7 +50,8 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 | `match` | Suggest which plan each unmatched transaction belongs to, and list suspected duplicates. Nothing is changed. |
 | `export <view> [--from date] [--to date] [--card id] [--out file]` | Write a CSV. `view` is `ledger`, `subscriptions`, `domains`, `accounts` or `websites`. Default output is `<workspace>/exports/`. |
 | `inbox` | List files waiting in `imports/inbox`. |
-| `backups` | List backup files. |
+| `backups` | List backup files, oldest first: date, revision, size, file name (`--json`: `{ file, date, revision, bytes }`). Works even when the data file is damaged. |
+| `restore <backup-file\|latest> [--dry]` | Put a backup back as the data file. See [Backup and restore](#backup-and-restore). |
 | `help` | Print the command list. An unknown command prints it too and exits with 2. |
 | `logo list` | For each provider: its `logo` value and where the file is. With `--json`, `status` is one of `workspace`, `bundled`, `missing_file`, `unlinked` (a file exists under the provider's name but is not linked) or `none`. |
 | `logo add <provider> [--slug s] [--from simpleicons\|thesvg] [--file f.svg] [--color #rrggbb] [--force]` | Download a logo once and link it to the provider. See below. |
@@ -66,6 +67,25 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 5. It is saved as `<workspace>/logos/<slug>.svg` (an existing file is replaced only with `--force`) and `providers.logo` is set to the slug through the normal write path.
 
 The server answers `/logos/<slug>.svg` from `<workspace>/logos/` first, then from `assets/logos/`. It sends only files whose name is `a-z0-9-` plus `.svg`, re-checks them with the same rules, and adds `Content-Type: image/svg+xml`, `nosniff` and a locked-down Content-Security-Policy. Without a file, or when it fails to load, the page shows a tile with the provider's first letters.
+
+## Backup and restore
+
+Every write that changes something first copies the old file to `<workspace>/backups/stacktally.<date>-<time>.r<revision>.json`. Backups are kept by time, not by revision number: the newest 30, plus the newest of each of the last 14 days, plus the newest of each of the last 8 weeks. Files in `backups/` that this program did not make (other names) are never touched.
+
+`stacktally restore <backup-file|latest> [--dry]`:
+
+1. `<backup-file>` is a name in `backups/` or a path to any copy of the data file. `latest` is the newest backup that is valid (a damaged one is skipped).
+2. The backup is checked first: it must be JSON, from a format this version reads, and pass `validate`. Otherwise nothing is changed and the command says why. `--dry` stops after this check.
+3. The file you have now is saved in `backups/` (even if it is damaged), then the backup is written as the data file through the same lock and temp-file rename as every other write. The revision goes up (the highest of the two plus one), never back, so a browser that is open sees the change. One `restore` entry is added to the audit log.
+4. It refuses while a server runs for the workspace (`stacktally stop` first). `--dry` is allowed. It works when the current data file is damaged, or was made by a newer stacktally.
+
+After a restore the older timeline is not lost: its backups stay, and the backups of the new writes sort after them by time.
+
+## Node version and older servers
+
+stacktally needs Node.js 22 or newer. `bin/stacktally.js` checks this before it loads anything else and, on an older Node, prints one plain message with the download address (https://nodejs.org) and exits with code 1. `start.cmd` and `start.sh` check it too. When a server is already running for the workspace but is a different version than the one you just started (for example after unzipping a new release), `start`, `open` and `demo` say so and exit with code 1 instead of opening the old one: run `stacktally stop`, then start again.
+
+A data file made by a newer stacktally (`meta.schemaVersion` higher than this version knows) is never opened for writing: every command that reads it stops with "made by a newer stacktally, update first", and the file is not changed. Keys this version does not know are kept when it writes.
 
 ## Writes
 

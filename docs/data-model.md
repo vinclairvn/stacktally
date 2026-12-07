@@ -6,7 +6,7 @@ The database is one JSON file, `data/stacktally.json` (named `data/acc.json` bef
 
 ```json
 {
-  "meta": { "schemaVersion": 1, "revision": 12, "updatedAt": "...", "updatedBy": "ui" },
+  "meta": { "schemaVersion": 2, "revision": 12, "updatedAt": "...", "updatedBy": "ui" },
   "settings": { "fx": [], "budgets": [], "csvProfiles": [], "alertDays": [7, 14, 30], "tzOffsetMin": 420 },
   "providers": [], "projects": [], "emails": [], "accounts": [], "paymentMethods": [],
   "subscriptions": [], "transactions": [], "invoices": [], "domains": [], "websites": [],
@@ -16,7 +16,7 @@ The database is one JSON file, `data/stacktally.json` (named `data/acc.json` bef
 
 - `settings` holds the workspace options. Fixed values: `lang` (`en` or `vi`, optional) picks the language of CLI and server messages and of the web UI (unset: the `STACKTALLY_LANG` variable for the CLI, the browser language for the UI, then `en`); `tzOffsetMin` is the time zone. The rest is free-form: `fx`, `budgets`, `csvProfiles`, `alertDays`, `staleDays` and so on.
 - `meta.revision` goes up by one on every write that changes something. It is the optimistic-lock value.
-- `meta.schemaVersion` is the schema version. `migrate` upgrades older files step by step when they are loaded.
+- `meta.schemaVersion` is the schema version. `migrate` upgrades older files step by step when they are loaded. A file with no number counts as version 1. A number that is not a positive whole number, or is higher than this version knows, is refused with a clear error (`newer_schema`, `bad_schema_version`) and the file is not written. A top-level key this version does not know is kept on every write.
 - `settings.tracking` says which kinds of recurring cost the app shows: `{ "groups": ["apps", "bills"], "custom": [{ "id": "grp_pet_care", "name": "Pet care" }] }`. Groups are `apps`, `ai`, `domains`, `bills`, `insurance`, `memberships`, `loans`, and the ids of the custom groups; `groups` lists those that are on. A plan belongs to its custom group (`groupId`) or, by `category`: ai is `ai`; domain and hosting are `domains`; bill, insurance, membership and loan are the group of the same name; saas, social, email, wp-license, other and none are `apps`. Domains, websites and hostings belong to `domains`. Unset, `core.trackingOf(db)` turns on every group that has data (an empty workspace gets `apps`) and writes nothing. A group that is off is only left out of its own views; its records stay and the ledger still counts the money paid. A plan may set `priceVaries: true` (a bill whose amount changes every month): its price is a typical amount and every total that includes it is marked estimated.
 - `settings.ui.layout` stores the page layouts set with "Arrange page": `{ "layout": { "today": [{ "id": "upcoming", "w": 2, "hidden": false }] } }`. A page key is lower-case letters; each entry has a block `id` and, optionally, `w` (1, 2 or 3 columns) and `hidden`. `validate` rejects any other shape; the UI drops block ids it no longer knows and appends new blocks.
 - `settings.onboarded` is the date (`2026-12-07`) the first-run setup finished or was skipped. The setup wizard opens only on a workspace with no record in any collection (the audit log does not count) and no `onboarded`; a workspace with data never sees it. "Run setup again" in Settings opens it on any workspace and writes the date again.
@@ -89,8 +89,9 @@ An `ops.json` file for `stacktally apply` is either an array of these or `{ "ops
 `validate(db)` returns `{ ok, errors, warnings }`:
 
 - required fields, enums, id prefixes, duplicate ids, references and array references;
-- date fields parse as dates; `last4` is exactly 4 digits;
-- the **secret scan**: field names such as `password`, `token`, `apiKey`, `cookie`, `cvv`, `pin`, `recoveryCode`, `privateKey`, `cardNumber`, and values that look like a full card number, an API key, a token or a private key are errors.
+- date fields are real dates: `2026-13-45` and `2026-02-30` are `bad_date`; `last4` is exactly 4 digits;
+- a money amount (`{ amount, currency }`) is a finite number, or empty (`bad_amount`); `settings.tzOffsetMin` is a whole number of minutes from -720 to 840 (`bad_tz_offset`);
+- the **secret scan**: field names such as `password`, `token`, `apiKey`, `cookie`, `cvv`, `pin`, `recoveryCode`, `privateKey`, `cardNumber`, and values that look like an API key, a token, a private key or a full card number are errors. A card number is a run of 13 to 19 digits (single spaces or dashes between groups allowed) that passes the Luhn check, found in any text except a reference or id field (`id`, `ref`, `bankRef`, `importKey`, `invoiceNo`, and any field ending in `Id`, `Ids`, `Ref` or `Key`). So a 16-digit bank reference, a phone number or a timestamp is not blocked, but a real card number in a note is. The field-name rules (`cvv`, `pin`, `cardNumber`, ...) do not depend on the value.
 
 A write with any error is refused. Warnings (for example a record with no `_meta`) do not block.
 
@@ -109,7 +110,7 @@ A write with any error is refused. Warnings (for example a record with no `_meta
 
 ## CSV
 
-Bank statements are imported with a CSV profile stored in `settings.csvProfiles` (delimiter, skipped rows, date format, decimal mark, column positions, target card). Rows already imported are skipped by a stable import key. Imported rows start as `unmatched`; `stacktally match` suggests which plan each belongs to, and you confirm.
+Bank statements are imported with a CSV profile stored in `settings.csvProfiles` (delimiter, skipped rows, date format, decimal mark, column positions, target card). Rows already imported are skipped by a stable import key. The first row with a given key keeps it; a second identical row in the same file (the same card, day, merchant, amount and reference: two real charges) gets the occurrence number added to its key (`...|#2`), so both import and importing the same file again adds nothing. `skipRows` is the number of header rows to skip; `0` means the file has none (left out, it is 1). Imported rows start as `unmatched`; `stacktally match` suggests which plan each belongs to, and you confirm.
 
 ## Adding or changing a field
 
