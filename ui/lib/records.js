@@ -1,12 +1,13 @@
 import { h, ic } from './dom.js';
 import { cap, fmtD, fmtMoney, fmtVND, now } from './format.js';
+import { t } from './i18n.js';
 import { L, S } from '../state.js';
 
 export function moneyCell(m, atMs) {
   if (!m || m.amount == null) return '<span class="muted">—</span>';
   if (m.currency === 'VND' || !m.currency) return '<b class="num">' + fmtVND(m.amount) + '</b>';
   var v = core.toVND(S.db, m, atMs);
-  return '<b class="num">' + h(fmtMoney(m)) + '</b><small class="num">' + (v.vnd == null ? 'chưa có tỷ giá' : '≈ ' + fmtVND(v.vnd)) + '</small>';
+  return '<b class="num">' + h(fmtMoney(m)) + '</b><small class="num">' + (v.vnd == null ? t('rec.no_rate') : '≈ ' + fmtVND(v.vnd)) + '</small>';
 }
 function ix() { return S._ix || (S._ix = core.index(S.db)); }
 export function get(c, id) { return id ? ix()[c][id] : null; }
@@ -26,20 +27,29 @@ export function label(c, r) {
 }
 export function link(c, id, text) { if (!id) return '<span class="muted">—</span>'; var r = get(c, id); return '<a href="#" data-open="' + c + ':' + h(id) + '">' + h(text || label(c, r) || id) + '</a>'; }
 export function subUrl(s) { if (!s) return null; if (s.billingUrl) return s.billingUrl; var p = get('providers', s.providerId); return p && p.billingUrl || null; }
-// rows for "Rủi ro dồn một chỗ" (Today to-do group and Settings)
+// rows for the concentration risks (Today to-do group and Settings)
 // today = only what needs action now (red/amber, not the standing backup reminder); Settings shows all
 export function riskRows(today) {
-  var t = now(), risks = core.concentrationRisks(S.db, t, S.info || {}).filter(function (r) { return !today || (r.level !== 'info' && r.kind !== 'backup_one_place'); });
+  var tm = now(), risks = core.concentrationRisks(S.db, tm, S.info || {}).filter(function (r) { return !today || (r.level !== 'info' && r.kind !== 'backup_one_place'); });
   function row(icon, tone, what, sub, open) { return '<div class="trow"' + (open ? ' data-open="' + h(open) + '"' : '') + '><span class="tile" style="background:' + (tone === 'red' ? 'var(--red)' : tone === 'amber' ? 'var(--amber)' : 'var(--teal)') + ';color:' + (tone === 'amber' ? '#14213D' : '#fff') + '">' + ic(icon) + '</span><div class="tw"><b>' + what + '</b><small>' + sub + '</small></div></div>'; }
   return risks.map(function (r) {
-    if (r.kind === 'email_hub') return row('accounts', r.level, h(r.email.address) + ' đăng nhập ' + r.n + ' tài khoản', 'Mất email này là mất cả ' + r.n + ' tài khoản. ' + (r.email.twoFA === 'on' ? '2FA đã bật: cất mã khôi phục ở nơi khác máy này.' : 'Email chưa bật 2FA: bật ngay.'), 'emails:' + r.email.id);
-    if (r.kind === 'self_recovery') return row('accounts', r.level, r.n + ' tài khoản dùng chính email đăng nhập làm email khôi phục', 'Mất email đó thì không còn đường lấy lại. Đặt một email khôi phục khác.', null);
-    if (r.kind === 'card_hub') return row('cards', r.level, h(r.pm.label) + ' trả ' + r.n + ' khoản, khoảng ' + Math.round(r.share * 100) + '% tiền định kỳ', 'Thẻ hết hạn hoặc bị khóa thì ' + r.n + ' khoản cùng lỗi một lúc.' + (r.expiresInDays != null && r.expiresInDays <= 90 ? ' Thẻ còn ' + Math.max(0, r.expiresInDays) + ' ngày là hết hạn.' : '') + ' Chuyển bớt vài khoản sang thẻ thứ hai.', 'paymentMethods:' + r.pm.id);
-    if (r.kind === 'registrar_hub') { var pv = get('providers', r.registrarId), ac = r.accountId && get('accounts', r.accountId); return row('domains', r.level, h((pv ? pv.name : 'Nhà đăng ký') + (ac && ac.handle ? ' · ' + ac.handle : '')) + ': một tài khoản giữ ' + r.n + ' domain', 'Mất đăng nhập tài khoản này là mất quyền gia hạn cả ' + r.n + ' domain. Bật 2FA và cất mã khôi phục.', r.accountId ? 'accounts:' + r.accountId : null); }
-    if (r.kind === 'secrets_with_data') return row('alert', r.level, 'File mật khẩu .env nằm chung thư mục với dữ liệu', 'Ai lấy được thư mục này là có cả danh sách tài khoản lẫn mật khẩu. Chuyển mật khẩu sang Bitwarden hoặc KeePassXC rồi xóa file .env.', null);
-    if (r.kind === 'backup_one_place') return row('folder', r.level, 'Bản sao lưu chỉ nằm cùng chỗ với dữ liệu', 'Hỏng ổ hoặc dính mã độc tống tiền là mất cả dữ liệu lẫn bản sao lưu. Chép một bản ra ổ khác hoặc USB.', null);
+    if (r.kind === 'email_hub') return row('accounts', r.level, h(t('risk.email_hub', { email: r.email.address, n: r.n })), t('risk.email_hub.sub', { n: r.n }) + ' ' + t(r.email.twoFA === 'on' ? 'risk.email_hub.on' : 'risk.email_hub.off'), 'emails:' + r.email.id);
+    if (r.kind === 'self_recovery') return row('accounts', r.level, t('risk.self_recovery', { n: r.n }), t('risk.self_recovery.sub'), null);
+    if (r.kind === 'card_hub') return row('cards', r.level, h(t('risk.card_hub', { label: r.pm.label, n: r.n, pct: Math.round(r.share * 100) })), t('risk.card_hub.sub', { n: r.n }) + (r.expiresInDays != null && r.expiresInDays <= 90 ? ' ' + t('risk.card_hub.days', { d: Math.max(0, r.expiresInDays) }) : '') + ' ' + t('risk.card_hub.move'), 'paymentMethods:' + r.pm.id);
+    if (r.kind === 'registrar_hub') { var pv = get('providers', r.registrarId), ac = r.accountId && get('accounts', r.accountId); return row('domains', r.level, h(t('risk.registrar_hub', { name: (pv ? pv.name : t('risk.registrar')) + (ac && ac.handle ? ' · ' + ac.handle : ''), n: r.n })), t('risk.registrar_hub.sub', { n: r.n }), r.accountId ? 'accounts:' + r.accountId : null); }
+    if (r.kind === 'secrets_with_data') return row('alert', r.level, t('risk.secrets'), t('risk.secrets.sub'), null);
+    if (r.kind === 'backup_one_place') return row('folder', r.level, t('risk.backup'), t('risk.backup.sub'), null);
     return '';
   }).filter(Boolean);
+}
+// match hints from the core are codes (merchant, same_card, ...)
+export function whyText(why) { return why.map(function (w) { return t('why.' + w); }).join(', '); }
+// savings hint -> sentence (the core returns kind + params)
+export function hintText(x) {
+  var p = x.params || {};
+  if (x.kind === 'price_up') return t(x.sub ? 'hint.price_up' : 'hint.price_up_domain', { next: fmtMoney(p.next), last: fmtMoney(p.last) });
+  if (x.kind === 'unknown_status') return t('hint.unknown_status', { next: fmtMoney(p.next) });
+  return t('hint.' + x.kind);
 }
 // ---------- derived ----------
 export function claudeAccounts() {

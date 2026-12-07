@@ -85,7 +85,7 @@ var core = (function () {
 
   // ---------- money ----------
   // Rate in force on atMs: the latest rate dated on or before it. With none, the earliest later rate stands in (after=true)
-  // so the UI can say "≈ theo tỷ giá ngày …" instead of silently treating a later rate as the real one. atMs null = latest rate.
+  // so the UI can say "≈ at the rate of <date>" instead of silently treating a later rate as the real one. atMs null = latest rate.
   function fxInfo(db, cur, atMs) {
     if (!cur || cur === 'VND') return { rate: 1, date: null, after: false };
     var key = cur + '_VND', before = null, later = null;
@@ -109,57 +109,63 @@ var core = (function () {
   }
 
   // ---------- validation ----------
+  // validate() returns errors and warnings as {code, at, params}: a stable code, where it happened, and the values for the sentence.
+  // The core never writes a sentence. The UI and the CLI turn a code into text in the user's language (key "err.<code>").
+  var ERROR_CODES = ['meta_revision_missing', 'not_array', 'missing_id', 'duplicate_id', 'bad_id_prefix', 'missing_field', 'bad_enum', 'bad_pattern', 'dangling_ref', 'not_list',
+    'bad_meta_status', 'missing_source', 'no_meta', 'bad_last4', 'bad_renew_decision', 'bad_date', 'bad_setting', 'secret_key', 'secret_value'];
+  function issue(code, at, params) { return { code: code, at: at || null, params: params || {} }; }
   var SECRET_KEYS = /^(password|passwd|pass|pwd|cvv|cvc|pin|secret|token|accessToken|refreshToken|apiKey|api_key|cookie|sessionCookie|recoveryCode|recoveryCodes|privateKey|ssh|cardNumber|pan)$/i;
   var SECRET_VALUES = [
-    { re: /(?:^|[^\d])(?:\d[ -]?){13,19}(?:$|[^\d])/, why: 'giống số thẻ đầy đủ' },
-    { re: /\bsk-[A-Za-z0-9_-]{16,}/, why: 'giống API key' },
-    { re: /\b(?:ghp|gho|xox[abp])_[A-Za-z0-9]{16,}/, why: 'giống token' },
-    { re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/, why: 'private key' }
+    { re: /(?:^|[^\d])(?:\d[ -]?){13,19}(?:$|[^\d])/, what: 'card' },
+    { re: /\bsk-[A-Za-z0-9_-]{16,}/, what: 'api_key' },
+    { re: /\b(?:ghp|gho|xox[abp])_[A-Za-z0-9]{16,}/, what: 'token' },
+    { re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/, what: 'private_key' }
   ];
+  // returns [{code: 'secret_key' | 'secret_value', at: path, params: {what}}]
   function scanSecrets(obj, path, out) {
     if (obj == null) return out;
-    if (typeof obj === 'string') { SECRET_VALUES.forEach(function (s) { if (s.re.test(obj)) out.push(path + ': ' + s.why); }); return out; }
+    if (typeof obj === 'string') { SECRET_VALUES.forEach(function (s) { if (s.re.test(obj)) out.push(issue('secret_value', path, { what: s.what })); }); return out; }
     if (Array.isArray(obj)) { obj.forEach(function (v, i) { scanSecrets(v, path + '[' + i + ']', out); }); return out; }
     if (typeof obj === 'object') Object.keys(obj).forEach(function (k) {
-      if (SECRET_KEYS.test(k)) out.push(path + '.' + k + ': tên trường bị cấm (bí mật)');
+      if (SECRET_KEYS.test(k)) out.push(issue('secret_key', path + '.' + k));
       scanSecrets(obj[k], path + '.' + k, out);
     });
     return out;
   }
   function validate(db) {
     var errors = [], warnings = [], ix = index(db);
-    if (!db.meta || typeof db.meta.revision !== 'number') errors.push('meta.revision thiếu');
+    if (!db.meta || typeof db.meta.revision !== 'number') errors.push(issue('meta_revision_missing', 'meta.revision'));
     COLLECTIONS.forEach(function (c) {
       var spec = SPEC[c], seen = {};
-      if (!Array.isArray(db[c])) { errors.push(c + ' không phải mảng'); return; }
+      if (!Array.isArray(db[c])) { errors.push(issue('not_array', c)); return; }
       db[c].forEach(function (r, i) {
         var at = c + '[' + i + ']' + (r && r.id ? ' ' + r.id : '');
-        if (!r || typeof r.id !== 'string') { errors.push(at + ': thiếu id'); return; }
-        if (seen[r.id]) errors.push(at + ': id trùng'); seen[r.id] = 1;
-        if (r.id.indexOf(spec.prefix + '_') !== 0) errors.push(at + ': id phải bắt đầu bằng ' + spec.prefix + '_');
-        (spec.req || []).forEach(function (f) { if (r[f] == null || r[f] === '') errors.push(at + ': thiếu ' + f); });
-        Object.keys(spec.enums || {}).forEach(function (f) { if (r[f] !== undefined && spec.enums[f].indexOf(r[f]) < 0) errors.push(at + ': ' + f + '=' + JSON.stringify(r[f]) + ' không hợp lệ'); });
-        Object.keys(spec.patterns || {}).forEach(function (f) { if (r[f] != null && !(typeof r[f] === 'string' && spec.patterns[f].test(r[f]))) errors.push(at + ': ' + f + '=' + JSON.stringify(r[f]) + ' không hợp lệ (chỉ a-z, 0-9 và dấu "-", tối đa 64 ký tự)'); });
-        Object.keys(spec.refs || {}).forEach(function (f) { var v = r[f]; if (v != null && !ix[spec.refs[f]][v]) errors.push(at + ': ' + f + ' trỏ tới ' + v + ' không tồn tại'); });
+        if (!r || typeof r.id !== 'string') { errors.push(issue('missing_id', at)); return; }
+        if (seen[r.id]) errors.push(issue('duplicate_id', at)); seen[r.id] = 1;
+        if (r.id.indexOf(spec.prefix + '_') !== 0) errors.push(issue('bad_id_prefix', at, { prefix: spec.prefix }));
+        (spec.req || []).forEach(function (f) { if (r[f] == null || r[f] === '') errors.push(issue('missing_field', at, { field: f })); });
+        Object.keys(spec.enums || {}).forEach(function (f) { if (r[f] !== undefined && spec.enums[f].indexOf(r[f]) < 0) errors.push(issue('bad_enum', at, { field: f, value: JSON.stringify(r[f]) })); });
+        Object.keys(spec.patterns || {}).forEach(function (f) { if (r[f] != null && !(typeof r[f] === 'string' && spec.patterns[f].test(r[f]))) errors.push(issue('bad_pattern', at, { field: f, value: JSON.stringify(r[f]) })); });
+        Object.keys(spec.refs || {}).forEach(function (f) { var v = r[f]; if (v != null && !ix[spec.refs[f]][v]) errors.push(issue('dangling_ref', at, { field: f, value: v })); });
         Object.keys(spec.arrays || {}).forEach(function (f) {
           var v = r[f]; if (v == null) return;
-          if (!Array.isArray(v)) { errors.push(at + ': ' + f + ' phải là mảng'); return; }
-          v.forEach(function (x) { if (!ix[spec.arrays[f]][x]) errors.push(at + ': ' + f + ' trỏ tới ' + x + ' không tồn tại'); });
+          if (!Array.isArray(v)) { errors.push(issue('not_list', at, { field: f })); return; }
+          v.forEach(function (x) { if (!ix[spec.arrays[f]][x]) errors.push(issue('dangling_ref', at, { field: f, value: x })); });
         });
         if (r._meta) {
-          if (r._meta.status && META_STATUS.indexOf(r._meta.status) < 0) errors.push(at + ': _meta.status không hợp lệ');
-          (r._meta.sources || []).forEach(function (e) { if (!ix.evidence[e]) errors.push(at + ': nguồn ' + e + ' không tồn tại'); });
-        } else if (c !== 'audit' && c !== 'evidence') warnings.push(at + ': chưa có _meta (nguồn, trạng thái xác minh)');
-        if (c === 'paymentMethods' && r.last4 != null && !/^\d{4}$/.test(String(r.last4))) errors.push(at + ': last4 phải đúng 4 chữ số');
-        if (r.renewDecision != null && (c !== 'subscriptions' && c !== 'domains' || typeof r.renewDecision !== 'object' || ['keep', 'drop'].indexOf(r.renewDecision.value) < 0 || parseT(r.renewDecision.for) == null)) errors.push(at + ': renewDecision phải là {value: keep|drop, for: ngày gia hạn}, chỉ trên gói hoặc domain');
-        if (c === 'transactions' && r.last4Snapshot != null && !/^\d{4}$/.test(String(r.last4Snapshot))) errors.push(at + ': last4Snapshot phải đúng 4 chữ số');
+          if (r._meta.status && META_STATUS.indexOf(r._meta.status) < 0) errors.push(issue('bad_meta_status', at));
+          (r._meta.sources || []).forEach(function (e) { if (!ix.evidence[e]) errors.push(issue('missing_source', at, { id: e })); });
+        } else if (c !== 'audit' && c !== 'evidence') warnings.push(issue('no_meta', at));
+        if (c === 'paymentMethods' && r.last4 != null && !/^\d{4}$/.test(String(r.last4))) errors.push(issue('bad_last4', at, { field: 'last4' }));
+        if (r.renewDecision != null && (c !== 'subscriptions' && c !== 'domains' || typeof r.renewDecision !== 'object' || ['keep', 'drop'].indexOf(r.renewDecision.value) < 0 || parseT(r.renewDecision.for) == null)) errors.push(issue('bad_renew_decision', at));
+        if (c === 'transactions' && r.last4Snapshot != null && !/^\d{4}$/.test(String(r.last4Snapshot))) errors.push(issue('bad_last4', at, { field: 'last4Snapshot' }));
         ['nextRenewalAt', 'cancelsAt', 'expiresAt', 'autoRenewAt', 'registeredAt', 'observedAt', 'postedAt', 'txnAt', 'date', 'at', 'capturedAt'].forEach(function (f) {
-          if (r[f] != null && parseT(r[f]) == null) errors.push(at + ': ' + f + ' không phải ngày hợp lệ');
+          if (r[f] != null && parseT(r[f]) == null) errors.push(issue('bad_date', at, { field: f }));
         });
       });
     });
-    Object.keys(SETTINGS_SPEC).forEach(function (k) { var v = (db.settings || {})[k]; if (v != null && SETTINGS_SPEC[k].enums.indexOf(v) < 0) errors.push('settings.' + k + '=' + JSON.stringify(v) + ' không hợp lệ (' + SETTINGS_SPEC[k].enums.join(' | ') + ')'); });
-    scanSecrets(db, '$', []).forEach(function (s) { errors.push('BÍ MẬT: ' + s); });
+    Object.keys(SETTINGS_SPEC).forEach(function (k) { var v = (db.settings || {})[k]; if (v != null && SETTINGS_SPEC[k].enums.indexOf(v) < 0) errors.push(issue('bad_setting', 'settings.' + k, { key: k, value: JSON.stringify(v), allowed: SETTINGS_SPEC[k].enums.join(' | ') })); });
+    scanSecrets(db, '$', []).forEach(function (s) { errors.push(s); });
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
 
@@ -187,15 +193,15 @@ var core = (function () {
         audit({ op: 'setting', entity: 'settings', ref: op.key, before: before === undefined ? null : before, after: op.value, note: op.note || null });
         changes.push({ op: 'setting', key: op.key }); return;
       }
-      if (!SPEC[op.c] || op.c === 'audit') throw new Error('op #' + k + ': collection không hợp lệ: ' + op.c);
-      if (!op.id) throw new Error('op #' + k + ': thiếu id');
+      if (!SPEC[op.c] || op.c === 'audit') throw new Error('op #' + k + ': unknown collection: ' + op.c);
+      if (!op.id) throw new Error('op #' + k + ': missing id');
       var arr = db[op.c], i = arr.findIndex(function (r) { return r.id === op.id; });
       if (op.op === 'delete') {
         if (i < 0) return;
         audit({ op: 'delete', entity: op.c, ref: op.id, before: arr[i], after: null, note: op.note || null });
         arr.splice(i, 1); changes.push({ op: 'delete', c: op.c, id: op.id }); return;
       }
-      if (op.op !== 'upsert') throw new Error('op #' + k + ': op không hợp lệ: ' + op.op);
+      if (op.op !== 'upsert') throw new Error('op #' + k + ': unknown op: ' + op.op);
       var created = i < 0, rec = created ? { id: op.id } : clone(arr[i]), b = {}, a = {};
       Object.keys(op.set || {}).forEach(function (f) {
         if (f === 'id' || f === '_meta') return;
@@ -212,7 +218,7 @@ var core = (function () {
         });
         if (op.verified) m.verifiedAt = now;
         rec._meta = m;
-        if (JSON.stringify(m) !== mBefore && !Object.keys(a).length) { a._meta = 'cập nhật nguồn/xác minh'; }
+        if (JSON.stringify(m) !== mBefore && !Object.keys(a).length) { a._meta = 'source or verification updated'; }
       }
       if (!created && !Object.keys(a).length) return;
       rec = orderRecord(rec);
@@ -230,8 +236,8 @@ var core = (function () {
     (ops || []).forEach(function (op, k) {
       if (op.op === 'setting') { if (!same(baseDb.settings[op.key], theirsDb.settings[op.key]) && !same(theirsDb.settings[op.key], op.value)) conflicts.push({ k: k, key: op.key, theirs: theirsDb.settings[op.key], mine: op.value }); return; }
       var br = bix[op.c] && bix[op.c][op.id], tr = tix[op.c] && tix[op.c][op.id];
-      if (op.op === 'delete') { if (br && tr && !same(br, tr)) conflicts.push({ k: k, c: op.c, id: op.id, field: '(xóa)', theirs: 'đã sửa', mine: 'xóa' }); return; }
-      if (br && !tr) { conflicts.push({ k: k, c: op.c, id: op.id, field: '(bản ghi)', theirs: 'đã bị xóa', mine: 'sửa' }); return; }
+      if (op.op === 'delete') { if (br && tr && !same(br, tr)) conflicts.push({ k: k, c: op.c, id: op.id, field: '(delete)', theirs: 'edited', mine: 'delete' }); return; }
+      if (br && !tr) { conflicts.push({ k: k, c: op.c, id: op.id, field: '(record)', theirs: 'deleted', mine: 'edit' }); return; }
       Object.keys(op.set || {}).forEach(function (f) {
         var bv = br ? br[f] : undefined, tv = tr ? tr[f] : undefined;
         if (!same(bv, tv) && !same(tv, op.set[f])) conflicts.push({ k: k, c: op.c, id: op.id, field: f, base: bv, theirs: tv, mine: op.set[f] });
@@ -306,7 +312,7 @@ var core = (function () {
     return toVND(db, t.original, txnTime(t));
   }
   // Money actually paid: bank transactions, plus provider invoices marked paid that no transaction covers yet
-  // (counted with fromInvoice=true so the UI can say "chưa có sao kê").
+  // (counted with fromInvoice=true so the UI can say "no statement line yet").
   var KIND_CAT = { ai: 'ai', registrar: 'domain', hosting: 'hosting', saas: 'saas', email: 'email', social: 'social' };
   // Each item also carries what the ledger filters on: provider, category, scope, domain, website, projects.
   // paymentMethodId falls back to the plan's card (pmFromPlan=true) so card totals include invoices without a bank line.
@@ -495,18 +501,18 @@ var core = (function () {
       var score = 0, why = [], prov = ix.providers[s.providerId];
       var names = [prov && prov.name].concat((prov && prov.merchantAliases) || []).filter(Boolean).map(norm);
       var md = norm(t.merchant);
-      if (md && names.some(function (n) { return n && (md.indexOf(n) >= 0 || n.indexOf(md) >= 0); })) { score += 35; why.push('tên merchant'); }
-      if (t.paymentMethodId && s.paymentMethodId === t.paymentMethodId) { score += 20; why.push('cùng thẻ'); }
+      if (md && names.some(function (n) { return n && (md.indexOf(n) >= 0 || n.indexOf(md) >= 0); })) { score += 35; why.push('merchant'); }
+      if (t.paymentMethodId && s.paymentMethodId === t.paymentMethodId) { score += 20; why.push('same_card'); }
       var exp = s.expectedRenewal || s.price;
       if (exp && v != null) {
-        if (t.original && t.original.currency === exp.currency && Math.abs(t.original.amount - exp.amount) < 0.01) { score += 25; why.push('đúng số tiền gốc'); }
-        else { var ev = toVND(db, exp, at).vnd; if (ev && Math.abs(v - ev) / ev <= 0.06) { score += 15; why.push('số VND lệch ≤6%'); } else if (ev) why.push('lệch số tiền'); }
+        if (t.original && t.original.currency === exp.currency && Math.abs(t.original.amount - exp.amount) < 0.01) { score += 25; why.push('orig_amount'); }
+        else { var ev = toVND(db, exp, at).vnd; if (ev && Math.abs(v - ev) / ev <= 0.06) { score += 15; why.push('vnd_close'); } else if (ev) why.push('amount_off'); }
       }
       var nr = parseT(s.nextRenewalAt);
       if (nr != null && at != null && s.cycle && PER_YEAR[s.cycle]) {
         var best = Infinity, x = nr;
         for (var n = -13; n <= 1; n++) { var c = addCycle(nr, s.cycle, n); if (c != null) best = Math.min(best, Math.abs(c - at)); }
-        if (best <= 3 * DAY) { score += 20; why.push('đúng ngày gia hạn ±3 ngày'); }
+        if (best <= 3 * DAY) { score += 20; why.push('renewal_date'); }
       }
       if (score >= 35) out.push({ sub: s, score: Math.min(score, 100), why: why });
     });
@@ -538,10 +544,10 @@ var core = (function () {
         if (m.status === 'superseded') return;
         if (c === 'subscriptions' && ['canceled', 'canceling', 'expired'].indexOf(r.status) >= 0) return;
         if (c === 'domains' && ['closed', 'expired'].indexOf(r.status) >= 0) return; // a dropped domain charges nothing more
-        if (m.status !== 'verified') reasons.push({ kind: 'record', status: m.status || 'unverified', text: m.status === 'inferred' ? 'suy luận' : 'chưa xác minh' });
-        Object.keys(m.fields || {}).forEach(function (f) { var st = m.fields[f].status; if (st !== 'verified' && !QUEUE_IGNORE_FIELDS[f] && !(QUEUE_IGNORE_BY[c] && QUEUE_IGNORE_BY[c][f]) && (st !== 'inferred' || (c === 'subscriptions' && QUEUE_MONEY_FIELDS[f]))) reasons.push({ kind: 'field', field: f, status: st, text: f + ': ' + (st === 'inferred' ? 'suy luận' : 'chưa xác minh') }); });
-        if (m.status === 'verified' && m.verifiedAt && nowMs - parseT(m.verifiedAt) > stale) reasons.push({ kind: 'stale', text: 'quá ' + (db.settings.staleDays || 45) + ' ngày chưa kiểm lại' });
-        if (c === 'transactions' && ['unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected'].indexOf(r.recon) >= 0) reasons.push({ kind: 'recon', status: r.recon, text: 'đối soát: ' + r.recon });
+        if (m.status !== 'verified') reasons.push({ kind: 'record', status: m.status || 'unverified' });
+        Object.keys(m.fields || {}).forEach(function (f) { var st = m.fields[f].status; if (st !== 'verified' && !QUEUE_IGNORE_FIELDS[f] && !(QUEUE_IGNORE_BY[c] && QUEUE_IGNORE_BY[c][f]) && (st !== 'inferred' || (c === 'subscriptions' && QUEUE_MONEY_FIELDS[f]))) reasons.push({ kind: 'field', field: f, status: st }); });
+        if (m.status === 'verified' && m.verifiedAt && nowMs - parseT(m.verifiedAt) > stale) reasons.push({ kind: 'stale', days: db.settings.staleDays || 45 });
+        if (c === 'transactions' && ['unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected'].indexOf(r.recon) >= 0) reasons.push({ kind: 'recon', status: r.recon });
         if (reasons.length) out.push({ c: c, rec: r, reasons: reasons });
       });
     });
@@ -590,79 +596,63 @@ var core = (function () {
   }
   function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; } return h; }
 
-  // ---------- Vietnamese labels (shared by UI, CLI export and CSV) ----------
-  var L = {
-    sub: { active: 'Đang dùng', trial: 'Dùng thử', canceling: 'Sắp hủy', canceled: 'Đã hủy', paused: 'Tạm dừng', expired: 'Hết hạn', unknown: 'Chưa rõ' },
-    acct: { active: 'Đang hoạt động', restricted: 'Bị hạn chế', suspended: 'Bị khóa', recovering: 'Đang khôi phục', closed: 'Đã đóng', unknown: 'Chưa rõ' },
-    proj: { active: 'Đang chạy', building: 'Đang làm', paused: 'Tạm dừng', closed: 'Đã đóng' },
-    recon: { matched: 'Đã khớp', unmatched: 'Chưa khớp', possible: 'Có thể khớp', amount_mismatch: 'Lệch số tiền', duplicate_suspected: 'Nghi trùng', disputed: 'Đang khiếu nại', partially_refunded: 'Hoàn một phần', refunded: 'Đã hoàn' },
-    meta: { verified: 'Đã xác minh', unverified: 'Chưa xác minh', inferred: 'Suy luận', superseded: 'Đã thay' },
-    cl: { ready: 'Dùng được ngay', low: 'Gần hết', limited: 'Hết hạn mức', likely_reset: 'Cần ảnh mới', no_pct: 'Chưa biết %', no_data: 'Chưa có dữ liệu' },
-    cycle: { monthly: 'tháng', quarterly: 'quý', yearly: 'năm', term: 'kỳ trả trước', weekly: 'tuần', usage: 'theo mức dùng', 'one-time': 'một lần', lifetime: 'trọn đời' },
-    cat: { ai: 'AI', domain: 'Domain', hosting: 'Hosting', 'wp-license': 'WordPress', saas: 'SaaS', social: 'Mạng xã hội', email: 'Email', other: 'Khác' },
-    scope: { business: 'Công việc', personal: 'Cá nhân' },
-    twoFA: { on: 'Bật', off: 'Tắt', unknown: 'Chưa rõ' },
-    inv: { paid: 'Đã trả', due: 'Chờ trả', failed: 'Lỗi', refunded: 'Đã hoàn', void: 'Hủy', unknown: 'Chưa rõ' },
-    type: { charge: 'Trừ tiền', refund: 'Hoàn tiền', fee: 'Phí' },
-    dom: { active: 'Đang dùng', expired: 'Hết hạn', transferring: 'Đang chuyển', parked: 'Để không', closed: 'Đã bỏ', unknown: 'Chưa rõ' },
-    kind: { ai: 'AI', social: 'Mạng xã hội', registrar: 'Nhà đăng ký domain', hosting: 'Hosting', saas: 'SaaS', bank: 'Ngân hàng', payment: 'Thanh toán', email: 'Email', affiliate: 'Affiliate', ads: 'Quảng cáo', analytics: 'Analytics', webmaster: 'Webmaster', cms: 'CMS', other: 'Khác' }
-  };
-  var COLL_NAME = { providers: 'Nhà cung cấp', projects: 'Dự án', emails: 'Email', accounts: 'Tài khoản', paymentMethods: 'Thẻ', subscriptions: 'Gói dịch vụ', transactions: 'Giao dịch', invoices: 'Hóa đơn', domains: 'Domain', websites: 'Website', hostings: 'Hosting', usageObs: 'Quan sát usage', evidence: 'Bằng chứng' };
-  // ---------- CSV export columns (one copy: UI "Xuất CSV" and `stacktally export`) ----------
+  // ---------- CSV export columns (one copy: the UI export and `stacktally export`) ----------
+  // t(key) turns a header or label key (csv.*, l.<group>.<code>) into text in the caller's language; the core holds codes only.
   // view: ledger (rows from ledger()) | subscriptions | domains | accounts | websites (rows = records)
-  function exportCols(db, view) {
-    var ix = index(db);
+  function exportCols(db, view, t) {
+    var ix = index(db), T = typeof t === 'function' ? t : function (k) { return k; };
+    function lab(g, code) { if (code == null || code === '') return ''; var k = 'l.' + g + '.' + code, v = T(k); return v === k ? String(code) : v; }
     function nm(c, id) { var r = id && ix[c][id]; return r ? (r.name || r.label || r.address || r.handle || r.id) : ''; }
     function d(ms) { return ms == null ? '' : dayKey(ms); }
     function amt(m) { return m && m.amount != null ? m.amount : null; }
     function cur(m) { return m ? m.currency || 'VND' : ''; }
     function vnd(m, at) { return m ? toVND(db, m, at == null ? null : at).vnd : null; }
-    function ms(r) { return (r._meta && L.meta[r._meta.status]) || ''; }
-    function dec(r) { return r.renewDecision ? (r.renewDecision.value === 'keep' ? 'Giữ' : 'Bỏ') + ' (' + r.renewDecision.for + ')' : ''; }
+    function ms(r) { return r._meta ? lab('meta', r._meta.status) : ''; }
+    function dec(r) { return r.renewDecision ? T(r.renewDecision.value === 'keep' ? 'csv.keep' : 'csv.drop') + ' (' + r.renewDecision.for + ')' : ''; }
     var C = {
       ledger: [
-        { h: 'Ngày', v: function (p) { return d(p.at); } }, { h: 'Nhà cung cấp', v: function (p) { return nm('providers', p.providerId); } },
-        { h: 'Nội dung', v: function (p) { return p.label; } }, { h: 'Nhóm', v: function (p) { return L.cat[p.category] || p.category || ''; } },
-        { h: 'Công việc/Cá nhân', v: function (p) { return L.scope[p.scope] || ''; } }, { h: 'Website', v: function (p) { return nm('websites', p.websiteId); } },
-        { h: 'Dự án', v: function (p) { return p.projectIds.map(function (x) { return nm('projects', x); }).join('; '); } },
-        { h: 'Thẻ', v: function (p) { return nm('paymentMethods', p.paymentMethodId) + (p.pmFromPlan ? ' (theo gói)' : ''); } },
-        { h: 'Số gốc', v: function (p) { return amt(p.original); } }, { h: 'Tiền tệ', v: function (p) { return cur(p.original); } },
-        { h: 'VND', v: function (p) { return p.vnd; } }, { h: 'VND ước theo tỷ giá', v: function (p) { return p.estimated ? 'có' : ''; } },
-        { h: 'Nguồn', v: function (p) { return p.fromInvoice ? 'hóa đơn (chưa có sao kê)' : 'sao kê ngân hàng'; } },
-        { h: 'Số hóa đơn', v: function (p) { return p.fromInvoice ? p.src.number || '' : (p.src.invoiceId && ix.invoices[p.src.invoiceId] ? ix.invoices[p.src.invoiceId].number || '' : ''); } },
-        { h: 'Đối soát', v: function (p) { return p.recon ? L.recon[p.recon] || p.recon : ''; } }],
+        { h: T('csv.date'), v: function (p) { return d(p.at); } }, { h: T('csv.provider'), v: function (p) { return nm('providers', p.providerId); } },
+        { h: T('csv.content'), v: function (p) { return p.label; } }, { h: T('csv.category'), v: function (p) { return lab('cat', p.category); } },
+        { h: T('csv.scope'), v: function (p) { return lab('scope', p.scope); } }, { h: T('csv.website'), v: function (p) { return nm('websites', p.websiteId); } },
+        { h: T('csv.project'), v: function (p) { return p.projectIds.map(function (x) { return nm('projects', x); }).join('; '); } },
+        { h: T('csv.card'), v: function (p) { return nm('paymentMethods', p.paymentMethodId) + (p.pmFromPlan ? ' (' + T('csv.by_plan') + ')' : ''); } },
+        { h: T('csv.original'), v: function (p) { return amt(p.original); } }, { h: T('csv.currency'), v: function (p) { return cur(p.original); } },
+        { h: T('csv.vnd'), v: function (p) { return p.vnd; } }, { h: T('csv.vnd_estimated'), v: function (p) { return p.estimated ? T('csv.yes') : ''; } },
+        { h: T('csv.source'), v: function (p) { return T(p.fromInvoice ? 'csv.src_invoice' : 'csv.src_statement'); } },
+        { h: T('csv.invoice_no'), v: function (p) { return p.fromInvoice ? p.src.number || '' : (p.src.invoiceId && ix.invoices[p.src.invoiceId] ? ix.invoices[p.src.invoiceId].number || '' : ''); } },
+        { h: T('csv.recon'), v: function (p) { return lab('recon', p.recon); } }],
       subscriptions: [
-        { h: 'Gói', v: function (s) { return s.name; } }, { h: 'Nhà cung cấp', v: function (s) { return nm('providers', s.providerId); } },
-        { h: 'Tài khoản', v: function (s) { var a = ix.accounts[s.accountId]; return a ? (a.loginEmailId && ix.emails[a.loginEmailId] ? ix.emails[a.loginEmailId].address : a.handle || a.id) : ''; } },
-        { h: 'Nhóm', v: function (s) { return L.cat[s.category] || ''; } }, { h: 'Trạng thái', v: function (s) { return L.sub[s.status] || s.status; } },
-        { h: 'Chu kỳ', v: function (s) { return s.cycle === 'term' ? s.termMonths + ' tháng' : L.cycle[s.cycle] || ''; } }, { h: 'Gia hạn', v: function (s) { return s.nextRenewalAt ? String(s.nextRenewalAt).slice(0, 10) : ''; } },
-        { h: 'Giá', v: function (s) { return amt(s.expectedRenewal || s.price); } }, { h: 'Tiền tệ', v: function (s) { return cur(s.expectedRenewal || s.price); } },
-        { h: 'VND/tháng', v: function (s) { var v = monthlyVND(db, s).vnd; return v ? Math.round(v) : null; } },
-        { h: 'Thẻ', v: function (s) { return nm('paymentMethods', s.paymentMethodId); } }, { h: 'Công việc/Cá nhân', v: function (s) { return L.scope[s.scope] || ''; } },
-        { h: 'Quyết định gia hạn', v: dec }, { h: 'Dữ liệu', v: ms }],
+        { h: T('csv.plan'), v: function (s) { return s.name; } }, { h: T('csv.provider'), v: function (s) { return nm('providers', s.providerId); } },
+        { h: T('csv.account'), v: function (s) { var a = ix.accounts[s.accountId]; return a ? (a.loginEmailId && ix.emails[a.loginEmailId] ? ix.emails[a.loginEmailId].address : a.handle || a.id) : ''; } },
+        { h: T('csv.category'), v: function (s) { return lab('cat', s.category); } }, { h: T('csv.status'), v: function (s) { return lab('sub', s.status); } },
+        { h: T('csv.cycle'), v: function (s) { return s.cycle === 'term' ? T('csv.months', { n: s.termMonths }) : lab('cycle', s.cycle); } }, { h: T('csv.renewal'), v: function (s) { return s.nextRenewalAt ? String(s.nextRenewalAt).slice(0, 10) : ''; } },
+        { h: T('csv.price'), v: function (s) { return amt(s.expectedRenewal || s.price); } }, { h: T('csv.currency'), v: function (s) { return cur(s.expectedRenewal || s.price); } },
+        { h: T('csv.vnd_month'), v: function (s) { var v = monthlyVND(db, s).vnd; return v ? Math.round(v) : null; } },
+        { h: T('csv.card'), v: function (s) { return nm('paymentMethods', s.paymentMethodId); } }, { h: T('csv.scope'), v: function (s) { return lab('scope', s.scope); } },
+        { h: T('csv.decision'), v: dec }, { h: T('csv.data'), v: ms }],
       domains: [
-        { h: 'Domain', v: function (x) { return x.name; } }, { h: 'Nhà đăng ký', v: function (x) { return nm('providers', x.registrarId); } },
-        { h: 'Tài khoản', v: function (x) { return nm('accounts', x.registrarAccountId); } }, { h: 'Hết hạn', v: function (x) { return x.expiresAt ? String(x.expiresAt).slice(0, 10) : ''; } },
-        { h: 'Tự gia hạn', v: function (x) { return x.autoRenew === true ? 'Bật' : x.autoRenew === false ? 'Tắt' : 'Chưa rõ'; } }, { h: 'Ngày tự gia hạn', v: function (x) { return x.autoRenewAt ? String(x.autoRenewAt).slice(0, 10) : ''; } },
-        { h: 'Giá gia hạn', v: function (x) { return amt(x.renewalPrice); } }, { h: 'Tiền tệ', v: function (x) { return cur(x.renewalPrice); } }, { h: 'VND', v: function (x) { return vnd(x.renewalPrice); } },
-        { h: 'Thẻ', v: function (x) { return nm('paymentMethods', x.paymentMethodId); } },
-        { h: 'Website', v: function (x) { var w = db.websites.find(function (w) { return w.domainId === x.id; }); return w ? w.name : ''; } },
-        { h: 'Quyết định gia hạn', v: dec }, { h: 'Dữ liệu', v: ms }],
+        { h: T('csv.domain'), v: function (x) { return x.name; } }, { h: T('csv.registrar'), v: function (x) { return nm('providers', x.registrarId); } },
+        { h: T('csv.account'), v: function (x) { return nm('accounts', x.registrarAccountId); } }, { h: T('csv.expires'), v: function (x) { return x.expiresAt ? String(x.expiresAt).slice(0, 10) : ''; } },
+        { h: T('csv.autorenew'), v: function (x) { return lab('twoFA', x.autoRenew === true ? 'on' : x.autoRenew === false ? 'off' : 'unknown'); } }, { h: T('csv.autorenew_at'), v: function (x) { return x.autoRenewAt ? String(x.autoRenewAt).slice(0, 10) : ''; } },
+        { h: T('csv.renew_price'), v: function (x) { return amt(x.renewalPrice); } }, { h: T('csv.currency'), v: function (x) { return cur(x.renewalPrice); } }, { h: T('csv.vnd'), v: function (x) { return vnd(x.renewalPrice); } },
+        { h: T('csv.card'), v: function (x) { return nm('paymentMethods', x.paymentMethodId); } },
+        { h: T('csv.website'), v: function (x) { var w = db.websites.find(function (w) { return w.domainId === x.id; }); return w ? w.name : ''; } },
+        { h: T('csv.decision'), v: dec }, { h: T('csv.data'), v: ms }],
       accounts: [
-        { h: 'Tài khoản', v: function (a) { return a.handle || ''; } }, { h: 'Nền tảng', v: function (a) { return a.platform || nm('providers', a.providerId); } },
-        { h: 'Email đăng nhập', v: function (a) { return nm('emails', a.loginEmailId); } }, { h: 'Trạng thái', v: function (a) { return L.acct[a.status] || ''; } },
-        { h: '2FA', v: function (a) { return L.twoFA[a.twoFA] || ''; } }, { h: 'Dự án', v: function (a) { return (a.projectIds || []).map(function (x) { return nm('projects', x); }).join('; '); } },
-        { h: 'Trang', v: function (a) { return a.profileUrl || ''; } }, { h: 'Dữ liệu', v: ms }],
+        { h: T('csv.account'), v: function (a) { return a.handle || ''; } }, { h: T('csv.platform'), v: function (a) { return a.platform || nm('providers', a.providerId); } },
+        { h: T('csv.login_email'), v: function (a) { return nm('emails', a.loginEmailId); } }, { h: T('csv.status'), v: function (a) { return lab('acct', a.status); } },
+        { h: T('csv.twofa'), v: function (a) { return lab('twoFA', a.twoFA); } }, { h: T('csv.project'), v: function (a) { return (a.projectIds || []).map(function (x) { return nm('projects', x); }).join('; '); } },
+        { h: T('csv.page'), v: function (a) { return a.profileUrl || ''; } }, { h: T('csv.data'), v: ms }],
       websites: [
-        { h: 'Website', v: function (w) { return w.name; } }, { h: 'Domain', v: function (w) { return nm('domains', w.domainId); } },
-        { h: 'Hosting', v: function (w) { return nm('hostings', w.hostingId); } }, { h: 'CMS', v: function (w) { return w.cms || ''; } },
-        { h: 'Dự án', v: function (w) { return nm('projects', w.projectId); } }, { h: 'Trạng thái', v: function (w) { return L.proj[w.status] || ''; } }]
+        { h: T('csv.website'), v: function (w) { return w.name; } }, { h: T('csv.domain'), v: function (w) { return nm('domains', w.domainId); } },
+        { h: T('csv.hosting'), v: function (w) { return nm('hostings', w.hostingId); } }, { h: T('csv.cms'), v: function (w) { return w.cms || ''; } },
+        { h: T('csv.project'), v: function (w) { return nm('projects', w.projectId); } }, { h: T('csv.status'), v: function (w) { return lab('proj', w.status); } }]
     };
     return C[view] || null;
   }
 
   // ---------- savings hints ----------
-  // kind: closed_projects | no_website | price_up | unknown_status. Each item: {kind, sub|domain, why, monthlyVND}
+  // kind: closed_projects | no_website | price_up | unknown_status. Each item: {kind, sub|domain, params?, monthlyVND}; the UI writes the sentence from kind + params.
   function savingsHints(db) {
     var ix = index(db), out = [], hasWeb = {}, last = {};
     db.websites.forEach(function (w) { if (w.domainId && w.status !== 'closed') hasWeb[w.domainId] = 1; });
@@ -675,21 +665,20 @@ var core = (function () {
     db.subscriptions.forEach(function (s) {
       var live = ['active', 'trial'].indexOf(s.status) >= 0, mv = monthlyVND(db, s).vnd;
       var ps = (s.projectIds || []).map(function (p) { return ix.projects[p]; }).filter(Boolean);
-      if (live && ps.length && ps.every(function (p) { return p.status === 'paused' || p.status === 'closed'; })) out.push({ kind: 'closed_projects', sub: s, why: 'mọi dự án dùng gói này đã tạm dừng/đóng', monthlyVND: mv });
+      if (live && ps.length && ps.every(function (p) { return p.status === 'paused' || p.status === 'closed'; })) out.push({ kind: 'closed_projects', sub: s, monthlyVND: mv });
       var l = live && priceUp('sub:' + s.id, s.expectedRenewal || s.price);
-      if (l) out.push({ kind: 'price_up', sub: s, why: 'lần gia hạn tới ' + fmtMoneyPlain(s.expectedRenewal || s.price) + ', lần trước chỉ trả ' + fmtMoneyPlain(l.money), monthlyVND: mv });
-      if (s.status === 'unknown' && (s.expectedRenewal || s.price)) out.push({ kind: 'unknown_status', sub: s, why: 'chưa biết còn chạy không; nếu còn thì vẫn bị trừ ' + fmtMoneyPlain(s.expectedRenewal || s.price), monthlyVND: mv });
+      if (l) out.push({ kind: 'price_up', sub: s, params: { next: s.expectedRenewal || s.price, last: l.money }, monthlyVND: mv });
+      if (s.status === 'unknown' && (s.expectedRenewal || s.price)) out.push({ kind: 'unknown_status', sub: s, params: { next: s.expectedRenewal || s.price }, monthlyVND: mv });
     });
     db.domains.forEach(function (d) {
       if (d.status !== 'active' || d.autoRenew === false) return;
       var v = d.renewalPrice ? toVND(db, d.renewalPrice, null).vnd : null;
-      if (!hasWeb[d.id] && !d.projectId) out.push({ kind: 'no_website', domain: d, why: 'chưa có website, chưa gắn dự án', monthlyVND: v ? v / 12 : null });
+      if (!hasWeb[d.id] && !d.projectId) out.push({ kind: 'no_website', domain: d, monthlyVND: v ? v / 12 : null });
       var l = priceUp('dom:' + d.id, d.renewalPrice);
-      if (l) out.push({ kind: 'price_up', domain: d, why: 'gia hạn ' + fmtMoneyPlain(d.renewalPrice) + ', lần trước chỉ trả ' + fmtMoneyPlain(l.money), monthlyVND: v ? v / 12 : null });
+      if (l) out.push({ kind: 'price_up', domain: d, params: { next: d.renewalPrice, last: l.money }, monthlyVND: v ? v / 12 : null });
     });
     return out;
   }
-  function fmtMoneyPlain(m) { return m ? (m.currency === 'VND' ? Math.round(m.amount).toLocaleString('vi-VN') + 'đ' : (m.currency === 'USD' ? '$' : m.currency + ' ') + m.amount) : '—'; }
 
   // ---------- renewal decisions ----------
   // renewDecision {value: 'keep'|'drop', for: 'YYYY-MM-DD'} holds for that one renewal date only; the next date asks again.
@@ -742,7 +731,7 @@ var core = (function () {
     fxRate: fxRate, fxInfo: fxInfo, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnVND: txnVND, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyVND: monthlyVND, recurring: recurring, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
-    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, L: L, COLL_NAME: COLL_NAME, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
+    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, ERROR_CODES: ERROR_CODES, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();
 
 export { core };

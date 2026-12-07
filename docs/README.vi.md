@@ -14,7 +14,7 @@
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="images/today-dark.png"><img src="images/today.png" width="900" alt="Trang Hôm nay của stacktally trên dữ liệu mẫu bịa ra: khoản sắp trừ, hạn mức AI, tiền tháng này"></picture></p>
 
-> Giao diện web đang bằng tiếng Việt và báo cáo bằng VND. Giao diện tiếng Anh và các loại tiền khác đang làm tiếp.
+> Giao diện web có tiếng Anh và tiếng Việt, báo cáo bằng VND; các loại tiền khác đang làm tiếp. Giao diện theo ngôn ngữ trình duyệt cho tới khi bạn chọn ở Cài đặt > Giao diện > Ngôn ngữ.
 
 stacktally là sổ theo dõi mọi khoản bạn trả tiền định kỳ: gói phần mềm, gói AI, domain, hosting, thẻ thanh toán. Dữ liệu nằm trong một thư mục trên máy bạn. Không có tài khoản, không có cloud, không gửi gì lên mạng.
 
@@ -50,7 +50,7 @@ Dữ liệu mặc định nằm ở `%LOCALAPPDATA%\StackTally` (Windows) hoặc
 
 ## Dòng lệnh
 
-Lệnh nào cũng có `--json`. Thông báo bằng tiếng Anh, trừ khi `settings.lang` hoặc `STACKTALLY_LANG` đặt là `vi`. Bản đầy đủ: [cli.md](cli.md) (tiếng Anh).
+Lệnh nào cũng có `--json`. Thông báo bằng tiếng Anh, trừ khi `settings.lang` hoặc `STACKTALLY_LANG` đặt là `vi`. Giao diện web cũng dùng `settings.lang` (không có thì theo ngôn ngữ trình duyệt), và bạn đổi được trong Cài đặt. Bản đầy đủ: [cli.md](cli.md) (tiếng Anh).
 
 | Lệnh | Làm gì |
 |---|---|

@@ -23,8 +23,8 @@ test('migrate keeps a wrong-type collection and validate rejects it', () => {
   assert.equal(Array.isArray(db.domains), true);
   const v = core.validate(db);
   assert.equal(v.ok, false);
-  assert.ok(v.errors.some((e) => /accounts không phải mảng/.test(e)));
-  assert.ok(v.errors.some((e) => /emails không phải mảng/.test(e)));
+  assert.ok(v.errors.some((e) => e.code === 'not_array' && e.at === 'accounts'));
+  assert.ok(v.errors.some((e) => e.code === 'not_array' && e.at === 'emails'));
 });
 
 test('a file with a wrong-type collection is refused and left untouched', () => {

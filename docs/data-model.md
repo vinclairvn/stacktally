@@ -14,7 +14,7 @@ The database is one JSON file, `data/stacktally.json` (named `data/acc.json` bef
 }
 ```
 
-- `settings` holds the workspace options. Fixed values: `lang` (`en` or `vi`, optional) picks the language of CLI and server messages (unset: the `STACKTALLY_LANG` variable, then `en`); `tzOffsetMin` is the time zone. The rest is free-form: `fx`, `budgets`, `csvProfiles`, `alertDays`, `staleDays` and so on.
+- `settings` holds the workspace options. Fixed values: `lang` (`en` or `vi`, optional) picks the language of CLI and server messages and of the web UI (unset: the `STACKTALLY_LANG` variable for the CLI, the browser language for the UI, then `en`); `tzOffsetMin` is the time zone. The rest is free-form: `fx`, `budgets`, `csvProfiles`, `alertDays`, `staleDays` and so on.
 - `meta.revision` goes up by one on every write that changes something. It is the optimistic-lock value.
 - `meta.schemaVersion` is the schema version. `migrate` upgrades older files step by step when they are loaded.
 - Dates are ISO strings. A date without a time (`2026-03-01`) is read as midnight in the workspace time zone (`settings.tzOffsetMin`, minutes east of UTC).

@@ -1,16 +1,17 @@
 import { h, sectionHead } from './dom.js';
-import { d2, fmtMoney, fmtVND, now, ymLabel } from './format.js';
+import { d2, fmtAxis, fmtMoney, fmtVND, monthText, now, ymLabel, ymShort } from './format.js';
+import { t as tr, tn } from './i18n.js';
 import { S, lsGet } from '../state.js';
 
-// ---------- spend chart (Sổ chi): hybrid of bars and the monthly average line ----------
+// ---------- spend chart (Ledger): hybrid of bars and the monthly average line ----------
 // One colour per column with its amount on top; selected month amber; next 3 months dashed (from the renewal schedule);
 // dashed line = average of the 3 months before the selected one; category strip of the selected month. Pure SVG, no library.
-function shortTr(v) { if (v == null) return '—'; var a = Math.abs(v); if (a >= 1e6) return (v / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' tr'; if (a >= 1e3) return Math.round(v / 1e3) + 'k'; return Math.round(v) + 'đ'; }
+var shortTr = fmtAxis;
 function niceStep(x) { if (!(x > 0)) return 1; var p = Math.pow(10, Math.floor(Math.log10(x))); return [1, 2, 5, 10].map(function (m) { return m * p; }).find(function (v) { return v >= x; }); }
 export var CAT_CLS = { ai: 'ai', domain: 'domain', hosting: 'hosting', 'wp-license': 'wp', saas: 'saas', email: 'email', social: 'social', other: 'other', none: 'none' };
 export function spendChart(f, keep, catName) {
   var open = lsGet('stacktally:chart') !== '0';
-  var html = sectionHead('trend', 'Chi qua các tháng', null, '', '<button class="linkbtn" data-act="chart-toggle">' + (open ? 'Thu gọn biểu đồ' : 'Mở biểu đồ') + '</button>');
+  var html = sectionHead('trend', tr('chart.title'), null, '', '<button class="linkbtn" data-act="chart-toggle">' + tr(open ? 'chart.collapse' : 'chart.expand') + '</button>');
   if (!open) return { open: false, head: html };
   var t = now(), p = core.vn(t), from = p.m === 12 ? core.monthRange(p.y, 1).from : core.monthRange(p.y - 1, p.m + 1).from, to = core.monthRange(p.y, p.m).to;
   var past = core.spendByMonth(S.db, from, to, 'category', function (r) { return keep(r, 'unm'); });
@@ -37,24 +38,24 @@ export function spendChart(f, keep, catName) {
   var pi = pi0, avg = avgFirst;
   var bars = cols.map(function (b, i) {
     var x = x0 + i * (bw + gap), hg = b.totalVND ? Math.max(2, b.totalVND / mx * ch) : 0, yy = top + ch - hg, on = !b.future && b.ym === sel;
-    var tip = 'Tháng ' + ymLabel(b.ym) + ': ' + fmtVND(b.totalVND) + (b.future ? ' (dự báo từ lịch gia hạn)' + b.items.slice(0, 14).map(function (e) { return '\n• ' + (e.sub ? e.sub.name : e.domain.name) + ' ' + (e.money ? fmtMoney(e.money) : ''); }).join('') + (b.items.length > 14 ? '\n…' : '') : (b.count ? ' · ' + b.count + ' khoản' : '') + (b.noVND ? '\n' + b.noVND + ' khoản chưa có tỷ giá, chưa cộng' : '') + '\nBấm để xem tháng này');
+    var tip = monthText(b.ym) + ': ' + fmtVND(b.totalVND) + (b.future ? ' (' + tr('chart.tip_future') + ')' + b.items.slice(0, 14).map(function (e) { return '\n• ' + (e.sub ? e.sub.name : e.domain.name) + ' ' + (e.money ? fmtMoney(e.money) : ''); }).join('') + (b.items.length > 14 ? '\n…' : '') : (b.count ? ' · ' + tn('chart.items', b.count) : '') + (b.noVND ? '\n' + tn('chart.tip_nofx', b.noVND) : '') + '\n' + tr('chart.tip_click'));
     return '<g class="bg' + (b.future ? ' fut' : '') + (on ? ' on' : '') + '"' + (b.future ? '' : ' data-act="lf" data-k="m" data-v="' + b.ym + '"') + '><title>' + h(tip) + '</title>' +
       '<rect x="' + x + '" y="' + top + '" width="' + bw + '" height="' + ch + '" class="hit"/>' + (hg ? '<rect x="' + x + '" y="' + yy + '" width="' + bw + '" height="' + hg + '" rx="3" class="b"/>' : '') +
       (b.totalVND ? '<text x="' + (x + bw / 2) + '" y="' + (avg != null && Math.abs(yy - 6 - Y(avg)) < 12 ? Math.min(yy - 6, Y(avg) - 9) : yy - 6) + '" text-anchor="middle" class="v">' + (b.future ? '≈' : '') + shortTr(b.totalVND) + '</text>' : '') +
-      '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 15) + '" text-anchor="middle" class="ax' + (on ? ' sel' : '') + '">' + (+b.ym.slice(5)) + '/' + b.ym.slice(2, 4) + '</text>' +
-      (b.future ? '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 28) + '" text-anchor="middle" class="ax f">dự báo</text>' : '') + '</g>';
+      '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 15) + '" text-anchor="middle" class="ax' + (on ? ' sel' : '') + '">' + ymShort(b.ym) + '</text>' +
+      (b.future ? '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 28) + '" text-anchor="middle" class="ax f">' + tr('chart.fc') + '</text>' : '') + '</g>';
   }).join('');
-  var avgLine = avg != null ? '<line x1="' + x0 + '" x2="' + W + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '" class="avg"/><text x="' + (x0 - 6) + '" y="' + (Y(avg) + 4) + '" text-anchor="end" class="avg-t">TB</text>' : '';
-  var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chart" role="img" aria-label="Tiền đã chi theo tháng">' + grid + bars + avgLine + '</svg>';
+  var avgLine = avg != null ? '<line x1="' + x0 + '" x2="' + W + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '" class="avg"/><text x="' + (x0 - 6) + '" y="' + (Y(avg) + 4) + '" text-anchor="end" class="avg-t">' + tr('chart.avg') + '</text>' : '';
+  var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chart" role="img" aria-label="' + h(tr('chart.aria')) + '">' + grid + bars + avgLine + '</svg>';
   var curOpen = sel === core.isoVN(t).slice(0, 7), noFacet = !(f.pm || f.cat || f.prov || f.scope || f.proj), fmTot = curOpen ? core.forecastMonth(S.db, p.y, p.m, t).totalVND : null;
   var sb = past[pi] || { totalVND: 0, by: {}, count: 0 }, diff = avg != null ? sb.totalVND - avg : null, futSum = fut.reduce(function (s, b) { return s + b.totalVND; }, 0);
-  var stat = '<div class="cstat"><div class="k">' + (f.m ? 'Tháng ' + ymLabel(sel) : 'Tháng này (' + ymLabel(sel) + ')') + '</div><div class="big num">' + fmtVND(sb.totalVND) + '</div><div class="muted" style="font-weight:700">' + sb.count + ' khoản</div>' +
-    (diff == null ? '<div class="muted cmp">Chưa có tháng trước để so.</div>' : curOpen ? (noFacet ? '<div class="cmp ' + (fmTot > avg ? 'up' : 'down') + '">Tháng chưa hết. Cả tháng dự kiến ≈ ' + shortTr(fmTot) + ': ' + (fmTot > avg ? '▲ ' : '▼ ') + shortTr(Math.abs(fmTot - avg)) + (fmTot > avg ? ' nhiều hơn' : ' ít hơn') + ' trung bình 3 tháng trước (' + shortTr(avg) + ')</div>' : '<div class="muted cmp">Tháng chưa hết, chưa so với tháng trước.</div>') : '<div class="cmp ' + (diff > 0 ? 'up' : 'down') + '">' + (diff > 0 ? '▲ ' : '▼ ') + shortTr(Math.abs(diff)) + (diff > 0 ? ' nhiều hơn' : ' ít hơn') + ' trung bình 3 tháng trước (' + shortTr(avg) + ')</div>') +
-    (fut.length ? '<div class="fc">3 tháng tới dự kiến trừ ≈ <b class="num">' + shortTr(futSum) + '</b><small>theo lịch gia hạn, chưa gồm khoản phát sinh</small></div>' : '') + '</div>';
+  var stat = '<div class="cstat"><div class="k">' + (f.m ? monthText(sel) : tr('chart.this_month', { m: ymLabel(sel) })) + '</div><div class="big num">' + fmtVND(sb.totalVND) + '</div><div class="muted" style="font-weight:700">' + tn('chart.items', sb.count) + '</div>' +
+    (diff == null ? '<div class="muted cmp">' + tr('chart.cmp_none') + '</div>' : curOpen ? (noFacet ? '<div class="cmp ' + (fmTot > avg ? 'up' : 'down') + '">' + tr(fmTot > avg ? 'chart.cmp_open_more' : 'chart.cmp_open_less', { fc: shortTr(fmTot), diff: shortTr(Math.abs(fmTot - avg)), avg: shortTr(avg) }) + '</div>' : '<div class="muted cmp">' + tr('chart.cmp_open_none') + '</div>') : '<div class="cmp ' + (diff > 0 ? 'up' : 'down') + '">' + tr(diff > 0 ? 'chart.cmp_more' : 'chart.cmp_less', { diff: shortTr(Math.abs(diff)), avg: shortTr(avg) }) + '</div>') +
+    (fut.length ? '<div class="fc">' + tr('chart.next3') + ' <b class="num">' + shortTr(futSum) + '</b><small>' + tr('chart.next3_note') + '</small></div>' : '') + '</div>';
   var keys = Object.keys(sb.by).sort(function (a, b) { return ((a === 'none') - (b === 'none')) || sb.by[b] - sb.by[a]; }), tot = sb.totalVND || 1;
   var strip = keys.length ? '<div class="cstrip">' + keys.map(function (k, i) {
     var pc = sb.by[k] * 100 / tot, cc = 'k-' + (CAT_CLS[k] || 'other');
-    return '<button style="flex:' + pc.toFixed(2) + ' 1 0" class="' + cc + (f.cat === k ? ' on' : '') + '" data-act="lf" data-k="cat" data-v="' + h(k) + '" title="' + h(catName(k) + ': ' + fmtVND(sb.by[k]) + ' (' + Math.round(pc) + '%). Bấm để lọc') + '">' + (pc >= 9 ? h(catName(k)) + ' ' + Math.round(pc) + '%' : '') + '</button>';
-  }).join('') + '</div><div class="clegend">' + keys.map(function (k, i) { return '<span><i class="sw k-' + (CAT_CLS[k] || 'other') + '"></i><b>' + h(catName(k)) + '</b> ' + shortTr(sb.by[k]) + '</span>'; }).join('') + '</div>' : '<div class="muted" style="padding:10px 0;font-weight:700">Tháng ' + ymLabel(sel) + ' chưa có khoản nào' + (f.pm || f.cat || f.prov ? ' ở bộ lọc này' : '') + '.</div>';
+    return '<button style="flex:' + pc.toFixed(2) + ' 1 0" class="' + cc + (f.cat === k ? ' on' : '') + '" data-act="lf" data-k="cat" data-v="' + h(k) + '" title="' + h(catName(k) + ': ' + fmtVND(sb.by[k]) + ' (' + Math.round(pc) + '%). ' + tr('chart.strip_click')) + '">' + (pc >= 9 ? h(catName(k)) + ' ' + Math.round(pc) + '%' : '') + '</button>';
+  }).join('') + '</div><div class="clegend">' + keys.map(function (k, i) { return '<span><i class="sw k-' + (CAT_CLS[k] || 'other') + '"></i><b>' + h(catName(k)) + '</b> ' + shortTr(sb.by[k]) + '</span>'; }).join('') + '</div>' : '<div class="muted" style="padding:10px 0;font-weight:700">' + tr(f.pm || f.cat || f.prov ? 'chart.empty_filtered' : 'chart.empty', { m: monthText(sel) }) + '</div>';
   return { open: true, head: html, main: '<div class="cmain">' + svg + strip + '</div>', stat: stat };
 }

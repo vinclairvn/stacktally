@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { core } from '../core/index.js';
-import { pickLang, translator } from '../i18n/cli.js';
+import { fmtError, pickLang, translator } from '../i18n/cli.js';
 
 export const KEEP_BACKUPS = 30;
 const LOCK_STALE_MS = 30000;
@@ -169,11 +169,11 @@ export function applyAndWrite(dir, ops, by, expectRevision) {
     let cur;
     try { cur = core.migrate(JSON.parse(curText)); } catch (e) { throw new StoreError('corrupt', t('stCorruptShort', { msg: e.message })); }
     const wrong = core.COLLECTIONS.filter((c) => !Array.isArray(cur[c]));
-    if (wrong.length) throw new StoreError('invalid', t('stInvalid', { list: wrong.map((c) => t('notArray', { c })).join('; ') }), { errors: wrong.map((c) => t('notArray', { c })) });
+    if (wrong.length) throw new StoreError('invalid', t('stInvalid', { list: wrong.map((c) => t('notArray', { c })).join('; ') }), { errors: wrong.map((c) => ({ code: 'not_array', at: c, params: {} })) });
     if (expectRevision != null && cur.meta.revision !== expectRevision) throw new StoreError('conflict', t('stConflict', { rev: cur.meta.revision }), { text: curText, rev: cur.meta.revision });
     const res = core.applyOps(cur, ops, by || 'ui');
     const v = core.validate(res.db);
-    if (!v.ok) throw new StoreError('invalid', t('stInvalid', { list: v.errors.slice(0, 5).join('; ') }), { errors: v.errors });
+    if (!v.ok) throw new StoreError('invalid', t('stInvalid', { list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
     if (!res.changes.length) return { db: cur, text: curText, changes: [] };
     fs.mkdirSync(p.backups, { recursive: true });
     writeDurable(path.join(p.backups, `stacktally.${stamp()}.r${cur.meta.revision}.json`), curText);

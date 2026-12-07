@@ -20,7 +20,7 @@ A workspace from before the rename holds `data/acc.json`. The first command that
 
 ## Language
 
-CLI and server messages are English or Vietnamese. The language is, in this order: `settings.lang` in the workspace (`en` or `vi`), the `STACKTALLY_LANG` environment variable, then `en`. The web UI is Vietnamese for now. Money in CLI text is shown in VND (the core keeps every amount in VND for reports).
+CLI and server messages are English or Vietnamese. The language is, in this order: `settings.lang` in the workspace (`en` or `vi`), the `STACKTALLY_LANG` environment variable, then `en`. The web UI follows the same `settings.lang` (else the browser language) and has a language switch in Settings. `validate --json` and `apply --json` list errors as `{code, at, params}`, not sentences; the text view writes them in the workspace language. Money in CLI text is shown in VND (the core keeps every amount in VND for reports).
 
 ## Common flags
 

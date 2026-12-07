@@ -14,7 +14,7 @@ English | [Tiếng Việt](docs/README.vi.md)
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.png"><img src="docs/images/today.png" width="900" alt="The Today page of stacktally on made-up demo data: next charges, AI quota, this month's spend"></picture></p>
 
-> The web UI is in Vietnamese for now and reports in VND; English UI and other currencies are in progress.
+> The web UI is in English or Vietnamese and reports in VND; other currencies are in progress. It follows your browser language until you pick one under Settings > Appearance > Language.
 
 stacktally tracks everything you pay for on repeat: software and AI subscriptions, domains, hosting, and the cards they charge. Your data stays in one folder on your machine. No account, no cloud, nothing sent over the network.
 
@@ -50,7 +50,7 @@ Your data lives in `%LOCALAPPDATA%\StackTally` (Windows) or `~/.stacktally` (mac
 
 ## Command line
 
-Every command accepts `--json`. Messages are English unless `settings.lang` or `STACKTALLY_LANG` says `vi`. Full reference: [docs/cli.md](docs/cli.md).
+Every command accepts `--json`. Messages are English unless `settings.lang` or `STACKTALLY_LANG` says `vi`. The web UI uses the same `settings.lang` (else your browser language), and you can switch it in Settings. Full reference: [docs/cli.md](docs/cli.md).
 
 | Command | What it does |
 |---|---|
