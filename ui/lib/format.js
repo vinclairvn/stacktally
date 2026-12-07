@@ -17,6 +17,11 @@ export function fmtShort(n, o) { return money(n, repCur, Object.assign({ compact
 // chart axis: the short form without the currency (the chart says which currency it is in), from 1k
 export function fmtAxis(v) { return money(v, repCur, { compact: true, bare: true, min: 1000 }); }
 // {amount, currency} in its own currency; no currency = the report currency
+// a rough guide in a currency that is not the report currency: Vietnamese writes the code after the number (10 USD, a symbol such as $ is read as a different currency in vi); English keeps the symbol ($10.00)
+export function fmtGuide(n, cur) {
+  if (getLang() !== 'vi') return fmtMoney({ amount: n, currency: cur });
+  try { return new Intl.NumberFormat(locale(), { style: 'currency', currency: cur, currencyDisplay: 'code', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n); } catch (e) { return n + ' ' + cur; }
+}
 export function fmtMoney(m, o) { return !m || m.amount == null ? '—' : money(m.amount, m.currency, o); }
 // the mark in front of a converted figure: "≈ " for a partial result (a refund of unknown amount, so the real figure can be lower or higher),
 // "≥ " when some items had no rate or price, "≈ " when a rate was used, else nothing. A result without `partial` keeps the old behaviour.

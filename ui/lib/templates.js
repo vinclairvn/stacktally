@@ -114,6 +114,12 @@ export function findTemplate(id) {
   return out;
 }
 // The tiles of a group: its 4 to 6 most common templates. The rest are found by typing in the search box.
+// the brand logo slug of the template whose brand name is `name` (case and accents ignored); null when there is none
+export function logoFor(name) {
+  var n = fold(name), out = null; if (!n) return null;
+  Object.keys(TEMPLATES).forEach(function (g) { TEMPLATES[g].forEach(function (x) { if (!out && x.logo && x.name && fold(x.name) === n) out = x.logo; }); });
+  return out;
+}
 export function topOf(g) { return (TEMPLATES[g] || []).filter(function (x) { return x.top; }); }
 // text for a search: lower case, no accents, and the Vietnamese d with a bar as a plain d
 var MARKS = new RegExp('[' + String.fromCharCode(0x300) + '-' + String.fromCharCode(0x36f) + ']', 'g'), D_BAR = new RegExp(String.fromCharCode(0x111), 'g');

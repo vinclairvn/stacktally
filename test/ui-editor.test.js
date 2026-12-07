@@ -93,3 +93,12 @@ test('the verify chips on Today: one per name, a provider and its plan are one',
   assert.equal(g.length, 1); assert.equal(g[0].name, 'Alpha'); assert.equal(g[0].items.length, 3); assert.equal(g[0].pv.id, 'prov_a');
   assert.deepEqual(R.verifyGroups([]).map((x) => x.name), []);
 });
+
+test('"+ New provider…": a name that matches a brand stores its logo slug, any other name stores none', () => {
+  const np = E.newProviders({ providerId: E.NEW_PROV, registrarId: E.NEW_PROV }, new FormData({ 'providerId.newname': 'Spotify', 'registrarId.newname': 'Gamma Hosting' }), 'n');
+  const up = np.ops.filter((o) => o.c === 'providers');
+  assert.equal(up.find((o) => o.set.name === 'Spotify').set.logo, 'spotify');
+  assert.equal('logo' in up.find((o) => o.set.name === 'Gamma Hosting').set, false);
+  const db = core.applyOps(dbWith(), [{ op: 'upsert', c: 'providers', id: 'prov_s', set: up[0].set, ev: 'ev_ui_manual' }], 'ui');
+  assert.deepEqual(core.validate(db.db).errors, []);
+});

@@ -1,4 +1,4 @@
-import { GROUP_CAT, findTemplate } from './templates.js';
+import { GROUP_CAT, findTemplate, logoFor } from './templates.js';
 
 // ---------- first-run setup: when it shows, the draft it keeps, and the operations it writes ----------
 // No DOM here and no text: the wizard (ui/wizard.js) owns the screen and the words; the records go through the normal commit path (core.applyOps).
@@ -181,7 +181,7 @@ export function buildSetupOps(d, ctx, opt) {
   if (d.done[4]) d.rows.filter(function (r) { return String(r.name || '').trim() && d.groups.indexOf(r.group) >= 0; }).forEach(function (r) {
     var name = String(r.name).trim().slice(0, 80), cust = d.custom.some(function (c) { return c.id === r.group; });
     var pv = (db.providers || []).find(function (p) { return String(p.name).toLowerCase() === name.toLowerCase(); }), provId = pv ? pv.id : null;
-    if (!provId) { provId = uniq('providers', 'prov_' + slugOf(name)); ops.push({ op: 'upsert', c: 'providers', id: provId, set: { name: name, kind: r.cat === 'ai' ? 'ai' : 'other' }, ev: ev, status: 'verified', note: T('setup.note') }); }
+    if (!provId) { provId = uniq('providers', 'prov_' + slugOf(name)); var tp = templateOf(r), logo = (tp && tp.logo) || logoFor(name), pset = { name: name, kind: r.cat === 'ai' ? 'ai' : 'other' }; if (logo) pset.logo = logo; ops.push({ op: 'upsert', c: 'providers', id: provId, set: pset, ev: ev, status: 'verified', note: T('setup.note') }); }
     var amt = Number(r.amount), set = { name: name, providerId: provId, category: cust ? 'other' : r.tpl ? r.cat : (GROUP_CAT[r.group] || r.cat), scope: 'personal', status: 'active', cycle: r.cycle, autoRenew: true };
     if (cust) set.groupId = r.group;
     var fs = {};

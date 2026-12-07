@@ -1,6 +1,6 @@
 import { commit } from './lib/api.js';
 import { h, ic } from './lib/dom.js';
-import { approx, fmtD, fmtDate, fmtMoney, now, whenText } from './lib/format.js';
+import { approx, fmtD, fmtDate, fmtGuide, fmtMoney, now, whenText } from './lib/format.js';
 import { L, getLang, locale, t, tn } from './lib/i18n.js';
 import { ill } from './lib/ill.js';
 import { REMIND_DAYS, STEPS, addCustomGroup, addFromTemplate, addTyped, blankRow, budgetSample, buildSetupOps, currencyChoices, currencyGroups, tzLabel, groupIds, last4Of, needsSetup, newDraft, offsetChoices, offsetLabel, parseDateText, samplePrice, templateOf, setupTotal, submitCardForm, templateRow, toggleGroup, tzName, tzOffsetNow } from './lib/setup.js';
@@ -67,10 +67,10 @@ function planRow(r) {
   var d = S.setup, k = h(r.key), nm = h(r.name), grpSel = '';
   var nameCell = r.tpl ? '<b class="wz-rn">' + nm + '</b>' : '<input class="wz-name" data-wz="row" data-k="' + k + '" data-f="name" data-fid="n:' + k + '" value="' + nm + '" maxlength="80" placeholder="' + h(t('wz.name_ph')) + '" aria-label="' + h(t('wz.col_name')) + '">';
   if (!r.tpl && groupIds(d).length > 1) grpSel = '<select data-wz="row" data-k="' + k + '" data-f="group" data-fid="gr:' + k + '" aria-label="' + h(t('wz.col_group')) + '">' + groupIds(d).map(function (g) { return '<option value="' + h(g) + '"' + (g === r.group ? ' selected' : '') + '>' + h(gname(g, true)) + '</option>'; }).join('') + '</select>';
-  var hint = r.hint != null && r.amount === '' ? '<small class="wz-hint" id="h:' + k + '">' + h(t('wz.usually', { amount: fmtMoney({ amount: r.hint, currency: 'USD' }) })) + '</small>' : '';
+  var hint = r.hint != null && r.amount === '' ? '<small class="wz-hint" id="h:' + k + '">' + h(t('wz.usually', { amount: fmtGuide(r.hint, 'USD') })) + '</small>' : '';
   var meta = '<span class="wz-meta"><label class="wz-vary"><input type="checkbox" data-wz="row" data-k="' + k + '" data-f="varies" data-fid="v:' + k + '"' + (r.varies ? ' checked' : '') + '>' + h(t('wz.varies')) + '</label>' + (r.typical ? '<span class="wz-typ">' + h(t('wz.typical')) + '</span>' : r.approx ? '<span class="wz-typ" title="' + h(t('wz.converted')) + '">≈ ' + h(t('wz.typical')) + '</span>' : '') + '</span>';
   return '<div class="wz-row" data-key="' + k + '"><span class="wz-ri">' + (templateOf(r) ? tplLogo(templateOf(r)) : ic(groupIcon(r.group))) + '</span><div class="wz-rname">' + nameCell + grpSel + meta + hint + '</div>' +
-    '<input type="number" min="0" step="any" inputmode="decimal" data-wz="row" data-k="' + k + '" data-f="amount" data-fid="a:' + k + '" value="' + h(r.amount) + '" aria-label="' + h(t('wz.col_price') + ': ' + (r.name || '')) + '"' + (r.hint != null ? ' aria-describedby="h:' + k + '"' : '') + '><select data-wz="row" data-k="' + k + '" data-f="currency" data-fid="c:' + k + '" aria-label="' + h(t('wz.col_cur')) + '">' + curOptions(r.currency) + '</select>' +
+    '<input type="number" min="0" step="any" inputmode="decimal" data-wz="row" data-k="' + k + '" data-f="amount" data-fid="a:' + k + '" value="' + h(r.amount) + '" placeholder="' + h(t('wz.price_ph')) + '" aria-label="' + h(t('wz.col_price') + ': ' + (r.name || '')) + '"' + (r.hint != null ? ' aria-describedby="h:' + k + '"' : '') + '><select data-wz="row" data-k="' + k + '" data-f="currency" data-fid="c:' + k + '" aria-label="' + h(t('wz.col_cur')) + '">' + curOptions(r.currency) + '</select>' +
     '<select data-wz="row" data-k="' + k + '" data-f="cycle" data-fid="y:' + k + '" aria-label="' + h(t('wz.col_cycle')) + '">' + cycleOptions(r.cycle) + '</select>' +
     '<input type="text" inputmode="numeric" autocomplete="off" data-wz="row" data-k="' + k + '" data-f="date" data-fid="d:' + k + '" value="' + h(r.date ? fmtD(r.date) : '') + '" placeholder="' + h(t('wz.date_ph', { example: fmtDate(now()) })) + '" aria-label="' + h(t('wz.col_next')) + '">' +
     '<button type="button" class="ib wz-x" data-act="wz-rm" data-v="' + k + '" data-fid="x:' + k + '" title="' + h(t('wz.remove', { name: r.name || '' })) + '" aria-label="' + h(t('wz.remove', { name: r.name || '' })) + '">×</button></div>';

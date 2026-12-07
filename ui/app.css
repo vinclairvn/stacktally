@@ -90,6 +90,7 @@ h3{font-size:var(--fs-md);font-weight:900;margin:0}
 .card-chip i{font-style:normal;font-weight:900;font-size:10px;letter-spacing:.04em;padding:0 4px;border-radius:3px;color:#fff;background:#1A1F71}
 .card-chip i.mc{background:#EB001B}
 .card-chip img{height:14px;width:auto;display:block;background:#fff;border-radius:3px;padding:1px 3px}
+.card-chip.short{gap:5px}.card-chip.short img{height:16px;width:18px;padding:0;background:transparent;object-fit:contain}.card-chip.short img.wm{width:30px;height:14px;object-fit:cover}.card-chip.short .ic{width:16px;height:16px}
 .tile{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:900;font-size:12px;color:#fff;flex:none}
 .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;flex:none;background:#fff;border:1px solid #E4E8ED}
 .logo img{width:18px;height:18px;object-fit:contain;display:block}
@@ -899,12 +900,16 @@ button.wz-tile:hover{background:var(--hover)}
 /* the card network buttons carry the brand logo */
 .netpick{display:flex;flex-wrap:wrap;gap:8px}
 .netpick label,.netpick button{display:inline-flex;font:inherit;flex-direction:row;align-items:center;gap:6px;border:var(--outline);border-radius:var(--r-sm);background:var(--card);box-shadow:inset 0 -3px 0 var(--lip);padding:5px 10px 7px;cursor:pointer;font-weight:800;color:var(--text)}
-.netpick button.on,.netpick label:has(input:checked){box-shadow:inset 0 -3px 0 var(--teal);background:var(--teal-soft)}
+.netpick button.on,.netpick label:has(input:checked){box-shadow:inset 0 -3px 0 var(--teal);background:var(--card)}
+.netpick button.on::after,.netpick label:has(input:checked)::after{content:'';flex:none;width:18px;height:18px;margin-left:2px;border-radius:5px;background:var(--teal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E") center/14px no-repeat}
+[data-theme=dark] .netpick button.on::after,[data-theme=dark] .netpick label:has(input:checked)::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2306222A' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E")}
 .netpick label:has(input:focus-visible){outline:3px solid var(--amber);outline-offset:2px}
 .netpick input{position:absolute;opacity:0;width:1px;height:1px;border:0;box-shadow:none}
 .form .fld{display:flex;flex-direction:column;gap:6px;grid-column:1/-1}.form .fl{font-size:13px;font-weight:900;color:var(--text-2)}
 .form .netpick label{font-size:var(--fs-sm);color:var(--text)}
-.netpick img{width:22px;height:22px;object-fit:contain;display:block}.netpick .ic{width:20px;height:20px}
+.netpick img{width:22px;height:22px;object-fit:contain;display:block}
+/* Visa and Amex are a wordmark in the middle of a square: crop the empty bands so the word is readable */
+.netpick img.wm{width:46px;height:22px;object-fit:cover}.netpick .ic{width:20px;height:20px}
 .netpick button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
 .wz-none{margin:0;color:var(--muted);font-weight:700}
 .wz-more{margin:4px 0 12px}.wz-more .linkbtn,.wz-csv .linkbtn{display:inline-flex;align-items:center;gap:6px}
@@ -938,8 +943,6 @@ button.wz-tile:hover{background:var(--hover)}
 .wz-as>span{min-width:0;overflow-wrap:anywhere}.wz-as select{max-width:56%}
 .wz-days{display:flex;gap:8px;flex-wrap:wrap}
 .wz-day{border:var(--outline);border-radius:var(--r-sm);background:var(--card);box-shadow:inset 0 -3px 0 var(--lip);height:36px;padding:0 14px;font-weight:900;cursor:pointer;color:var(--text)}
-.wz-day.on{background:var(--teal);color:#fff}
-[data-theme=dark] .wz-day.on{color:#06222A}
 .wz-bud{display:flex;align-items:center;gap:8px;font-weight:900}.wz-bud input{width:150px}
 .wz-foot{display:flex;align-items:center;gap:20px;border-top:1.5px solid var(--line-2);padding:14px 24px 18px;background:var(--bg)}
 .wz-sum{flex:1;font-weight:800;font-size:var(--fs-md);min-width:0}
@@ -978,7 +981,8 @@ p.wz-demo code{background:var(--well);border-radius:6px;padding:3px 8px;font-wei
 .wz-main{padding-bottom:36px}
 .wz-main::after{content:"";display:block;position:sticky;bottom:-36px;height:36px;margin:0 -30px -36px;background:linear-gradient(to bottom,transparent,var(--page));pointer-events:none}
 .wz-day{display:inline-flex;align-items:center;gap:6px;background:transparent;border:2px dashed var(--grey-lip);box-shadow:none;color:var(--muted)}
-.wz-day.on{border:var(--outline);box-shadow:inset 0 -3px 0 rgba(0,0,0,.25);background:var(--teal);color:#fff}
+.wz-day.on{border:var(--outline);box-shadow:inset 0 -3px 0 var(--teal);background:var(--card);color:var(--text)}
+.wz-day.on .ic{color:var(--teal)}
 .wz-day .ic{width:15px;height:15px;stroke-width:3.5}
 .wz-grid>.wz-tile{justify-content:flex-start;padding-top:22px}
 .wz-hint{display:block;color:var(--muted);font-weight:700;font-size:var(--fs-xs);line-height:1.25}

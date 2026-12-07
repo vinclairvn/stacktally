@@ -344,3 +344,29 @@ test('the new setup text exists in both languages and a typed-by-you source', ()
   assert.match(en['setup.ev_ref'], /typed by you/i);
   assert.ok(!('ai.accounts' in en) && !('ai.accounts' in vi));
 });
+
+test('a provider made by setup keeps the template brand logo slug: Spotify, Notion, and a typed name that matches a brand; no brand, no logo', () => {
+  const c = ctx(), d = S.newDraft(c);
+  d.done = { 2: true, 3: true, 4: true }; d.currency = 'USD';
+  for (const id of ['spotify', 'notion']) { const tp = T.findTemplate(id); d.rows.push(S.templateRow(tp, tp.name, c, 'USD')); }
+  d.rows.push(Object.assign(S.blankRow('apps', c, 'USD', 1), { name: 'netflix', amount: '9' }));
+  d.rows.push(Object.assign(S.blankRow('apps', c, 'USD', 2), { name: 'Pet insurance', amount: '12' }));
+  const res = core.applyOps(c.db, S.buildSetupOps(d, c), 'ui'), prov = (n) => res.db.providers.find((p) => p.name.toLowerCase() === n.toLowerCase());
+  assert.deepEqual(core.validate(res.db).errors, []);
+  assert.equal(prov('Spotify').logo, 'spotify');
+  assert.equal(prov('Notion').logo, 'notion');
+  assert.equal(prov('netflix').logo, 'netflix');
+  assert.equal(prov('Pet insurance').logo, undefined);
+  assert.equal(T.logoFor('  SPOTIFY '), 'spotify');
+  assert.equal(T.logoFor('Nothing like it'), null);
+});
+
+test('step 4 keeps the rows in the order they were added: template, typed, template, typed', () => {
+  const c = ctx(), d = S.newDraft(c); d.groups = ['apps']; d.currency = 'USD';
+  S.addFromTemplate(d, T.findTemplate('notion'), 'Notion', c);
+  S.addTyped(d, 'Pet insurance', c);
+  S.addFromTemplate(d, T.findTemplate('spotify'), 'Spotify', c);
+  S.addTyped(d, 'Aquarium club', c);
+  S.addTyped(d, 'pet insurance', c); // already there: no new row, no move
+  assert.deepEqual(d.rows.map((r) => r.name), ['Notion', 'Pet insurance', 'Spotify', 'Aquarium club']);
+});
