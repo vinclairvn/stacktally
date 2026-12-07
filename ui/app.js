@@ -25,7 +25,8 @@ function notify() {
 (function boot() {
   var th = lsGet(LS.theme) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = th;
-  var v = (location.hash.match(/^#\/(\w+)/) || [])[1] || lsGet(LS.view); v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today';
+  var hm = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = hm[1] || lsGet(LS.view); v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today';
+  if (S.view === 'subs' && hm[2]) S.subsGroup = hm[2] === 'all' ? '' : hm[2]; // a Plans page opened by its address keeps its group
   render();
   api('/api/info').then(function (j) { if (j._status === 200) S.info = j; }).catch(function () { })
     .then(loadFromServer).then(function () { notify(); });

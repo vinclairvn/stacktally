@@ -5,6 +5,7 @@ import { d2, fmtD, fmtDT, fmtDate, fmtMoney, fmtRep, isEmpty, now, reportCurrenc
 import { has, t, tn } from './lib/i18n.js';
 import { logoOf, pmLogo, provTile } from './lib/logos.js';
 import { RES_IC, get, label, link, subUrl, whyText } from './lib/records.js';
+import { groupName } from './lib/tracking.js';
 import { COLL_NAME, L, S } from './state.js';
 
 // ---------- drawer ----------
@@ -14,7 +15,7 @@ export var FIELDS = {
   emails: [['address', 'text'], ['providerId', 'ref', 'providers'], ['recoveryEmailId', 'ref', 'emails'], ['twoFA', 'enum', 'twoFA'], ['status', 'enum', 'acct'], ['notes', 'textarea']],
   accounts: [['providerId', 'ref', 'providers'], ['platform', 'text'], ['handle', 'text'], ['profileUrl', 'text'], ['loginEmailId', 'ref', 'emails'], ['recoveryEmailId', 'ref', 'emails'], ['projectIds', 'refs', 'projects'], ['status', 'enum', 'acct'], ['twoFA', 'enum', 'twoFA'], ['createdAt', 'date'], ['lastActivityAt', 'date'], ['notes', 'textarea']],
   paymentMethods: [['label', 'text'], ['bank', 'text'], ['network', 'enum', 'net'], ['type', 'text'], ['last4', 'text'], ['expMonth', 'number'], ['expYear', 'number'], ['ownerLabel', 'text'], ['statementCloseDay', 'number'], ['dueDay', 'number'], ['status', 'enum', 'pmst'], ['notes', 'textarea']],
-  subscriptions: [['name', 'text'], ['providerId', 'ref', 'providers'], ['accountId', 'ref', 'accounts'], ['plan', 'text'], ['tier', 'text'], ['category', 'enum', 'cat'], ['scope', 'enum', 'scope'], ['status', 'enum', 'sub'], ['cycle', 'enum', 'cycle'], ['termMonths', 'number'], ['price', 'money'], ['expectedRenewal', 'money'], ['autoRenew', 'bool'], ['nextRenewalAt', 'date'], ['cancelsAt', 'date'], ['paymentMethodId', 'ref', 'paymentMethods'], ['projectIds', 'refs', 'projects'], ['billingUrl', 'text'], ['todo', 'text'], ['todoNote', 'textarea'], ['notes', 'textarea']],
+  subscriptions: [['name', 'text'], ['providerId', 'ref', 'providers'], ['accountId', 'ref', 'accounts'], ['plan', 'text'], ['tier', 'text'], ['category', 'enum', 'cat'], ['groupId', 'cgroup'], ['scope', 'enum', 'scope'], ['status', 'enum', 'sub'], ['cycle', 'enum', 'cycle'], ['termMonths', 'number'], ['price', 'money'], ['expectedRenewal', 'money'], ['priceVaries', 'check'], ['autoRenew', 'bool'], ['nextRenewalAt', 'date'], ['cancelsAt', 'date'], ['paymentMethodId', 'ref', 'paymentMethods'], ['projectIds', 'refs', 'projects'], ['billingUrl', 'text'], ['todo', 'text'], ['todoNote', 'textarea'], ['notes', 'textarea']],
   transactions: [['type', 'enum', 'type'], ['txnAt', 'date'], ['postedAt', 'date'], ['merchant', 'text'], ['original', 'money'], ['chargedVND', 'number'], ['fees', 'number'], ['paymentMethodId', 'ref', 'paymentMethods'], ['subscriptionId', 'ref', 'subscriptions'], ['domainId', 'ref', 'domains'], ['invoiceId', 'ref', 'invoices'], ['recon', 'enum', 'recon'], ['scope', 'enum', 'scope'], ['refundOf', 'ref', 'transactions'], ['notes', 'textarea']],
   invoices: [['date', 'date'], ['plan', 'text'], ['total', 'money'], ['status', 'enum', 'inv'], ['subscriptionId', 'ref', 'subscriptions'], ['paymentMethodId', 'ref', 'paymentMethods'], ['transactionId', 'ref', 'transactions'], ['fileRef', 'text'], ['notes', 'textarea']],
   domains: [['name', 'text'], ['registrarId', 'ref', 'providers'], ['registrarAccountId', 'ref', 'accounts'], ['registeredAt', 'date'], ['expiresAt', 'date'], ['autoRenew', 'bool'], ['autoRenewAt', 'date'], ['renewalPrice', 'money'], ['paymentMethodId', 'ref', 'paymentMethods'], ['dnsProvider', 'text'], ['projectId', 'ref', 'projects'], ['status', 'enum', 'dom'], ['notes', 'textarea']],
@@ -32,7 +33,8 @@ function showVal(c, f, r) {
   if (ty === 'money') return h(fmtMoney(v)) + (v.amount && v.currency && v.currency !== reportCurrency() ? ' <span class="muted">≈ ' + fmtRep(core.toReport(S.db, v, null, reportCurrency()).amount) + '</span>' : '');
   if (ty === 'date') return fmtD(v);
   if (ty === 'datetime') return fmtDT(core.parseT(v));
-  if (ty === 'bool') return v ? t('yes') : t('no');
+  if (ty === 'bool' || ty === 'check') return v ? t('yes') : t('no');
+  if (ty === 'cgroup') return h(groupName(v));
   if (ty === 'list') return h(v.join(', '));
   if (f[0] === 'chargedVND' || f[0] === 'fees') return h(fmtMoney({ amount: v, currency: 'VND' }));
   if ((f[0] === 'billingUrl' || f[0] === 'profileUrl' || f[0] === 'url') && core.safeUrl(v)) return '<a href="' + h(core.safeUrl(v)) + '" target="_blank" rel="noopener" data-act="ext">' + h(v) + '</a>';
@@ -43,7 +45,7 @@ function showVal(c, f, r) {
 export function flabel(c, k) { var kk = 'f.' + c + '.' + k; return has(kk) ? t(kk) : t('f.' + k); }
 // drawer + editor sections: [title key, icon, section colour, fields]; fields not listed go to the folded "Advanced" section
 var GROUPS = {
-  subscriptions: [['grp.plan', 'subs', 'money', ['name', 'providerId', 'plan', 'tier', 'category', 'status']], ['grp.money', 'cal', 'up', ['price', 'expectedRenewal', 'cycle', 'termMonths', 'nextRenewalAt', 'autoRenew', 'paymentMethodId']], ['grp.acct_proj', 'accounts', 'acct', ['accountId', 'scope', 'projectIds']], ['grp.todo', 'list', 'todo', ['todo', 'todoNote']]],
+  subscriptions: [['grp.sub_main', 'subs', 'money', ['name', 'providerId', 'plan', 'tier', 'category', 'groupId', 'status']], ['grp.money', 'cal', 'up', ['price', 'expectedRenewal', 'priceVaries', 'cycle', 'termMonths', 'nextRenewalAt', 'autoRenew', 'paymentMethodId']], ['grp.acct_proj', 'accounts', 'acct', ['accountId', 'scope', 'projectIds']], ['grp.todo', 'list', 'todo', ['todo', 'todoNote']]],
   domains: [['grp.domain', 'domains', 'domain', ['name', 'registrarId', 'registrarAccountId', 'status', 'dnsProvider']], ['grp.money', 'cal', 'up', ['expiresAt', 'autoRenew', 'autoRenewAt', 'renewalPrice', 'paymentMethodId']], ['grp.project', 'projects', 'acct', ['projectId']]],
   accounts: [['grp.account', 'accounts', 'acct', ['providerId', 'platform', 'handle', 'status', 'twoFA']], ['grp.email', 'accounts', 'acct', ['loginEmailId', 'recoveryEmailId']], ['grp.project', 'projects', 'acct', ['projectIds']]],
   transactions: [['grp.txn', 'txns', 'money', ['type', 'txnAt', 'merchant', 'original', 'chargedVND', 'fees', 'paymentMethodId']], ['grp.match', 'check', 'save', ['subscriptionId', 'domainId', 'invoiceId', 'recon', 'scope']]],

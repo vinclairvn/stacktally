@@ -1,7 +1,7 @@
 import { commit, save as flush } from './lib/api.js';
 import { g3, h, ic } from './lib/dom.js';
 import { t } from './lib/i18n.js';
-import { moveStep, moveTo, normalizeLayout, packRows, rowIsShort, savedFor, setHidden, setWidth, stackGroups, uiWith } from './lib/layout.js';
+import { keepUnknown, moveStep, moveTo, normalizeLayout, packRows, rowIsShort, savedFor, setHidden, setWidth, stackGroups, uiWith } from './lib/layout.js';
 import { render } from './render.js';
 import { $app, S } from './state.js';
 
@@ -52,6 +52,7 @@ function current() { var p = S.view; return CUR[p] ? { page: p, defs: CUR[p] } :
 function change(fn, refocus) {
   var c = current(); if (!c) return;
   var list = fn(layoutOf(c.page, c.defs)); if (!list) return;
+  list = keepUnknown(savedFor(S.db.settings && S.db.settings.ui, c.page), list);
   if (save(c.page, list) && refocus) setTimeout(function () { var el = document.querySelector('[data-ab-handle="' + refocus + '"]'); if (el) el.focus(); }, 0);
 }
 export function enterArrange() { S.arrange = S.view; render(); }
