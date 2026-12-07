@@ -1,6 +1,6 @@
 import { decideSeg, dueChip, pmChip, unvDot } from '../lib/chips.js';
 import { blk, copyable, g3, h, ic, kpi, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
-import { fmtDate, fmtMoney, fmtShortVND, fmtVND, now } from '../lib/format.js';
+import { fmtDate, fmtMoney, fmtRep, fmtShort, now, reportCurrency, approx } from '../lib/format.js';
 import { logoOf } from '../lib/logos.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { get, hintText, inQueue, label, pmOpts } from '../lib/records.js';
@@ -16,7 +16,7 @@ export function subsTable(key, subs) {
       { k: 'name', h: 'col.plan', cls: 'first', sort: function (s) { return s.name.toLowerCase(); }, cell: function (s) { return '<div class="row" style="gap:10px;flex-wrap:nowrap">' + logoOf('subscriptions', s) + '<div style="min-width:0"><span class="nm" title="' + h(s.name) + '">' + h(s.name) + unvDot('subscriptions', s, q) + '</span><small>' + (s.status !== 'active' ? '<span class="chip ' + (s.status === 'canceling' ? 'amber' : s.status === 'unknown' ? 'red' : '') + '">' + (L.sub[s.status] || s.status) + '</span> ' : '') + h((get('providers', s.providerId) || {}).name || '') + (s.category ? ' · ' + (L.cat[s.category] || s.category) : '') + '</small></div></div>'; } },
       { k: 'acct', h: 'col.account', cls: 'cap', cell: function (s) { var acc = get('accounts', s.accountId), em = acc && get('emails', acc.loginEmailId); return em ? copyable(em.address) : acc ? h(label('accounts', acc)) : '<span class="muted">—</span>'; } },
       { k: 'next', h: 'col.renewal', sort: function (s) { return core.parseT(s.nextRenewalAt) || core.parseT(s.cancelsAt); }, cell: function (s) { var nr = core.parseT(s.nextRenewalAt), cn = core.parseT(s.cancelsAt); return nr ? '<div class="num" style="font-weight:800">' + fmtDate(nr) + '</div>' + (['active', 'trial'].indexOf(s.status) >= 0 ? dueChip(nr) : '') : cn ? '<div class="num">' + fmtDate(cn) + '</div><small>' + tr('subs.cancels_from') + '</small>' : '<span class="muted">—</span>'; } },
-      { k: 'price', h: 'col.price_cycle', cls: 'r', sort: function (s) { return core.monthlyVND(S.db, s).vnd || null; }, cell: function (s) { var m = s.expectedRenewal || s.price, cyc = s.cycle ? '/' + (s.cycle === 'term' ? tn('fmt.months', s.termMonths) : L.cycle[s.cycle] || s.cycle) : ''; if (!m || m.amount == null) return '<span class="muted">—</span>'; var v = m.currency && m.currency !== 'VND' ? core.toVND(S.db, m, null).vnd : null; return '<b class="num">' + h(fmtMoney(m)) + '</b> <span class="muted" style="font-weight:800">' + h(cyc) + '</span>' + (v != null ? '<small class="num">≈ ' + fmtVND(v) + '</small>' : ''); } },
+      { k: 'price', h: 'col.price_cycle', cls: 'r', sort: function (s) { return core.monthlyCost(S.db, s).amount || null; }, cell: function (s) { var m = s.expectedRenewal || s.price, cyc = s.cycle ? '/' + (s.cycle === 'term' ? tn('fmt.months', s.termMonths) : L.cycle[s.cycle] || s.cycle) : ''; if (!m || m.amount == null) return '<span class="muted">—</span>'; var v = m.amount && m.currency && m.currency !== reportCurrency() ? core.toReport(S.db, m, null, reportCurrency()).amount : null; return '<b class="num">' + h(fmtMoney(m)) + '</b> <span class="muted" style="font-weight:800">' + h(cyc) + '</span>' + (v != null ? '<small class="num">≈ ' + fmtRep(v) + '</small>' : ''); } },
       { k: 'pm', h: 'col.card', sort: function (s) { return s.paymentMethodId; }, cell: function (s) { return pmChip(s.paymentMethodId); } },
       { k: 'dec', h: 'col.decision', cell: function (s) { return ['active', 'trial'].indexOf(s.status) >= 0 && ['yearly', 'term', 'quarterly'].indexOf(s.cycle) >= 0 ? decideSeg('subscriptions', s) : '<span class="muted">—</span>'; } }],
     bulk: bulkCommon(key).concat([bulkSelect(key, 'status', tr('bulk.status'), Object.keys(L.sub).map(function (k) { return [k, L.sub[k]]; })), bulkSelect(key, 'paymentMethodId', tr('bulk.card'), pmOpts()), bulkSelect(key, 'scope', tr('bulk.scope'), Object.keys(L.scope).map(function (k) { return [k, L.scope[k]]; })), bulkDelete(key)]),
@@ -40,8 +40,8 @@ export function vSubs() {
   var sel = function (k, ph, opts) { return '<select class="fsel" data-tsel="subs.' + k + '"><option value="">' + ph + '</option>' + opts.map(function (o) { return '<option value="' + h(o[0]) + '"' + (st[k] === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select>'; };
   var html = pageHead(tr('nav.subs'), null, '<button class="btn pri" data-act="new" data-c="subscriptions">' + ic('plus') + tr('ai.add_plan') + '</button>');
   html += g3(
-    kpi(tr('today.recurring'), (rec.unknown ? '≥ ' : '≈ ') + fmtShortVND(rec.monthlyVND), tr('subs.incl_domains'), 's1', null, 'wallet') +
-    kpi(tr('subs.k_annual'), (rec.unknown ? '≥ ' : '≈ ') + fmtShortVND(rec.annualVND), tr('subs.if_keep'), 's1', null, 'trend') +
+    kpi(tr('today.recurring'), approx(rec) + fmtShort(rec.monthly), tr('subs.incl_domains'), 's1', null, 'wallet') +
+    kpi(tr('subs.k_annual'), approx(rec) + fmtShort(rec.annual), tr('subs.if_keep'), 's1', null, 'trend') +
     kpi(tr('subs.k_noprice'), tn('subs.n_plans_domains', rec.unknown), rec.unknown ? tr('subs.noprice_note') : tr('subs.all_priced'), 's1' + (rec.unknown ? ' amber' : ''), null, 'alert'));
   // decide: plans renewing within 30 days that still need Keep / Drop
   var soon = decs.filter(function (x) { return x.c === 'subscriptions' && x.at - t <= 30 * core.DAY; });
@@ -50,7 +50,7 @@ export function vSubs() {
   }).join('') : okLine(tr('subs.none_to_decide')));
   var hints = core.savingsHints(S.db), hs = S.hintsAll ? hints : hints.filter(function (x) { return x.kind !== 'no_website'; }).slice(0, 6), nNoWeb = hints.filter(function (x) { return x.kind === 'no_website'; }).length;
   var save = sectionHead('trend', tr('today.savings'), hints.length || null, hints.length ? 'amber' : '', nNoWeb ? '<button class="linkbtn" data-act="hintsall">' + (S.hintsAll ? tr('today.collapse') : tn('subs.more_domains', nNoWeb)) + '</button>' : '', null, 'save') +
-    (hs.length ? hs.map(function (x) { var c = x.sub ? 'subscriptions' : 'domains', r = x.sub || x.domain; return lrow(logoOf(c, r), h(r.name), h(hintText(x)), x.monthlyVND ? '≈ ' + fmtShortVND(x.monthlyVND) + '<small>' + tr('today.per_month') + '</small>' : '', c + ':' + r.id); }).join('') : okLine(tr('today.no_savings')));
+    (hs.length ? hs.map(function (x) { var c = x.sub ? 'subscriptions' : 'domains', r = x.sub || x.domain; return lrow(logoOf(c, r), h(r.name), h(hintText(x)), x.monthly ? '≈ ' + fmtShort(x.monthly) + '<small>' + tr('today.per_month') + '</small>' : '', c + ':' + r.id); }).join('') : okLine(tr('today.no_savings')));
   html += g3(blk(2, decide, 'hero') + blk(1, save));
   html += g3(blk(3, sectionHead('subs', tr('subs.all'), rows.length, '') + toolbar('subs', CH, 'tb.u.plan', sel('status', tr('subs.any_status'), [['live', tr('subs.live')]].concat(Object.keys(L.sub).map(function (k) { return [k, L.sub[k]]; }))) + sel('cat', tr('subs.any_cat'), Object.keys(L.cat).map(function (k) { return [k, L.cat[k]]; })) + sel('pm', tr('subs.any_card'), pmOpts())) + table, 'flat'));
   return html;

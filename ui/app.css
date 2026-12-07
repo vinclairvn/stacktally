@@ -217,6 +217,7 @@ dl.kv dd .chip{margin-left:6px}
 .form input,.form select,.form textarea{height:38px;border:1.5px solid var(--line-2);border-radius:var(--r-sm);background:var(--card);padding:0 10px;font-weight:700;text-transform:none;letter-spacing:0;font-size:var(--fs)}
 .form textarea{height:70px;padding:8px 10px;resize:vertical}
 .form .money{display:flex;gap:6px}.form .money input{flex:1}.form .money select{width:86px}
+.setcur{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line-2);font-weight:800}.setcur select{height:38px;min-width:96px;border:1.5px solid var(--line-2);border-radius:var(--r-sm);background:var(--card);padding:0 10px;font-weight:800}
 .form .checks{display:flex;flex-wrap:wrap;gap:6px;text-transform:none;letter-spacing:0}
 .form .checks span{display:inline-flex;gap:5px;align-items:center;border:1.5px solid var(--line-2);border-radius:999px;padding:3px 10px;font-size:var(--fs-sm);color:var(--text);font-weight:700}
 .modal-f{display:flex;gap:10px;padding:14px 20px;border-top:1px solid var(--line);align-items:center}

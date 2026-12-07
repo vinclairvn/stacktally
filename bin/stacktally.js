@@ -11,7 +11,7 @@ import { defaultDataDir, ensureWorkspace, migrateLegacy, readDb, applyAndWrite, 
 import { createServer, findRunning, DEFAULT_PORT } from '../src/server/server.js';
 import { addLogo, findLogo, slugOf } from '../src/server/logos.js';
 import { buildDemo, demoDir, isDemoWorkspace, DemoError } from '../src/demo.js';
-import { translator, fmtVND, fmtError, fmtWhy } from '../src/i18n/cli.js';
+import { translator, fmtMoney, fmtError, fmtWhy } from '../src/i18n/cli.js';
 
 const VALUE_FLAGS = ['data', 'port', 'by', 'ev', 'from', 'to', 'card', 'out', 'slug', 'file', 'color'];
 
@@ -94,7 +94,8 @@ async function main(argv) {
     return serve(dir, a, translator(langOf(dir)), 'demo');
   }
   if (cmd !== 'stop' && cmd !== 'status') migrateLegacy(dir);
-  const lang = langOf(dir), t = translator(lang), money = (n) => fmtVND(lang, n);
+  let cur = 'USD'; // the report currency; set once the data is read
+  const lang = langOf(dir), t = translator(lang), money = (n) => fmtMoney(lang, n, cur);
   const fmtT = (ms) => (ms == null ? '—' : core.isoVN(ms).slice(0, 16).replace('T', ' '));
 
   if (cmd === 'open' || cmd === 'start') return serve(dir, a, t, cmd);
@@ -111,6 +112,7 @@ async function main(argv) {
 
   if (!fs.existsSync(paths(dir).data)) { console.error(t('noData', { dir })); process.exitCode = 2; return; }
   const { db, ok, errors } = readDb(dir), now = Date.now();
+  cur = core.reportCurrencyOf(db);
   if (core.COLLECTIONS.some((k) => !Array.isArray(db[k]))) { console.error([t('badShape')].concat(core.COLLECTIONS.filter((k) => !Array.isArray(db[k])).map((c) => t('notArray', { c }))).join('\n')); process.exitCode = 1; return; }
 
   if (cmd === 'doctor') {
@@ -154,14 +156,14 @@ async function main(argv) {
   if (cmd === 'summary') {
     const ix = core.index(db), p = core.vn(now), rec = core.recurring(db), f = core.forecastMonth(db, p.y, p.m, now);
     const claude = db.accounts.filter((x) => x.platform === 'claude' || x.providerId === 'prov_anthropic').map((x) => { const s = core.claudeStatus(db, x.id, now), em = ix.emails[x.loginEmailId]; return { who: em ? em.address : x.handle || x.id, state: s.state, pct: s.pct, resetAt: s.resetAt }; });
-    const due = core.renewals(db, now, now + 30 * core.DAY).map((e) => ({ at: e.at, kind: e.kind, name: e.sub ? e.sub.name : e.domain.name, money: e.money, vnd: e.vnd }));
+    const due = core.renewals(db, now, now + 30 * core.DAY).map((e) => ({ at: e.at, kind: e.kind, name: e.sub ? e.sub.name : e.domain.name, money: e.money, amount: e.amount }));
     const risks = core.concentrationRisks(db, now, workspaceInfo(dir)).filter((x) => x.level !== 'info');
-    const obj = { revision: db.meta.revision, claude, due30: due, month: { spentVND: f.actualVND, forecastVND: f.totalVND, recurringMonthlyVND: rec.monthlyVND, recurringUnknown: rec.unknown }, verify: core.verificationQueue(db, now).length, risks: risks.map((x) => x.kind) };
+    const obj = { revision: db.meta.revision, claude, due30: due, currency: cur, month: { spent: f.actual, forecast: f.total, recurringMonthly: rec.monthly, recurringUnknown: rec.unknown }, verify: core.verificationQueue(db, now).length, risks: risks.map((x) => x.kind) };
     if (json) return console.log(JSON.stringify(obj, null, 2));
     console.log(t('sumHead', { rev: db.meta.revision, time: fmtT(now) }));
     if (claude.length) { console.log('\n' + t('sumClaude')); claude.forEach((c) => console.log(`  ${c.who.padEnd(32)} ${c.state.padEnd(13)} ${c.pct != null ? c.pct + '%' : '  '} reset ${fmtT(c.resetAt)}`)); }
-    console.log('\n' + t('sumDue')); due.forEach((e) => console.log(`  ${fmtT(e.at).slice(0, 10)} ${e.kind.padEnd(16)} ${e.name.padEnd(30)} ${e.money ? e.money.amount + ' ' + e.money.currency : '—'} ≈ ${money(e.vnd)}`));
-    console.log('\n' + t('sumMonth', { m: p.m, spent: money(f.actualVND), forecast: (f.unknown ? '≥ ' : '') + money(f.totalVND), rec: (rec.unknown ? '≥ ' : '') + money(rec.monthlyVND) }) + (rec.unknown ? t('sumUnknown', { n: rec.unknown }) : ''));
+    console.log('\n' + t('sumDue')); due.forEach((e) => console.log(`  ${fmtT(e.at).slice(0, 10)} ${e.kind.padEnd(16)} ${e.name.padEnd(30)} ${e.money ? e.money.amount + ' ' + e.money.currency : '—'} ≈ ${money(e.amount)}`));
+    console.log('\n' + t('sumMonth', { m: p.m, spent: money(f.actual), forecast: (f.unknown ? '≥ ' : '') + money(f.total), rec: (rec.unknown ? '≥ ' : '') + money(rec.monthly) }) + (rec.unknown ? t('sumUnknown', { n: rec.unknown }) : ''));
     console.log(t('sumVerify', { n: obj.verify, r: risks.length }));
     return;
   }
@@ -174,10 +176,10 @@ async function main(argv) {
     return say({ newTransactions: res.ops.length, skipped: res.skipped, revision: w.rev }, t('csvWritten', { n: res.ops.length, rev: w.rev }));
   }
   if (cmd === 'match') {
-    const out = db.transactions.filter((x) => ['unmatched', 'possible', 'amount_mismatch'].includes(x.recon)).map((x) => ({ id: x.id, merchant: x.merchant, vnd: core.txnVND(db, x).vnd, candidates: core.matchCandidates(db, x).map((m) => ({ score: m.score, subscriptionId: m.sub.id, why: m.why })) }));
+    const out = db.transactions.filter((x) => ['unmatched', 'possible', 'amount_mismatch'].includes(x.recon)).map((x) => ({ id: x.id, merchant: x.merchant, amount: core.txnAmount(db, x).amount, candidates: core.matchCandidates(db, x).map((m) => ({ score: m.score, subscriptionId: m.sub.id, why: m.why })) }));
     const dup = core.duplicateSuspects(db);
     if (json) return console.log(JSON.stringify({ unmatched: out, duplicateSuspects: dup }, null, 2));
-    out.forEach((x) => { console.log(`${x.id} ${x.merchant} ${money(x.vnd)}`); x.candidates.forEach((m) => console.log(`   ${String(m.score).padStart(3)} ${m.subscriptionId} (${fmtWhy(t, m.why)})`)); });
+    out.forEach((x) => { console.log(`${x.id} ${x.merchant} ${money(x.amount)}`); x.candidates.forEach((m) => console.log(`   ${String(m.score).padStart(3)} ${m.subscriptionId} (${fmtWhy(t, m.why)})`)); });
     dup.forEach((d) => console.log(t('dupSuspect', { pair: d.join(' ~ ') })));
     return;
   }
@@ -192,8 +194,8 @@ async function main(argv) {
     fs.mkdirSync(path.dirname(out), { recursive: true });
     try { fs.writeFileSync(out, core.toCSV(rows, cols), { flag: 'wx' }); }
     catch (e) { if (e.code === 'EEXIST') throw new Error(t('exportExists', { file: out })); throw e; }
-    const total = view === 'ledger' ? rows.reduce((s, x) => s + (x.vnd || 0), 0) : null;
-    return say({ rows: rows.length, totalVND: total, file: out }, t('exportDone', { n: rows.length, total: total != null ? t('exportTotal', { total: money(total) }) : '', file: out }));
+    const total = view === 'ledger' ? rows.reduce((s, x) => s + (x.amount || 0), 0) : null;
+    return say({ rows: rows.length, currency: cur, total, file: out }, t('exportDone', { n: rows.length, total: total != null ? t('exportTotal', { total: money(total) }) : '', file: out }));
   }
   if (cmd === 'inbox') {
     const inbox = path.join(paths(dir).imports, 'inbox');

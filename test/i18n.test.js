@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MESSAGES, pickLang, translator, fmtVND, fmtError, fmtWhy } from '../src/i18n/cli.js';
+import { MESSAGES, pickLang, translator, fmtMoney, fmtError, fmtWhy } from '../src/i18n/cli.js';
 import { core } from '../src/core/index.js';
 import { ensureWorkspace, applyAndWrite, tFor, paths } from '../src/server/store.js';
 
@@ -31,9 +31,9 @@ test('en and vi have the same keys; placeholders are filled; a missing key shows
   assert.match(translator('vi')('noData', { dir: 'X' }), /^Chưa có dữ liệu ở X/);
   assert.equal(translator('xx')('notRunning'), MESSAGES.en.notRunning);
   assert.equal(translator('en')('no.such.key'), 'no.such.key');
-  assert.equal(fmtVND('en', 1234567), '1,234,567 VND');
-  assert.equal(fmtVND('vi', 1234567), (1234567).toLocaleString('vi-VN') + 'đ');
-  assert.equal(fmtVND('en', null), '—');
+  assert.equal(fmtMoney('en', 1234567, 'VND'), '₫1,234,567'); assert.equal(fmtMoney('en', 1234.5, 'USD'), '$1,234.50');
+  assert.equal(fmtMoney('vi', 1234567, 'VND'), '1.234.567 ₫');
+  assert.equal(fmtMoney('en', null, 'VND'), '—');
 });
 
 test('settings.lang is validated: en and vi are accepted, anything else is refused, unset is fine', () => {
@@ -102,7 +102,7 @@ test('every validate code has a sentence in the CLI table and the UI table, in b
 });
 
 test('match hints and CSV headers are codes in the core and words in the CLI', () => {
-  for (const lang of ['en', 'vi']) for (const w of ['merchant', 'same_card', 'orig_amount', 'vnd_close', 'amount_off', 'renewal_date']) assert.ok(MESSAGES[lang]['why.' + w]);
+  for (const lang of ['en', 'vi']) for (const w of ['merchant', 'same_card', 'orig_amount', 'amount_close', 'amount_off', 'renewal_date']) assert.ok(MESSAGES[lang]['why.' + w]);
   assert.equal(fmtWhy(translator('en'), ['same_card', 'merchant']), 'same card, merchant name');
   const db = core.emptyDb();
   assert.equal(core.exportCols(db, 'subscriptions', translator('en'))[0].h, 'Plan');
@@ -171,14 +171,15 @@ test('ui/lib/format.js: numbers and dates follow the language; money still goes 
   const i = await import(pathToFileURL(path.join(UI_DIR, 'lib', 'i18n.js')).href), f = await import(pathToFileURL(path.join(UI_DIR, 'lib', 'format.js')).href);
   globalThis.core = core;
   const ms = Date.parse('2026-12-07T12:00:00+07:00');
-  i.setLang('vi');
-  assert.equal(f.fmtVND(1234567), (1234567).toLocaleString('vi-VN') + 'đ'); assert.equal(f.fmtDate(ms), '07/12/2026'); assert.equal(f.fmtDate(ms, false), '07/12');
-  assert.equal(f.ymLabel('2026-12'), '12/2026'); assert.equal(f.fmtShortVND(2500000), '2,5 triệu'); assert.equal(f.wdName(1), 'Thứ Hai');
+  f.setReportCurrency('VND'); i.setLang('vi');
+  assert.equal(f.fmtRep(1234567), '1.234.567 ₫'); assert.equal(f.fmtDate(ms), '07/12/2026'); assert.equal(f.fmtDate(ms, false), '07/12');
+  assert.equal(f.ymLabel('2026-12'), '12/2026'); assert.equal(f.fmtShort(2500000), '2,5 tr ₫'); assert.equal(f.fmtShort(522500), '522.500 ₫'); assert.equal(f.wdName(1), 'Thứ Hai');
   i.setLang('en');
-  assert.equal(f.fmtVND(1234567), '1,234,567 VND'); assert.equal(f.fmtDate(ms), 'Dec 7, 2026'); assert.equal(f.fmtDate(ms, false), 'Dec 7');
-  assert.equal(f.ymLabel('2026-12'), 'Dec 2026'); assert.equal(f.fmtShortVND(2500000), '2.5M'); assert.equal(f.wdName(1), 'Monday');
+  assert.equal(f.fmtRep(1234567), '₫1,234,567'); assert.equal(f.fmtDate(ms), 'Dec 7, 2026'); assert.equal(f.fmtDate(ms, false), 'Dec 7');
+  assert.equal(f.ymLabel('2026-12'), 'Dec 2026'); assert.equal(f.fmtShort(2500000), '₫2.5M'); assert.equal(f.fmtAxis(2500000), '2.5M'); assert.equal(f.wdName(1), 'Monday');
   assert.equal(f.fmtMoney({ amount: 20, currency: 'USD' }), '$20.00', 'foreign money is unchanged');
-  assert.equal(f.fmtVND(null), '—');
+  assert.equal(f.fmtRep(null), '—');
+  f.setReportCurrency('USD'); assert.equal(f.fmtRep(1234.5), '$1,234.50'); assert.equal(f.fmtShort(25700), '$25.7K');
   delete globalThis.core;
 });
 
