@@ -7,6 +7,7 @@ import { getLang, t, tn } from './lib/i18n.js';
 import { get, label, nextDateOf } from './lib/records.js';
 import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/table.js';
 import { render, route } from './render.js';
+import { setupAct, setupField, setupKey } from './wizard.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
 import { budgetPrompt, trackAct } from './views/settings.js';
 
@@ -19,6 +20,7 @@ $app.addEventListener('click', function (e) {
   var act = a.dataset.act, v = a.dataset.v;
   if (act === 'ext') { e.stopPropagation(); return; }
   if (act === 'copy') { e.preventDefault(); e.stopPropagation(); copyText(v); return; }
+  if (setupAct(act, a)) return;
   if (arrangeAct(act, a)) return;
   if (act === 'subgrp') { location.hash = '#/subs/' + v; return; }
   if (trackAct(act, a)) return;
@@ -85,10 +87,12 @@ $app.addEventListener('submit', function (e) {
   if (ok) { S.modal = null; if (!old && c !== 'usageObs') S.drawer = { c: c, id: id }; render(); }
 });
 $app.addEventListener('input', function (e) {
+  if (setupField(e)) return;
   if (e.target.id === 'q') { S.q = e.target.value; S.qSel = 0; render(); }
   if (e.target.dataset.tq) { tbState(e.target.dataset.tq).q = e.target.value; tbSave(); render(); }
 });
 $app.addEventListener('change', function (e) {
+  if (setupField(e)) return;
   var el = e.target;
   if (el.dataset.lsel) { var lf0 = lfState(); lf0[el.dataset.lsel] = el.value; localStorage.setItem('stacktally:lf', JSON.stringify(lf0)); S.picked.ledger = {}; render(); }
   if (el.dataset.tsel) { var ps = el.dataset.tsel.split('.'); tbState(ps[0])[ps[1]] = el.value; tbSave(); render(); }
@@ -114,6 +118,7 @@ document.addEventListener('keydown', function (e) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   if (e.key === 'Escape') { if (S.modal && S.modal.kind !== 'conflict') S.modal = null; else if (S.q) S.q = ''; else S.drawer = null; render(); }
   if (e.target.id === 'q' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); var n = document.querySelectorAll('.results button').length; if (n) { S.qSel = ((S.qSel || 0) + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; render(); } }
+  if (setupKey(e)) return;
   if (e.key === 'Enter' && e.target.id === 'trk-new') { e.preventDefault(); trackAct('trk-add'); return; }
   if (e.key === 'Enter' && e.target.id === 'q') { var b = document.querySelector('.results button.on') || document.querySelector('.results button'); if (b) b.click(); }
 });

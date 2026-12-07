@@ -26,7 +26,7 @@ export function loadText(text, mod, mode) {
   S.err = v.ok ? null : t('api.readonly', { n: v.errors.length, list: v.errors.slice(0, 2).map(errText).join('; ') });
   recompute(); render();
 }
-function recompute() { S.db = S.pending.length ? core.applyOps(S.base, S.pending, 'ui').db : S.base; S._ix = null; setReportCurrency(core.reportCurrencyOf(S.db)); setLang(pickLang(S.db.settings && S.db.settings.lang, navigator.language)); }
+function recompute() { S.db = S.pending.length ? core.applyOps(S.base, S.pending, 'ui').db : S.base; S._ix = null; core.configure(S.db.settings || {}); setReportCurrency(core.reportCurrencyOf(S.db)); setLang(pickLang(S.db.settings && S.db.settings.lang, navigator.language)); }
 export function loadFromServer() {
   return api('/api/db').then(function (j) {
     if (j._status !== 200) { S.err = j.error || t('api.unreadable'); render(); return; }

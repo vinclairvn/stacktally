@@ -60,12 +60,14 @@ export function vToday() {
   var saveBlock = { id: 'savings', w: 1, stretch: true, html: blk(1, save) };
   if (hs.length) chain.push(saveBlock);
   // one block alone cannot fill the height of the hero (it would be a card with a hole in it): the hero then takes the full width and the block sits with the others
-  var inCol = chain.length >= 2 ? chain.slice(0, 2) : [], saveInCol = inCol.indexOf(saveBlock) >= 0;
-  blocks.push({ id: 'upcoming', w: inCol.length ? 2 : 3, stretch: true, html: blk(inCol.length ? 2 : 3, hero, 'hero upt-hero') });
+  // the Getting started list on a workspace with nothing else to show sits beside the hero as it is (no stretching: the hero has no rows to fill the height)
+  var solo = chain.length === 1 && chain[0].id === 'started', inCol = chain.length >= 2 ? chain.slice(0, 2) : solo ? chain.slice() : [], saveInCol = inCol.indexOf(saveBlock) >= 0;
+  if (solo) chain[0].stretch = false;
+  blocks.push({ id: 'upcoming', w: inCol.length ? 2 : 3, stretch: !solo, html: blk(inCol.length ? 2 : 3, hero, 'hero upt-hero') });
   inCol.forEach(function (d, i) { d.stack = i === 1; blocks.push(d); });
   blocks = blocks.concat(kpis, [{ id: 'todo', w: saveInCol ? 3 : 2, html: blk(saveInCol ? 3 : 2, todo, tasks ? (red ? 'red' : 'amber') : '') }]);
   if (!saveInCol) blocks.push({ id: 'savings', w: 1, html: blk(1, save) });
-  if (chain.length === 1 && chain[0] !== saveBlock) { chain[0].stretch = false; blocks.push(chain[0]); }
+  if (chain.length === 1 && chain[0] !== saveBlock && !solo) { chain[0].stretch = false; blocks.push(chain[0]); }
   chain.slice(2).forEach(function (d) { if (d !== saveBlock) { d.hidden = true; blocks.push(d); } });
   return html + arrange('today', blocks);
 }

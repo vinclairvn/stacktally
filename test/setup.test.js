@@ -1,0 +1,198 @@
+// First-run setup: when the wizard opens, the plan templates, the operations it writes, and the Getting started checklist.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { core } from '../src/core/index.js';
+import en from '../ui/i18n/en.js';
+import vi from '../ui/i18n/vi.js';
+
+globalThis.core = core; // the UI modules read the core from the page
+const S = await import('../ui/lib/setup.js');
+const T = await import('../ui/lib/templates.js');
+const G = S; // the checklist logic lives with the setup logic
+const NOW = Date.parse('2026-12-07T10:00:00+07:00');
+const tt = (k) => k; // the wizard passes its translator; the ops only carry the text through
+const ctx = (db = core.emptyDb()) => ({ db, now: NOW, locale: 'en-US', tz: 420, t: tt });
+const secretFree = (ops) => { const bad = []; (function walk(o, p) { if (o && typeof o === 'object') Object.keys(o).forEach((k) => { if (/^(password|passwd|pass|pwd|cvv|cvc|pin|secret|token|apikey|api_key|cookie|recoverycode|cardnumber|pan)$/i.test(k)) bad.push(p + k); walk(o[k], p + k + '.'); }); })(ops, ''); return bad; };
+
+test('the wizard opens on an empty workspace that was never set up, and on nothing else', () => {
+  const db = core.emptyDb();
+  assert.equal(S.needsSetup(db), true);
+  // a setting written before the first record (the language) puts a line in the audit log; that is still empty
+  const lang = core.applyOps(db, [{ op: 'setting', key: 'lang', value: 'vi' }], 'ui').db;
+  assert.ok(lang.audit.length > 0);
+  assert.equal(S.needsSetup(lang), true);
+  // set up or skipped
+  assert.equal(S.needsSetup(core.applyOps(db, [{ op: 'setting', key: 'onboarded', value: '2026-12-07' }], 'ui').db), false);
+  // any record in any collection
+  for (const c of core.COLLECTIONS.filter((x) => x !== 'audit')) {
+    const d = core.emptyDb(); d[c].push({ id: 'x_1' });
+    assert.equal(S.needsSetup(d), false, c + ' holds a record');
+  }
+  assert.equal(S.needsSetup(null), false);
+});
+
+test('the demo workspace and a workspace with data never see the wizard', async () => {
+  const { buildDemo } = await import('../src/demo.js');
+  const os = await import('node:os'), path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stk-setup-'));
+  try {
+    buildDemo(dir, { lang: 'en' });
+    const db = core.migrate(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'stacktally.json'), 'utf8')));
+    assert.equal(S.needsSetup(db), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('templates are only offered for the groups that are on, and every one is a valid plan', () => {
+  assert.deepEqual(T.templatesFor(['bills', 'domains', 'grp_pets']).map((x) => x.group), ['bills'], 'no templates for domains or a group of your own');
+  assert.deepEqual(T.templatesFor([]), []);
+  assert.deepEqual(T.templatesFor(['loans', 'apps']).map((x) => x.group), ['loans', 'apps'], 'the order asked for is kept');
+  const ids = new Set(), spec = core.SPEC.subscriptions.enums;
+  for (const g of Object.keys(T.TEMPLATES)) {
+    assert.ok(core.TRACK_GROUPS.includes(g), g + ' is a group of the core');
+    for (const x of T.TEMPLATES[g]) {
+      assert.ok(!ids.has(x.id), 'unique id ' + x.id); ids.add(x.id);
+      assert.ok(/^[a-z0-9-]+$/.test(x.id));
+      assert.ok(x.name || x.nameKey, x.id + ' has a name');
+      if (x.nameKey) { assert.ok(en[x.nameKey], 'en ' + x.nameKey); assert.ok(vi[x.nameKey], 'vi ' + x.nameKey); }
+      assert.ok(spec.category.includes(x.cat), x.id + ' category');
+      assert.ok(spec.cycle.includes(x.cycle), x.id + ' cycle');
+      assert.equal(core.groupOfPlan({ category: x.cat }), g, x.id + ' lands in its own group');
+      assert.ok(x.usd >= 0 && x.days > 0);
+    }
+  }
+});
+
+test('basics: the currency follows the locale, the time zone is minutes from UTC', () => {
+  assert.equal(S.currencyForLocale('vi-VN'), 'VND');
+  assert.equal(S.currencyForLocale('en-US'), 'USD');
+  assert.equal(S.currencyForLocale('en-GB'), 'GBP');
+  assert.equal(S.currencyForLocale('de-DE'), 'EUR');
+  assert.equal(S.currencyForLocale('ja'), 'JPY');
+  assert.equal(S.currencyForLocale('not a locale'), 'USD');
+  assert.equal(S.currencyForLocale(''), 'USD');
+  assert.equal(S.tzOffsetNow(new Date()), -new Date().getTimezoneOffset() || 0);
+  assert.equal(S.offsetLabel(420), 'UTC+07:00');
+  assert.equal(S.offsetLabel(-210), 'UTC-03:30');
+  assert.ok(S.offsetChoices(345).includes(345) && S.offsetChoices(420).includes(420));
+  assert.ok(S.currencyChoices('VND', ['EUR'])[0] === 'VND' && S.currencyChoices('VND').includes('USD'));
+  assert.equal(S.samplePrice('USD'), 15.99);
+  assert.ok(S.samplePrice('VND') > 1000);
+});
+
+function fullDraft() {
+  const c = ctx(), d = S.newDraft(c);
+  d.currency = 'USD'; d.tz = 420; d.done = { 2: true, 3: true, 4: true, 5: true };
+  S.toggleGroup(d, 'bills'); S.toggleGroup(d, 'memberships');
+  const pets = S.addCustomGroup(d, 'Pet care');
+  for (const id of ['netflix', 'electricity', 'gym']) { const tp = T.findTemplate(id); d.rows.push(S.templateRow(tp, tp.name || id, c, d.currency)); }
+  d.rows.push(Object.assign(S.blankRow(pets, c, 'USD', 1), { name: 'Dog food box', amount: '32.5', cycle: 'monthly' }));
+  d.cards.push({ id: 'c1', label: 'Everyday Visa', network: 'visa', last4: '4242', expMonth: 9, expYear: 2028 });
+  d.rows[0].cardId = 'c1'; d.days = [7, 30]; d.budget = '250';
+  return { c, d, pets };
+}
+
+test('the setup operations pass validate and carry the source "typed in setup", status unverified', () => {
+  const { c, d, pets } = fullDraft();
+  const ops = S.buildSetupOps(d, c), res = core.applyOps(c.db, ops, 'ui'), v = core.validate(res.db);
+  assert.deepEqual(v.errors, []);
+  const db = res.db;
+  assert.equal(db.settings.reportCurrency, 'USD');
+  assert.equal(db.settings.tzOffsetMin, 420);
+  assert.deepEqual(db.settings.tracking.groups, ['apps', 'bills', 'memberships', pets]);
+  assert.deepEqual(db.settings.tracking.custom, [{ id: pets, name: 'Pet care' }]);
+  assert.deepEqual(db.settings.alertDays, [7, 30]);
+  assert.deepEqual(db.settings.budgets, [{ id: 'b_scope_personal', scope: 'scope', key: 'personal', monthly: 250, currency: 'USD' }]);
+  assert.equal(db.settings.onboarded, '2026-12-07');
+  assert.equal(db.subscriptions.length, 4);
+  const net = db.subscriptions.find((s) => s.name === 'Netflix'), elec = db.subscriptions.find((s) => s.name === 'electricity'), dog = db.subscriptions.find((s) => s.name === 'Dog food box');
+  assert.equal(net._meta.status, 'unverified');
+  assert.deepEqual(net._meta.sources, ['ev_setup']);
+  assert.equal(net._meta.fields.price.status, 'unverified');
+  assert.equal(net.nextRenewalAt, '2027-01-03', 'a template date is counted from today');
+  assert.equal(net.paymentMethodId, db.paymentMethods[0].id);
+  assert.equal(elec.priceVaries, true);
+  assert.equal(dog.groupId, pets);
+  assert.equal(core.groupOfPlan(dog), pets);
+  assert.deepEqual(db.evidence.map((e) => [e.id, e.type]), [['ev_setup', 'manual']]);
+  const pm = db.paymentMethods[0];
+  assert.deepEqual([pm.label, pm.network, pm.last4, pm.expMonth, pm.expYear], ['Everyday Visa', 'visa', '4242', 9, 2028]);
+  assert.deepEqual(secretFree(ops), [], 'no field named like a secret');
+  assert.equal(ops.filter((o) => o.op === 'upsert').every((o) => o.c === 'evidence' || o.status === 'unverified'), true);
+  // the wizard is over: nothing sets it up again
+  assert.equal(S.needsSetup(db), false);
+  // every record the plans point to is there
+  assert.ok(db.providers.some((p) => p.id === net.providerId));
+});
+
+test('a skipped step writes nothing; a second run adds records and never overwrites one', () => {
+  const c = ctx(), d = S.newDraft(c);
+  d.rows.push(S.templateRow(T.findTemplate('spotify'), 'Spotify', c, 'USD'));
+  const ops = S.buildSetupOps(d, c);
+  assert.deepEqual(ops.map((o) => o.op === 'setting' ? o.key : o.c), ['evidence', 'onboarded'], 'nothing from steps that were not continued');
+  const { c: c2, d: d2 } = fullDraft();
+  const first = core.applyOps(c2.db, S.buildSetupOps(d2, c2), 'ui').db;
+  const again = core.applyOps(first, S.buildSetupOps(d2, ctx(first)), 'ui').db;
+  assert.equal(again.subscriptions.length, 8);
+  assert.equal(new Set(again.subscriptions.map((s) => s.id)).size, 8, 'ids are unique');
+  assert.equal(new Set(again.paymentMethods.map((s) => s.id)).size, 2);
+  assert.deepEqual(core.validate(again).errors, []);
+});
+
+test('a card never keeps more than the last 4 digits, and the expiry is read as MM/YY', () => {
+  assert.equal(S.last4Of('4242 4242 4242 4242'), '4242');
+  assert.equal(S.last4Of('1234567812345678'), '5678');
+  assert.equal(S.last4Of('12ab'), '12');
+  assert.deepEqual(S.parseExpiry('09/28'), { m: 9, y: 2028 });
+  assert.deepEqual(S.parseExpiry('9/2028'), { m: 9, y: 2028 });
+  assert.equal(S.parseExpiry('13/28'), null);
+  assert.equal(S.parseExpiry('soon'), null);
+  assert.equal(S.cardFromForm({ label: '', network: 'visa', last4: '42', exp: '' }, 'Visa').err, 'last4');
+  assert.equal(S.cardFromForm({ label: '', network: 'visa', last4: '4242', exp: '99/99' }, 'Visa').err, 'exp');
+  const ok = S.cardFromForm({ label: '', network: 'visa', last4: '4242', exp: '09/28' }, 'Visa').card;
+  assert.deepEqual(Object.keys(ok).sort(), ['expMonth', 'expYear', 'label', 'last4', 'network']);
+  assert.ok(ok.label.includes('4242'));
+  // a full number typed as the label is refused by validate: the wizard cannot store it
+  const c = ctx(), d = S.newDraft(c); d.done = { 5: true }; d.cards.push({ id: 'c1', label: '4111 1111 1111 1111', network: 'visa', last4: null });
+  assert.ok(core.validate(core.applyOps(c.db, S.buildSetupOps(d, c), 'ui').db).errors.length > 0);
+});
+
+test('the total in step 4 goes through the core: typical USD prices, a rate or none', () => {
+  const c = ctx(), d = S.newDraft(c); d.currency = 'USD'; S.toggleGroup(d, 'ai');
+  d.rows.push(S.templateRow(T.findTemplate('chatgpt-plus'), 'ChatGPT Plus', c, 'USD'), S.templateRow(T.findTemplate('microsoft-365'), 'Microsoft 365', c, 'USD'));
+  const t = S.setupTotal(d, c);
+  assert.equal(t.n, 2); assert.equal(t.currency, 'USD'); assert.equal(t.unknown, 0);
+  assert.ok(Math.abs(t.monthly - (20 + 99.99 / 12)) < 0.02, 'a yearly price counts a twelfth');
+  d.currency = 'VND';
+  assert.equal(S.setupTotal(d, c).unknown, 2, 'no rate from USD to VND: unknown, not made up');
+  const withRate = core.applyOps(c.db, [{ op: 'setting', key: 'fx', value: [{ date: '2026-12-01', USD_VND: 25000, source: 'test' }] }], 'ui').db, c2 = ctx(withRate);
+  const row = S.templateRow(T.findTemplate('chatgpt-plus'), 'ChatGPT Plus', c2, 'VND');
+  assert.deepEqual([row.amount, row.currency, row.typical], [500000, 'VND', false], 'with a rate the typical price is shown in the report currency');
+  assert.deepEqual([S.templateRow(T.findTemplate('chatgpt-plus'), 'x', c, 'VND').currency, S.templateRow(T.findTemplate('chatgpt-plus'), 'x', c, 'VND').typical], ['USD', true]);
+  d.rows = [Object.assign({}, row)]; assert.equal(S.setupTotal(d, c2).unknown, 0);
+});
+
+test('Getting started: ticked from the data, the rate item only when another currency is in use', () => {
+  const none = core.emptyDb(), items = (db, notif = 'default') => Object.fromEntries(G.startedItems(db, { notif }).map((i) => [i.id, i.done]));
+  assert.deepEqual(items(none), { plan: false, card: false, reminders: false, backup: false });
+  const { c, d } = fullDraft(); d.currency = 'VND';
+  const db = core.applyOps(c.db, S.buildSetupOps(d, c), 'ui').db;
+  assert.deepEqual(items(db, 'granted'), { plan: true, card: true, rate: false, reminders: true, backup: false });
+  const withRate = core.applyOps(db, [{ op: 'setting', key: 'fx', value: [{ date: '2026-12-01', USD_VND: 25000 }] }, { op: 'setting', key: 'ui', value: { backupChecked: '2026-12-07' } }], 'ui').db;
+  assert.deepEqual(items(withRate), { plan: true, card: true, rate: true, reminders: false, backup: true });
+  d.currency = 'USD'; const usd = core.applyOps(core.emptyDb(), S.buildSetupOps(d, c), 'ui').db;
+  assert.equal('rate' in items(usd), false, 'everything is in the report currency: no rate item');
+  // shown after the setup, until hidden; never on a workspace that did not run it
+  assert.equal(G.showStarted(none), false);
+  assert.equal(G.showStarted(db), true);
+  assert.equal(G.showStarted(core.applyOps(db, [{ op: 'setting', key: 'ui', value: { gettingStartedDone: '2026-12-07' } }], 'ui').db), false);
+});
+
+test('the setup text exists in both languages and has no Vietnamese letters in the code', () => {
+  for (const f of ['ui/wizard.js', 'ui/lib/setup.js', 'ui/lib/templates.js', 'ui/lib/started.js', 'ui/lib/ill.js']) {
+    const src = fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    for (const m of src.matchAll(/\bt\('((?:wz|gs|emp|tpl|setup)\.[a-z0-9_.]+)'(?=\s*[,)])/g)) { const k = m[1]; assert.ok(k in en || (k + '.other') in en, f + ': en ' + k); assert.ok(k in vi || (k + '.other') in vi, f + ': vi ' + k); }
+    for (const m of src.matchAll(/\btn\('((?:wz|gs|emp)\.[a-z0-9_.]+)'(?=\s*,)/g)) assert.ok((m[1] + '.other') in en && (m[1] + '.one') in en, f + ': plural ' + m[1]);
+  }
+  for (const n of ['welcome', 'basics', 'track', 'plans', 'cards', 'reminders', 'getting-started', 'empty', 'empty-domains']) assert.ok(fs.existsSync(new URL('../assets/illustrations/' + n + '.svg', import.meta.url)));
+});

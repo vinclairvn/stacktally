@@ -5,6 +5,7 @@ import { t as tr } from './i18n.js';
 import { logoImg, logoOf, pmLogo, provTile } from './logos.js';
 import { get } from './records.js';
 import { fitCount } from './layout.js';
+import { startedBlock } from './started.js';
 import { groupOn } from './tracking.js';
 import { L, S } from '../state.js';
 
@@ -66,7 +67,8 @@ function domainsBlock() {
 // (it can be moved, resized and hidden); the page puts the first two in the column under/next to the hero, and the last one in the column stretches to the hero's height.
 export function railBlocks() {
   // a block of a group that is switched off (AI quota = ai, domains expiring = domains) is not built at all; its saved place in the layout stays
-  var out = [], q = groupOn('ai') ? quotaBlock() : null, c = cardsBlock(), d = groupOn('domains') ? domainsBlock() : null;
+  var out = [], gs = startedBlock(), q = groupOn('ai') ? quotaBlock() : null, c = cardsBlock(), d = groupOn('domains') ? domainsBlock() : null;
+  if (gs) out.push(gs); // the setup checklist leads the column until it is hidden
   if (q) out.push({ id: 'aiquota', w: 1, stretch: true, html: blk(1, q.head + q.body, q.cls) });
   if (c) out.push({ id: 'cards', w: 1, stretch: true, html: blk(1, c.head + c.body, c.cls) });
   if (d) out.push({ id: 'domains_exp', w: 1, stretch: true, html: blk(1, d.head + d.body, d.cls) });
