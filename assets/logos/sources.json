@@ -542,6 +542,56 @@
       "fill": "#000000",
       "contrastOnWhite": 21,
       "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/hbomax.svg"
+    },
+    "canva.svg": {
+      "source": "thesvg",
+      "slug": "canva",
+      "license": "MIT",
+      "brandHex": "#7D2AE7",
+      "fill": "#7D2AE7",
+      "contrastOnWhite": 6.26,
+      "url": "https://thesvg.org/icons/canva/default.svg",
+      "note": "license field on https://thesvg.org/icon/canva, checked 2026-12-07. Multi-colour drawing: the official colours stay in the shapes, the root fill is only a fallback."
+    },
+    "adobe.svg": {
+      "source": "thesvg",
+      "slug": "adobe",
+      "license": "MIT",
+      "brandHex": "#EB1000",
+      "fill": "#EB1000",
+      "contrastOnWhite": 4.56,
+      "url": "https://thesvg.org/icons/adobe/default.svg",
+      "note": "license field on https://thesvg.org/icon/adobe, checked 2026-12-07. Multi-colour drawing: the official colours stay in the shapes, the root fill is only a fallback."
+    },
+    "slack.svg": {
+      "source": "thesvg",
+      "slug": "slack",
+      "license": "MIT",
+      "brandHex": "#4A154B",
+      "fill": "#4A154B",
+      "contrastOnWhite": 14,
+      "url": "https://thesvg.org/icons/slack/default.svg",
+      "note": "license field on https://thesvg.org/icon/slack, checked 2026-12-07. Multi-colour drawing: the official colours stay in the shapes, the root fill is only a fallback."
+    },
+    "disneyplus.svg": {
+      "source": "thesvg",
+      "slug": "disney-plus",
+      "license": "CC0-1.0",
+      "brandHex": "#01147C",
+      "fill": "#01147C",
+      "contrastOnWhite": 15.08,
+      "url": "https://thesvg.org/icons/disney-plus/default.svg",
+      "note": "license field on https://thesvg.org/icon/disney-plus, checked 2026-12-07. Multi-colour drawing: the official colours stay in the shapes, the root fill is only a fallback."
+    },
+    "microsoft.svg": {
+      "source": "thesvg",
+      "slug": "microsoft",
+      "license": "MIT",
+      "brandHex": "#00ADEF",
+      "fill": "#009EDB",
+      "contrastOnWhite": 3.04,
+      "url": "https://thesvg.org/icons/microsoft/default.svg",
+      "note": "license field on https://thesvg.org/icon/microsoft, checked 2026-12-07. Multi-colour drawing: the official colours stay in the shapes, the root fill is only a fallback."
     }
   }
 }
