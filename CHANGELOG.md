@@ -14,21 +14,29 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Plan categories `bill`, `insurance`, `membership` and `loan`; an optional `groupId` (a custom group); `priceVaries: true` for a bill that changes every month (the price is a typical amount and totals that include it show "≈"). New validation codes: `bad_tracking`, `bad_tracking_custom`, `duplicate_tracking_group`, `unknown_tracking_group`, `dangling_group`, `bad_price_varies`.
 - Page titles that name the page, light and dark favicons, a web app manifest, and basic accessibility labels.
 - Onboarding illustrations for empty pages.
-- First-run setup: a five-step setup on an empty workspace; skippable; a demo workspace stays separate.
+- First-run setup on an empty workspace, in five skippable steps: welcome, basics (language, report currency, time zone), what you track, your plans (typical prices to edit, or a bank CSV), cards and reminders. Nothing is written until Finish. With no exchange rate, typical prices are shown as a hint and never invented in another currency. Cards keep only label, network, last 4 digits and expiry. New settings: `onboarded`, `ui.gettingStartedDone`, `ui.backupChecked`.
+- "Getting started" checklist on Today after setup (an arrangeable block that can be hidden); empty Plans and Domains pages show an illustration and one action; Settings has "Run setup again". The demo stays separate: `stacktally demo`.
+- "+ New provider…" in the plan form, so a first plan can be added on an empty workspace.
 - `core.convertColumn(db, entries, to)` converts one table column and returns rows and a total that add up exactly.
 
 ### Changed
-- Schema version 2. On load, `settings.budgets` items with `monthlyVND` become `{ monthly, currency }`, keeping the number in VND. Older files migrate on their own; a file saved by 0.2.0 has schema 2.
+- Schema version 2. On load, `settings.budgets` items with `monthlyVND` become `{ monthly, currency }`, keeping the number in VND, and amounts saved without a currency are stamped VND (their meaning in 0.1). Older files migrate on their own; a file saved by 0.2.0 has schema 2.
 - Report currency default: with no `settings.reportCurrency`, a workspace with any VND data stays in VND, a new one follows the currency most amounts use, else USD. Totals on a real VND workspace are unchanged (checked on 303 totals over 25 months).
 - Neutral money field names (`amount`, `total`, `monthly`). `core.toVND` is deprecated and kept until 0.3.
 - `core.claudeStatus` is now a thin alias of `usageStatus` and keeps its old state names; it is removed in 0.3. In `summary --json`, `claude` stays for one release; read `usage` instead.
 - One money formatter (`Intl`) for the web UI and the CLI. Amounts never break across lines. "≈" marks only conversions and forecasts; "≥" marks totals with a missing price or rate.
-- The Vietnamese dong is written as the letter d with a stroke in the web UI instead of the dong sign, whose underline made figures look like links.
 - `validate` returns each error and warning as `{code, at, params}` instead of a Vietnamese sentence. The UI and the CLI write the sentence in their language, so an English CLI no longer prints Vietnamese validation messages. `validate --json` and `apply --json` list these objects. Match hints, verification reasons and savings hints are codes too, and the core no longer holds the Vietnamese status labels (`core.L` and `core.COLL_NAME` are gone; `exportCols` takes the translator).
 - The UI is split into plain ES modules (`ui/state.js`, `ui/render.js`, `ui/views/`, `ui/lib/` and others). The server serves `/lib/<name>.js` and `/views/<name>.js` (names `a-z0-9-` only).
+- Browser reminders follow `settings.alertDays` (default 7, 14 and 30 days), once per charge and threshold.
 - Cards keep their content height outside Today's first row. The NameSilo logo is cropped to its mark so it matches the other logos.
 
 ### Fixed
+- Bank CSV rows without a currency column use the profile currency, then VND; they no longer take the report currency.
+- Editing a record in a currency outside the short list (for example GBP) no longer rewrites its price as USD; untouched money fields are not saved again.
+- Stored values are escaped wherever they reach the page (usage percentages, card expiry, audit fields, sidebar links).
+- A rate dated after the money falls back to the earliest later quote; cross rates keep both dates; conversion and display round the same way.
+- Totals and budgets count amounts that could not be converted; a total with an unconverted refund is marked partial instead of "≥".
+- `validate` rejects currency codes that are not three letters and card day, month or year fields out of range.
 - Layout: toolbars wrap instead of overflowing, "Export CSV" stays on the toolbar row, "(N charges)" never splits, long emails are cut with the full address on hover, and the backup note is one sentence.
 - Wording pass in both languages: one "Matched / Not matched" wording, "Unknown provider", shorter Ledger intro, "Chưa chốt" for an open renewal decision, and no doubled "Tháng" on month cards.
 
