@@ -5,6 +5,7 @@ import { approx, fmtDate, fmtMoney, fmtRep, fmtShort, groupBy, monName, now, par
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoOf, provTile } from '../lib/logos.js';
 import { railBlocks } from '../lib/rail.js';
+import { isEmptyWorkspace } from '../lib/setup.js';
 import { budgetName, counts, get, hintText, label, origCell, repCell } from '../lib/records.js';
 import { todoGroups } from '../lib/todo.js';
 import { L, S } from '../state.js';
@@ -36,7 +37,7 @@ export function vToday() {
     shown.map(function (e) { var fi = future.indexOf(e); return renewalRow(e, fi >= 0 ? col.rows[fi] : null, fi === 0); }).join('') +
     (allShown ? '' : '<tr class="more"><td colspan="6"><button class="linkbtn" data-act="upall">' + tn('today.see_more', rows.length - LIMIT) + '</button></td></tr>') + '</tbody></table></div>' : okLine(tr('today.none_in', { n: S.upDays }))) +
     (later.length ? '<div class="upt-later"><div class="upt-cap">' + tr('today.after_days', { d: S.upDays }) + '</div><div class="tbl-wrap"><table class="t upt-t later">' + COLS + '<tbody>' + later.map(function (e, i) { return renewalRow(e, lcol.rows[i], false, true); }).join('') + '</tbody></table></div></div>' : '') +
-    (future.length ? '<div class="tbl-wrap upt-ft"><table class="t upt-t">' + COLS + '<tfoot><tr><td colspan="4"><b>' + tr('today.col_total', { d: S.upDays }) + '</b>' + (over.length ? '<small>' + tr('today.over_note') + '</small>' : '') + '</td><td class="r"><b class="num">' + h(approx(col.total) + fmtRep(col.total.amount)) + '</b></td><td>' + (S.upAll && rows.length > LIMIT ? '<button class="linkbtn" data-act="upall">' + tr('today.collapse') + '</button>' : '') + '</td></tr></tfoot></table></div>' : '') + '</div>';
+    (future.length ? '<div class="tbl-wrap upt-ft"><table class="t upt-t">' + COLS + '<tfoot><tr><td colspan="4"><b>' + tr('today.col_total', { d: S.upDays }) + '</b>' + (over.length ? '<small>' + tr('today.over_note') + '</small>' : '') + '</td><td class="r"><b class="num">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtRep(col.total.amount) : tr('today.no_price_yet')) + '</b></td><td>' + (S.upAll && rows.length > LIMIT ? '<button class="linkbtn" data-act="upall">' + tr('today.collapse') + '</button>' : '') + '</td></tr></tfoot></table></div>' : '') + '</div>';
   // row 2: three money tiles
   var bs = core.budgetStatus(S.db, p.y, p.m), bud = bs.length ? '<div class="budget">' + bs.map(function (b) { var pc = b.pct || 0; return '<div><div class="bl"><span>' + h(budgetName(b.budget)) + '</span><span class="num">' + (b.partial ? '<small>' + h(partialNote(b)) + '</small> ' : '') + h(approx({ partial: b.partial, unknown: b.unknown }) + fmtShort(b.used)) + ' / ' + (b.limit == null ? '—' : fmtShort(b.limit)) + '</span></div><div class="bar ' + (pc >= 100 ? 'red' : pc >= 80 ? 'amber' : 'green') + '"><i style="width:' + Math.min(100, pc) + '%"></i></div></div>'; }).join('') + '</div>' : '';
   var over100 = bs.some(function (b) { return (b.pct || 0) >= 100; });
@@ -65,8 +66,10 @@ export function vToday() {
   if (solo) chain[0].stretch = false;
   blocks.push({ id: 'upcoming', w: inCol.length ? 2 : 3, stretch: !solo, html: blk(inCol.length ? 2 : 3, hero, 'hero upt-hero') });
   inCol.forEach(function (d, i) { d.stack = i === 1; blocks.push(d); });
-  blocks = blocks.concat(kpis, [{ id: 'todo', w: saveInCol ? 3 : 2, html: blk(saveInCol ? 3 : 2, todo, tasks ? (red ? 'red' : 'amber') : '') }]);
-  if (!saveInCol) blocks.push({ id: 'savings', w: 1, html: blk(1, save) });
+  // a workspace with no record at all has nothing to do and nothing to save yet: those two cards come once there is data
+  var bare = isEmptyWorkspace(S.db);
+  blocks = blocks.concat(kpis, bare ? [] : [{ id: 'todo', w: saveInCol ? 3 : 2, html: blk(saveInCol ? 3 : 2, todo, tasks ? (red ? 'red' : 'amber') : '') }]);
+  if (!saveInCol && !bare) blocks.push({ id: 'savings', w: 1, html: blk(1, save) });
   if (chain.length === 1 && chain[0] !== saveBlock && !solo) { chain[0].stretch = false; blocks.push(chain[0]); }
   chain.slice(2).forEach(function (d) { if (d !== saveBlock) { d.hidden = true; blocks.push(d); } });
   return html + arrange('today', blocks);
@@ -84,15 +87,16 @@ function upcomingStrip(future, col) {
     var pm = g.id && g.id !== '*' ? get('paymentMethods', g.id) : null, name = g.id === '*' ? tr('today.more_cards') : pm ? pm.label : tr('today.no_card'), share = total > 0 ? Math.round(g.amount / total * 100) : 0;
     return '<div class="sp-r"><div class="sp-l"><span class="sp-n" title="' + h(name) + '">' + h(name) + '</span><b class="num">' + h(fmtShort(g.amount)) + '</b></div><div class="bar"><i style="width:' + share + '%"></i></div></div>';
   }).join('');
-  return '<div class="upt"><div class="upt-tot"><div class="upt-v num" title="' + h(fmtRep(total)) + '">' + h(approx(col.total) + fmtShort(total)) + '</div><div class="upt-s">' + tn('today.charges_in', future.length, { d: S.upDays }) + '</div></div><div class="upt-sp" aria-label="' + h(tr('today.by_card')) + '">' + bars + '</div></div>';
+  return '<div class="upt"><div class="upt-tot"><div class="upt-v num' + (col.rows.some(function (r) { return r.amount != null; }) ? '' : ' none') + '" title="' + h(fmtRep(total)) + '">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtShort(total) : tr('today.no_price_yet')) + '</div><div class="upt-s">' + tn('today.charges_in', future.length, { d: S.upDays }) + '</div></div><div class="upt-sp" aria-label="' + h(tr('today.by_card')) + '">' + bars + '</div></div>';
 }
 // a price that changes every month is shown as a typical amount: the row and the totals above it carry the estimate mark
 function moneyOf(e) { return e.money && e.varies ? Object.assign({}, e.money, { estimated: true }) : e.money || null; }
 function renewalRow(e, conv, first, later) {
   var s = e.sub, d = e.domain, name = s ? s.name : d.name;
-  var what = e.kind === 'overdue' ? tr('today.r_overdue') : e.kind === 'domain_expires' ? tr('today.r_dom_expires') : e.kind === 'domain_autorenew' ? tr('today.r_dom_auto') : (s.cycle ? tr('today.r_renews_by', { cycle: s.cycle === 'term' ? tn('fmt.every_months', s.termMonths) : L.cycleadj[s.cycle] || s.cycle }) : tr('today.r_cycle_unknown')) + (s._meta && s._meta.status !== 'verified' ? ' · ' + tr('cl.not_verified') : '');
+  var what = e.kind === 'overdue' ? tr('today.r_overdue') : e.kind === 'domain_expires' ? tr('today.r_dom_expires') : e.kind === 'domain_autorenew' ? tr('today.r_dom_auto') : (s.cycle ? tr('today.r_renews_by', { cycle: s.cycle === 'term' ? tn('fmt.every_months', s.termMonths) : L.cycleadj[s.cycle] || s.cycle }) : tr('today.r_cycle_unknown'));
+  var unv = s && s._meta && s._meta.status !== 'verified' ? ' <span class="nowrap">· ' + h(tr('cl.not_verified')) + '</span>' : ''; // the chip stays on one line
   var orig = e.money ? origCell(e.money, e.varies) : '<span class="muted">' + (s && s.cycle === 'usage' ? L.cycle.usage : '—') + '</span>';
   var cv = conv || (e.money ? core.convertColumn(S.db, [moneyOf(e)], reportCurrency(), null).rows[0] : { noPrice: true });
-  return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '" class="' + (e.kind === 'overdue' ? 'over ' : '') + (first ? 'nxrow' : '') + (later ? 'later' : '') + '"><td class="first"><div class="row" style="gap:10px;flex-wrap:nowrap">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm">' + h(name) + '</span><small>' + h(what) + '</small></div></div></td>' +
+  return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '" class="' + (e.kind === 'overdue' ? 'over ' : '') + (first ? 'nxrow' : '') + (later ? 'later' : '') + '"><td class="first"><div class="row" style="gap:10px;flex-wrap:nowrap">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm">' + h(name) + '</span><small>' + h(what) + unv + '</small></div></div></td>' +
     '<td class="nw"><span class="num" style="font-weight:800">' + fmtDate(e.at) + '</span></td><td>' + dueChip(e.at) + '</td><td class="r">' + orig + '</td><td class="r">' + repCell(cv) + '</td><td>' + pmChip(s ? s.paymentMethodId : d.paymentMethodId) + '</td></tr>';
 }

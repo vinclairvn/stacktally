@@ -129,7 +129,7 @@ test('a skipped step writes nothing; a second run adds records and never overwri
   const c = ctx(), d = S.newDraft(c);
   d.rows.push(S.templateRow(T.findTemplate('spotify'), 'Spotify', c, 'USD'));
   const ops = S.buildSetupOps(d, c);
-  assert.deepEqual(ops.map((o) => o.op === 'setting' ? o.key : o.c), ['evidence', 'onboarded'], 'nothing from steps that were not continued');
+  assert.deepEqual(ops.map((o) => o.op === 'setting' ? o.key : o.c), ['onboarded'], 'nothing from steps that were not continued, and no source record without a record');
   const { c: c2, d: d2 } = fullDraft();
   const first = core.applyOps(c2.db, S.buildSetupOps(d2, c2), 'ui').db;
   const again = core.applyOps(first, S.buildSetupOps(d2, ctx(first)), 'ui').db;
@@ -167,8 +167,7 @@ test('the total in step 4 goes through the core: typical USD prices, a rate or n
   assert.equal(S.setupTotal(d, c).unknown, 2, 'no rate from USD to VND: unknown, not made up');
   const withRate = core.applyOps(c.db, [{ op: 'setting', key: 'fx', value: [{ date: '2026-12-01', USD_VND: 25000, source: 'test' }] }], 'ui').db, c2 = ctx(withRate);
   const row = S.templateRow(T.findTemplate('chatgpt-plus'), 'ChatGPT Plus', c2, 'VND');
-  assert.deepEqual([row.amount, row.currency, row.typical], [500000, 'VND', false], 'with a rate the typical price is shown in the report currency');
-  assert.deepEqual([S.templateRow(T.findTemplate('chatgpt-plus'), 'x', c, 'VND').currency, S.templateRow(T.findTemplate('chatgpt-plus'), 'x', c, 'VND').typical], ['USD', true]);
+  assert.deepEqual([row.amount, row.currency, row.typical, row.approx], [500000, 'VND', false, true], 'with a rate the typical price is shown in the report currency, marked approximate');
   d.rows = [Object.assign({}, row)]; assert.equal(S.setupTotal(d, c2).unknown, 0);
 });
 
@@ -195,4 +194,72 @@ test('the setup text exists in both languages and has no Vietnamese letters in t
     for (const m of src.matchAll(/\btn\('((?:wz|gs|emp)\.[a-z0-9_.]+)'(?=\s*,)/g)) assert.ok((m[1] + '.other') in en && (m[1] + '.one') in en, f + ': plural ' + m[1]);
   }
   for (const n of ['welcome', 'basics', 'track', 'plans', 'cards', 'reminders', 'getting-started', 'empty', 'empty-domains']) assert.ok(fs.existsSync(new URL('../assets/illustrations/' + n + '.svg', import.meta.url)));
+});
+
+test('no rate: the price opens empty in the report currency, with the USD figure as a hint; nothing local is invented', () => {
+  const c = ctx(), tp = T.findTemplate('netflix');
+  const vnd = S.templateRow(tp, 'Netflix', c, 'VND');
+  assert.deepEqual([vnd.amount, vnd.currency, vnd.hint, vnd.typical, vnd.approx], ['', 'VND', 15.49, false, false]);
+  const usd = S.templateRow(tp, 'Netflix', c, 'USD');
+  assert.deepEqual([usd.amount, usd.currency, usd.hint, usd.typical], [15.49, 'USD', null, true], 'in USD the typical price is filled in');
+  // an empty price is saved as no price, counted as unknown, never as 0
+  const d = S.newDraft(c); d.currency = 'VND'; d.done = { 2: true, 4: true };
+  d.rows.push(vnd, Object.assign(S.templateRow(T.findTemplate('spotify'), 'Spotify', c, 'VND'), { amount: '119000' }));
+  const db = core.applyOps(c.db, S.buildSetupOps(d, c), 'ui').db, net = db.subscriptions.find((s) => s.name === 'Netflix'), sp = db.subscriptions.find((s) => s.name === 'Spotify');
+  assert.equal(net.price, undefined, 'no price saved');
+  assert.deepEqual(sp.price, { amount: 119000, currency: 'VND' });
+  assert.deepEqual(core.validate(db).errors, []);
+  const r = core.recurring(db);
+  assert.equal(r.unknown, 1); assert.ok(Math.abs(r.monthly - 119000) < 1, 'the typed price is added, the empty one is not 0 in the sum');
+  // the footer: counts what is typed, says what is missing
+  let tot = S.setupTotal(d, c);
+  assert.deepEqual([tot.n, tot.unknown, tot.noPrice, tot.missing], [2, 1, 1, null]);
+  d.rows[1].amount = ''; tot = S.setupTotal(d, c);
+  assert.deepEqual([tot.unknown, tot.noPrice, tot.missing], [2, 2, null], 'no price typed at all');
+  d.rows[1].amount = '10'; d.rows[1].currency = 'USD'; d.rows[0].amount = ''; tot = S.setupTotal(d, c);
+  assert.equal(tot.missing, 'USD', 'a USD price with no USD to VND rate');
+});
+
+test('monthly budget: no prefill; only a typed amount makes a budget', () => {
+  const c = ctx(), d = S.newDraft(c); d.done = { 5: true };
+  assert.equal(d.budget, '');
+  assert.ok(!S.buildSetupOps(d, c).some((o) => o.key === 'budgets'));
+  d.budget = '  '; assert.ok(!S.buildSetupOps(d, c).some((o) => o.key === 'budgets'));
+  d.budget = '0'; assert.ok(!S.buildSetupOps(d, c).some((o) => o.key === 'budgets'));
+  d.budget = '300,5'; assert.equal(S.buildSetupOps(d, c).find((o) => o.key === 'budgets').value[0].monthly, 300.5);
+  assert.equal(S.budgetSample('USD'), 250); assert.ok(S.budgetSample('VND') >= 1000000);
+});
+
+test('Add card clears the form, and the same card never shows twice', () => {
+  const c = ctx(), d = S.newDraft(c); d.rows.push(S.templateRow(T.findTemplate('netflix'), 'Netflix', c, 'USD'));
+  d.card = { label: 'Everyday Visa', network: 'visa', last4: '4242', exp: '09/28' };
+  const first = S.submitCardForm(d, 'Visa');
+  assert.ok(first.added); assert.equal(d.cards.length, 1);
+  assert.deepEqual(d.card, { label: '', network: 'visa', last4: '', exp: '' }, 'the form is empty again');
+  assert.equal(d.rows[0].cardId, first.added, 'the first card pays for the plans picked so far');
+  assert.ok(S.submitCardForm(d, 'Visa').empty, 'Finish with an empty form adds nothing'); assert.equal(d.cards.length, 1);
+  d.card = { label: 'Everyday Visa', network: 'visa', last4: '4242', exp: '09/28' };
+  assert.ok(S.submitCardForm(d, 'Visa').dup, 'the same card again is not added'); assert.equal(d.cards.length, 1);
+  assert.equal(d.card.label, '');
+  d.card = { label: 'Travel', network: 'mastercard', last4: '5454', exp: '' };
+  assert.ok(S.submitCardForm(d, 'Mastercard').added); assert.equal(d.cards.length, 2);
+  assert.equal(d.rows[0].cardId, first.added, 'a second card does not take the plans of the first');
+  d.card = { label: 'x', network: 'visa', last4: '12', exp: '' };
+  assert.equal(S.submitCardForm(d, 'Visa').err, 'last4'); assert.equal(d.cards.length, 2);
+  // two cards in the ops, each once
+  d.done = { 5: true, 4: true }; d.card = { label: '', network: 'visa', last4: '', exp: '' };
+  const db = core.applyOps(c.db, S.buildSetupOps(d, c), 'ui').db;
+  assert.deepEqual(db.paymentMethods.map((p) => p.label).sort(), ['Everyday Visa', 'Travel']);
+});
+
+test('dates typed in the setup rows are read the way the app language writes them', () => {
+  assert.equal(S.parseDateText('07/12/2026', 'vi'), '2026-12-07', 'vi: day first');
+  assert.equal(S.parseDateText('7/12/2026', 'en'), '2026-07-12', 'en: month first');
+  assert.equal(S.parseDateText('25/12/2026', 'en'), '2026-12-25', 'a number over 12 can only be the day');
+  assert.equal(S.parseDateText('12/25/2026', 'vi'), '2026-12-25');
+  assert.equal(S.parseDateText('Dec 7, 2026', 'en'), '2026-12-07');
+  assert.equal(S.parseDateText('2026-12-07', 'vi'), '2026-12-07');
+  assert.equal(S.parseDateText('7.1.27', 'vi'), '2027-01-07');
+  for (const bad of ['', 'soon', '31/02/2026', '32/1/2026', '00/00/0000', 'Dec 40, 2026', '1/1/1999']) assert.equal(S.parseDateText(bad, 'en'), null, bad);
+  assert.equal(S.parseDateText('Dec 7, 2026', 'vi'), null, 'vi does not guess month names');
 });

@@ -5,7 +5,7 @@ import { showStarted, startedItems } from './setup.js';
 import { S } from '../state.js';
 
 // ---------- the "Getting started" checklist on Today: a normal block of the right-hand column; which items are ticked is decided in lib/setup.js ----------
-var ICON = { plan: 'subs', card: 'cards', rate: 'wallet', reminders: 'alert', backup: 'download' };
+var ICON = { plan: 'subs', card: 'cards', rate: 'wallet', reminders: 'bell', backup: 'download' };
 export function startedBlock() {
   if (!S.db || !showStarted(S.db)) return null;
   var notif = window.Notification ? Notification.permission : 'unsupported', items = startedItems(S.db, { notif: notif }), done = items.filter(function (i) { return i.done; }).length, all = done === items.length;

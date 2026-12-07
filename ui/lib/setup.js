@@ -51,7 +51,7 @@ export function samplePrice(cur) { return SAMPLE[cur] || (core.currencyDigits(cu
 export function newDraft(ctx) {
   var cur = core.trackingOf(ctx.db), rc = ctx.db.settings && ctx.db.settings.reportCurrency;
   return {
-    step: 1, visited: 1, done: {}, demoOpen: false,
+    step: 1, visited: 1, done: {},
     currency: rc || currencyForLocale(ctx.locale), suggested: currencyForLocale(ctx.locale), tz: ctx.tz,
     groups: cur.groups.slice(), custom: cur.custom.map(function (c) { return { id: c.id, name: c.name }; }),
     rows: [], cards: [], days: REMIND_DAYS.slice(), budget: '', card: { label: '', network: 'visa', last4: '', exp: '' }, err: null
@@ -73,15 +73,17 @@ var MARKS = new RegExp('[' + String.fromCharCode(0x300) + '-' + String.fromCharC
 export function slugOf(s) { return String(s || '').toLowerCase().normalize('NFD').replace(MARKS, '').replace(D_BAR, 'd').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32) || 'x'; }
 function isoDay(ms) { return core.isoVN(ms).slice(0, 10); }
 
-// A plan row for a template. The typical price is in USD; with a rate from USD to the report currency in the workspace it is shown converted,
-// otherwise as it is, marked typical. Returns the row for the draft.
+// A plan row for a template. The typical price is in USD. In a USD workspace the price is filled in and marked typical. With a rate from USD to the
+// report currency in the workspace it is filled in converted (approx = true). With no rate the price stays EMPTY, in the report currency: a local price is
+// never invented; hint holds the USD figure for a grey "usually about $15.49" beside the field, and the person types the amount from their bill.
 export function templateRow(tpl, name, ctx, currency) {
-  var money = { amount: tpl.usd, currency: 'USD' }, typical = true;
+  var amount = tpl.usd, cur = 'USD', typical = true, approx = false, hint = null;
   if (currency && currency !== 'USD') {
-    var v = core.toReport(ctx.db, money, null, currency);
-    if (v && v.amount != null && !v.missingFx) { money = { amount: roundTo(v.amount, currency), currency: currency }; typical = false; }
+    var v = core.toReport(ctx.db, { amount: tpl.usd, currency: 'USD' }, null, currency);
+    typical = false; cur = currency;
+    if (v && v.amount != null && !v.missingFx) { amount = roundTo(v.amount, currency); approx = true; } else { amount = ''; hint = tpl.usd; }
   }
-  return { key: tpl.id, tpl: tpl.id, group: tpl.group, cat: tpl.cat, name: name, amount: money.amount, currency: money.currency, typical: typical, cycle: tpl.cycle, date: isoDay(ctx.now + tpl.days * DAY), varies: tpl.varies === true, cardId: null };
+  return { key: tpl.id, tpl: tpl.id, group: tpl.group, cat: tpl.cat, name: name, amount: amount, currency: cur, typical: typical, approx: approx, hint: hint, cycle: tpl.cycle, date: isoDay(ctx.now + tpl.days * DAY), varies: tpl.varies === true, cardId: null };
 }
 export function blankRow(group, ctx, currency, n) {
   return { key: 'x' + n, tpl: null, group: group, cat: null, name: '', amount: '', currency: currency || 'USD', typical: false, cycle: 'monthly', date: isoDay(ctx.now + 30 * DAY), varies: false, cardId: null };
@@ -96,6 +98,33 @@ export function parseExpiry(s) {
 }
 // What a person types into "Last 4 digits": digits only, and when more are pasted, only the last four are kept. A full card number is never kept.
 export function last4Of(s) { var d = String(s || '').replace(/\D/g, ''); return d.length > 4 ? d.slice(-4) : d; }
+// A date typed in the setup rows, read the way the app language writes it (vi: day first; en: month first, or "Dec 7, 2026"); ISO is always accepted.
+// Returns "YYYY-MM-DD" or null.
+export function parseDateText(text, lang) {
+  var s = String(text || '').trim(), m, y, mo, d;
+  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/.exec(s))) {
+    var a = +m[1], b = +m[2]; y = +m[3]; if (y < 100) y += 2000;
+    if (lang === 'vi') { d = a; mo = b; } else { mo = a; d = b; }
+    if (mo > 12 && d <= 12) { var x = mo; mo = d; d = x; } // the other order is clear when one number is over 12
+  } else if (lang !== 'vi' && /[A-Za-z]/.test(s) && (m = new Date(s)) && !isNaN(m)) { y = m.getFullYear(); mo = m.getMonth() + 1; d = m.getDate(); }
+  else return null;
+  var t = new Date(Date.UTC(y, mo - 1, d));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d || y < 2000 || y > 2100) return null;
+  return y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d;
+}
+// The "Add card" button (and Finish, for a form left filled): nothing typed = nothing to do; a bad last 4 or expiry = { err }; the same card twice = it is not added again;
+// otherwise the card is added, the form is cleared, and the first card pays for the plans that have no card yet. Returns { empty } | { err } | { dup } | { added }.
+export function submitCardForm(d, netName) {
+  var f = d.card; if (!f.label && !f.last4 && !f.exp) return { empty: true };
+  var r = cardFromForm(f, netName); if (r.err) return { err: r.err };
+  var c = r.card, clear = function () { d.card = { label: '', network: f.network, last4: '', exp: '' }; d.err = null; };
+  if (d.cards.some(function (x) { return x.label === c.label && x.network === c.network && x.last4 === c.last4 && x.expMonth === c.expMonth && x.expYear === c.expYear; })) { clear(); return { dup: true }; }
+  d.seq = (d.seq || 0) + 1; var first = !d.cards.length, id = 'c' + d.seq;
+  d.cards.push(Object.assign({ id: id }, c));
+  if (first) d.rows.forEach(function (x) { if (!x.cardId) x.cardId = id; });
+  clear(); return { added: id };
+}
 export function cardFromForm(f, netName) {
   var last4 = last4Of(f.last4), ex = parseExpiry(f.exp), label = String(f.label || '').trim().slice(0, 60);
   if (!label) label = (netName || f.network) + (last4.length === 4 ? ' •' + last4 : '');
@@ -112,7 +141,7 @@ export function buildSetupOps(d, ctx, opt) {
   var db = ctx.db, ev = 'ev_setup', ops = [], taken = {}, T = ctx.t;
   function uniq(coll, base) { var id = base, n = 2; while (taken[coll + id] || (db[coll] || []).some(function (r) { return r.id === id; })) id = base + '_' + n++; taken[coll + id] = 1; return id; }
   var today = isoDay(ctx.now);
-  ops.push({ op: 'upsert', c: 'evidence', id: ev, set: { type: 'manual', ref: T('setup.ev_ref'), capturedAt: today } });
+  var evidence = { op: 'upsert', c: 'evidence', id: ev, set: { type: 'manual', ref: T('setup.ev_ref'), capturedAt: today } };
   var rc = opt.forceCurrency || (d.done[2] ? d.currency : null);
   if (rc) ops.push({ op: 'setting', key: 'reportCurrency', value: rc, note: T('setup.note') });
   if (d.done[2] && typeof d.tz === 'number') ops.push({ op: 'setting', key: 'tzOffsetMin', value: d.tz, note: T('setup.note') });
@@ -145,6 +174,7 @@ export function buildSetupOps(d, ctx, opt) {
     }
   }
   if (!opt.forceCurrency) ops.push({ op: 'setting', key: 'onboarded', value: isoDay(ctx.now), note: T('setup.note') });
+  if (ops.some(function (o) { return o.ev; })) ops.unshift(evidence); // the source record exists only when a record points to it
   return ops;
 }
 // The count and the monthly total of the plans in the draft, in the draft's report currency, through the core: the ops are applied to a scratch copy
@@ -153,7 +183,10 @@ export function setupTotal(d, ctx) {
   var scratch = core.emptyDb(); scratch.settings.fx = (ctx.db.settings && ctx.db.settings.fx) || [];
   var d2 = Object.assign({}, d, { done: { 4: true } });
   var res = core.applyOps(scratch, buildSetupOps(d2, Object.assign({}, ctx, { db: scratch }), { forceCurrency: d.currency }), 'ui'), r = core.recurring(res.db);
-  return { n: res.db.subscriptions.length, monthly: r.monthly, estimated: r.estimated, unknown: r.unknown, currency: r.currency };
+  // why a plan is unknown: no price typed, or a price in a currency with no rate to the report currency (missing = the first such currency)
+  var rows = res.db.subscriptions, noPrice = rows.filter(function (s) { return !s.price; }).length, missing = null;
+  rows.forEach(function (s) { if (s.price && s.price.currency !== r.currency && !missing && core.fxRate(res.db, s.price.currency, r.currency) == null) missing = s.price.currency; });
+  return { n: rows.length, monthly: r.monthly, estimated: r.estimated, unknown: r.unknown, currency: r.currency, noPrice: noPrice, missing: missing };
 }
 
 // ---------- the "Getting started" checklist: which items are ticked, from the data (the block itself is ui/lib/started.js) ----------
@@ -182,3 +215,5 @@ export function startedItems(db, ctx) {
   return out;
 }
 export function showStarted(db) { var ui = (db.settings && db.settings.ui) || {}; return !!(db.settings && db.settings.onboarded) && !ui.gettingStartedDone; }
+// the number shown as the hint in the empty budget field: round, and in the size of a monthly budget for that currency
+export function budgetSample(cur) { return core.currencyDigits(cur) === 0 ? Math.round(samplePrice(cur) * 15 / 1000) * 1000 : 250; }
