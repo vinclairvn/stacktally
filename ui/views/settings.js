@@ -6,6 +6,7 @@ import { fmtD, fmtDT, fmtMoney, fmtRate, reportCurrency, slug } from '../lib/for
 import { getLang, t as tr } from '../lib/i18n.js';
 import { budgetName, riskRows } from '../lib/records.js';
 import { CUSTOM_IC, GROUP_IC, tracking } from '../lib/tracking.js';
+import { COMMON_CURRENCIES } from '../lib/setup.js';
 import { COLL_NAME, L, S } from '../state.js';
 
 export function vSettings() {
@@ -73,7 +74,7 @@ export function trackAct(act, a) {
 }
 // the report currency choices: the current one, the currencies in the rate table, and a few common ones
 function curOptions() {
-  var cur = reportCurrency(), list = [cur].concat(core.fxCurrencies(S.db), ['USD', 'EUR', 'GBP', 'VND', 'JPY']).filter(function (c, i, a) { return a.indexOf(c) === i; }).sort();
+  var cur = reportCurrency(), list = [cur].concat(COMMON_CURRENCIES, core.fxCurrencies(S.db)).filter(function (c, i, a) { return a.indexOf(c) === i; });
   return list.map(function (c) { return '<option value="' + c + '"' + (c === cur ? ' selected' : '') + '>' + c + '</option>'; }).join('');
 }
 export function budgetPrompt() {

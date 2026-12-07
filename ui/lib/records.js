@@ -81,6 +81,19 @@ export function claudeAccounts() {
     return (o[x.st.state] - o[y.st.state]) || ((x.st.resetAt || 0) - (y.st.resetAt || 0));
   });
 }
+// The verify queue as one entry per name: a provider and the plans or domains that point to it (Netflix the provider, Netflix the plan) are one entry.
+// [{ name, pv (the provider record or null), items }] in queue order.
+export function verifyGroups(vq) {
+  var by = {}, out = [];
+  vq.forEach(function (x) {
+    var pv = x.c === 'providers' ? x.rec : get('providers', x.c === 'domains' ? x.rec.registrarId : x.rec.providerId);
+    var name = pv ? String(pv.name).replace(' API Platform', '').replace(' Registrar', '') : label(x.c, x.rec), k = name.trim().toLowerCase();
+    if (!by[k]) { by[k] = { name: name, pv: pv || null, items: [] }; out.push(by[k]); }
+    if (!by[k].pv && pv) by[k].pv = pv;
+    by[k].items.push(x);
+  });
+  return out;
+}
 export function counts() {
   var vq = core.verificationQueue(S.db, now());
   var unmatched = S.db.transactions.filter(function (t) { return ['unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected'].indexOf(t.recon) >= 0; }).length;

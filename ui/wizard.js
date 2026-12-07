@@ -3,8 +3,9 @@ import { h, ic } from './lib/dom.js';
 import { approx, fmtD, fmtDate, fmtMoney, now, whenText } from './lib/format.js';
 import { L, getLang, locale, t, tn } from './lib/i18n.js';
 import { ill } from './lib/ill.js';
-import { CARD_NETWORKS, REMIND_DAYS, STEPS, addCustomGroup, blankRow, budgetSample, buildSetupOps, currencyChoices, groupIds, last4Of, needsSetup, newDraft, offsetChoices, offsetLabel, parseDateText, samplePrice, setupTotal, submitCardForm, templateRow, toggleGroup, tzName, tzOffsetNow } from './lib/setup.js';
-import { TEMPLATES, templateGroups } from './lib/templates.js';
+import { REMIND_DAYS, STEPS, addCustomGroup, addFromTemplate, addTyped, blankRow, budgetSample, buildSetupOps, currencyChoices, currencyGroups, tzLabel, groupIds, last4Of, needsSetup, newDraft, offsetChoices, offsetLabel, parseDateText, samplePrice, templateOf, setupTotal, submitCardForm, templateRow, toggleGroup, tzName, tzOffsetNow } from './lib/setup.js';
+import { logoImg, networkLogo, NETWORKS } from './lib/logos.js';
+import { TEMPLATES, fold, searchTemplates, topOf } from './lib/templates.js';
 import { groupIcon } from './lib/tracking.js';
 import { render } from './render.js';
 import { S } from './state.js';
@@ -35,20 +36,19 @@ function welcome() {
 }
 function currencyOptions(d) {
   var names = null; try { names = new Intl.DisplayNames([locale()], { type: 'currency' }); } catch (e) { names = null; }
-  return currencyChoices(d.suggested, core.fxCurrencies(S.db)).map(function (c) {
-    var nm = ''; try { nm = names ? names.of(c) : ''; } catch (e) { nm = ''; }
-    return '<option value="' + c + '"' + (c === d.currency ? ' selected' : '') + '>' + c + (nm && nm !== c ? ' - ' + h(nm) : '') + '</option>';
-  }).join('');
+  var g = currencyGroups(d.suggested, core.fxCurrencies(S.db));
+  var opt = function (c) { var nm = ''; try { nm = names ? names.of(c) : ''; } catch (e) { nm = ''; } return '<option value="' + c + '"' + (c === d.currency ? ' selected' : '') + '>' + c + (nm && nm !== c ? ' - ' + h(nm) : '') + '</option>'; };
+  return '<optgroup label="' + h(t('wz.cur_common')) + '">' + g.common.map(opt).join('') + '</optgroup>' + (g.other.length ? '<optgroup label="' + h(t('wz.cur_all')) + '">' + g.other.map(opt).join('') + '</optgroup>' : '');
 }
 function basics() {
   var d = S.setup, det = tzOffsetNow(), when = now() + 5 * 86400000;
   var langs = ['en', 'vi'].map(function (l) { return '<button type="button" data-act="lang" data-v="' + l + '" data-fid="lang:' + l + '" class="' + (getLang() === l ? 'on' : '') + '" aria-pressed="' + (getLang() === l) + '">' + h(t('lang.' + l)) + '</button>'; }).join('');
-  var tzs = offsetChoices(det).map(function (m) { return '<option value="' + m + '"' + (m === d.tz ? ' selected' : '') + '>' + offsetLabel(m) + (m === det && tzName() ? ' - ' + h(tzName()) : '') + '</option>'; }).join('');
+  var tzs = offsetChoices(det).map(function (m) { return '<option value="' + m + '"' + (m === d.tz ? ' selected' : '') + '>' + offsetLabel(m) + (m === det && tzLabel(tzName(), det) !== offsetLabel(det) ? ' - ' + h(tzLabel(tzName(), det)) : '') + '</option>'; }).join('');
   var amount = samplePrice(d.currency);
   return '<h1 id="wz-h" tabindex="-1">' + h(t('wz.b_h')) + '</h1><p class="wz-sub">' + h(t('wz.b_sub')) + '</p><div class="wz-fields">' +
     '<div class="wz-f"><span class="wz-l">' + ic('globe') + h(t('wz.lang')) + '</span><div class="viewsw" role="group" aria-label="' + h(t('wz.lang')) + '">' + langs + '</div></div>' +
     '<div class="wz-f"><label class="wz-l" for="wz-cur">' + ic('wallet') + h(t('wz.cur')) + '</label><select id="wz-cur" data-wz="cur" data-fid="cur">' + currencyOptions(d) + '</select><small>' + h(t(d.currency === d.suggested ? 'wz.cur_hint' : 'wz.cur_hint2')) + '</small></div>' +
-    '<div class="wz-f"><label class="wz-l" for="wz-tz">' + ic('cal') + h(t('wz.tz')) + '</label><select id="wz-tz" data-wz="tz" data-fid="tz">' + tzs + '</select><small>' + h(t('wz.tz_hint', { name: (tzName() || offsetLabel(det)) })) + '</small></div></div>' +
+    '<div class="wz-f"><label class="wz-l" for="wz-tz">' + ic('cal') + h(t('wz.tz')) + '</label><select id="wz-tz" data-wz="tz" data-fid="tz">' + tzs + '</select><small>' + h(t('wz.tz_hint', { name: tzLabel(tzName(), det) })) + '</small></div></div>' +
     '<div class="wz-prev"><span class="wz-l">' + ic('eye') + h(t('wz.preview')) + '</span><p>' + h(t('wz.preview_t', { amount: fmtMoney({ amount: amount, currency: d.currency }), date: fmtDate(when) })) + ' <span class="chip amber">' + h(whenText(when)) + '</span></p></div>';
 }
 function tracks() {
@@ -69,25 +69,65 @@ function planRow(r) {
   if (!r.tpl && groupIds(d).length > 1) grpSel = '<select data-wz="row" data-k="' + k + '" data-f="group" data-fid="gr:' + k + '" aria-label="' + h(t('wz.col_group')) + '">' + groupIds(d).map(function (g) { return '<option value="' + h(g) + '"' + (g === r.group ? ' selected' : '') + '>' + h(gname(g, true)) + '</option>'; }).join('') + '</select>';
   var hint = r.hint != null && r.amount === '' ? '<small class="wz-hint" id="h:' + k + '">' + h(t('wz.usually', { amount: fmtMoney({ amount: r.hint, currency: 'USD' }) })) + '</small>' : '';
   var meta = '<span class="wz-meta"><label class="wz-vary"><input type="checkbox" data-wz="row" data-k="' + k + '" data-f="varies" data-fid="v:' + k + '"' + (r.varies ? ' checked' : '') + '>' + h(t('wz.varies')) + '</label>' + (r.typical ? '<span class="wz-typ">' + h(t('wz.typical')) + '</span>' : r.approx ? '<span class="wz-typ" title="' + h(t('wz.converted')) + '">≈ ' + h(t('wz.typical')) + '</span>' : '') + '</span>';
-  return '<div class="wz-row" data-key="' + k + '"><span class="wz-ri">' + ic(groupIcon(r.group)) + '</span><div class="wz-rname">' + nameCell + grpSel + meta + hint + '</div>' +
+  return '<div class="wz-row" data-key="' + k + '"><span class="wz-ri">' + (templateOf(r) ? tplLogo(templateOf(r)) : ic(groupIcon(r.group))) + '</span><div class="wz-rname">' + nameCell + grpSel + meta + hint + '</div>' +
     '<input type="number" min="0" step="any" inputmode="decimal" data-wz="row" data-k="' + k + '" data-f="amount" data-fid="a:' + k + '" value="' + h(r.amount) + '" aria-label="' + h(t('wz.col_price') + ': ' + (r.name || '')) + '"' + (r.hint != null ? ' aria-describedby="h:' + k + '"' : '') + '><select data-wz="row" data-k="' + k + '" data-f="currency" data-fid="c:' + k + '" aria-label="' + h(t('wz.col_cur')) + '">' + curOptions(r.currency) + '</select>' +
     '<select data-wz="row" data-k="' + k + '" data-f="cycle" data-fid="y:' + k + '" aria-label="' + h(t('wz.col_cycle')) + '">' + cycleOptions(r.cycle) + '</select>' +
     '<input type="text" inputmode="numeric" autocomplete="off" data-wz="row" data-k="' + k + '" data-f="date" data-fid="d:' + k + '" value="' + h(r.date ? fmtD(r.date) : '') + '" placeholder="' + h(t('wz.date_ph', { example: fmtDate(now()) })) + '" aria-label="' + h(t('wz.col_next')) + '">' +
     '<button type="button" class="ib wz-x" data-act="wz-rm" data-v="' + k + '" data-fid="x:' + k + '" title="' + h(t('wz.remove', { name: r.name || '' })) + '" aria-label="' + h(t('wz.remove', { name: r.name || '' })) + '">×</button></div>';
 }
+// ---------- the search box: type a service, pick a suggestion ----------
+function tplName(x) { return x.name || t(x.nameKey); }
+// the brand logo of a template; one with no brand (a phone plan) gets the letters of its name
+function tplLogo(x) { return logoImg(x.logo || tplName(x), 'sm'); }
+// the options under the box for the text typed: the matching templates of the groups that are on (best match first), then "add it as typed" unless the text is a name already offered
+function sugOptions() {
+  var d = S.setup, q = String(d.q || '').trim(); if (!q) return [];
+  var hits = searchTemplates(q, groupIds(d), tplName, 8), exact = hits.some(function (x) { return fold(x.name) === fold(q); });
+  var opts = hits.map(function (x) { return { kind: 'tpl', tpl: x.tpl, name: x.name, group: x.group }; });
+  if (!exact) opts.push({ kind: 'typed', name: q.slice(0, 80) });
+  return opts;
+}
+function sugHtml() {
+  var d = S.setup, opts = sugOptions(); if (!opts.length) return '';
+  var sel = Math.min(d.sel || 0, opts.length - 1), none = opts.length === 1 && opts[0].kind === 'typed' ? '<p class="wz-sugnone">' + h(t('wz.sug_none')) + '</p>' : '';
+  return none + opts.map(function (o, i) {
+    var on = i === sel, have = o.kind === 'tpl' && d.rows.some(function (r) { return r.key === o.tpl.id; });
+    var body = o.kind === 'tpl' ? tplLogo(o.tpl) + '<b>' + h(o.name) + '</b><small>' + h(gname(o.group, true)) + '</small>' + (have ? '<span class="wz-have">' + ic('check') + '</span>' : '') : '<span class="wz-plus">' + ic('plus') + '</span><b>' + h(t('wz.sug_add', { name: o.name })) + '</b>';
+    return '<button type="button" role="option" id="wz-so' + i + '" class="wz-so' + (on ? ' on' : '') + '" data-act="wz-sug" data-v="' + i + '" data-fid="so:' + i + '" tabindex="-1" aria-selected="' + on + '">' + body + '</button>';
+  }).join('');
+}
+function searchBox() {
+  var d = S.setup, open = !!String(d.q || '').trim();
+  return '<div class="wz-search"><label class="wz-sb">' + ic('search') + '<input id="wz-search" type="text" role="combobox" aria-expanded="' + open + '" aria-controls="wz-sug" aria-autocomplete="list" autocomplete="off" maxlength="80" data-wz="search" data-fid="search" value="' + h(d.q || '') + '" placeholder="' + h(t('wz.search_ph')) + '" aria-label="' + h(t('wz.search_ph')) + '"></label>' +
+    '<div class="wz-sug" id="wz-sug" role="listbox"' + (open ? '' : ' hidden') + '>' + sugHtml() + '</div><p class="wz-sugmsg" id="wz-sugmsg" role="status">' + h(d.msg || '') + '</p></div>';
+}
+function patchSug() {
+  var el = document.getElementById('wz-sug'), sb = document.getElementById('wz-search'), d = S.setup; if (!el) return;
+  el.innerHTML = sugHtml(); el.hidden = !String(d.q || '').trim();
+  if (sb) { sb.setAttribute('aria-expanded', String(!el.hidden)); var on = el.querySelector('.wz-so.on'); if (on) sb.setAttribute('aria-activedescendant', on.id); else sb.removeAttribute('aria-activedescendant'); }
+  var m = document.getElementById('wz-sugmsg'); if (m) m.textContent = d.msg || '';
+  var on2 = el.querySelector('.wz-so.on'); if (on2 && on2.scrollIntoView) on2.scrollIntoView({ block: 'nearest' });
+}
+// pick option i: a template becomes a plan row, typed text becomes a plain row; the box is emptied and keeps the focus for the next one
+function pickSug(i) {
+  var d = S.setup, o = sugOptions()[i]; if (!o) return false;
+  var r = o.kind === 'tpl' ? addFromTemplate(d, o.tpl, o.name, ctx()) : addTyped(d, o.name, ctx());
+  d.msg = t(r.have ? 'wz.sug_have' : 'wz.sug_added', { name: o.name }); d.q = ''; d.sel = 0; d.focusKey = 'search';
+  return true;
+}
 function plans() {
   var d = S.setup, ids = groupIds(d);
   var secs = ids.map(function (g) {
-    var tpls = TEMPLATES[g] || [], body;
+    var tpls = topOf(g), body;
     if (tpls.length) body = '<div class="wz-tpls">' + tpls.map(function (x) {
-      var on = d.rows.some(function (r) { return r.key === x.id; }), nm = x.name || t(x.nameKey);
-      return '<button type="button" class="wz-tile wz-tpl' + (on ? ' on' : '') + '" data-act="wz-tpl" data-v="' + h(x.id) + '" data-fid="t:' + h(x.id) + '" aria-pressed="' + on + '"><span class="wz-ck" aria-hidden="true">' + (on ? ic('check') : '') + '</span>' + ic(groupIcon(g)) + '<b>' + h(nm) + '</b></button>';
+      var on = d.rows.some(function (r) { return r.key === x.id; }), nm = tplName(x);
+      return '<button type="button" class="wz-tile wz-tpl' + (on ? ' on' : '') + '" data-act="wz-tpl" data-v="' + h(x.id) + '" data-fid="t:' + h(x.id) + '" aria-pressed="' + on + '"><span class="wz-ck" aria-hidden="true">' + (on ? ic('check') : '') + '</span>' + tplLogo(x) + '<b>' + h(nm) + '</b></button>';
     }).join('') + '</div>';
     else body = '<p class="wz-none">' + h(t(g === 'domains' ? 'wz.p_dom' : 'wz.p_own')) + '</p>';
     return '<div class="wz-sec"><h2>' + ic(groupIcon(g)) + h(gname(g)) + '</h2>' + body + '</div>';
   }).join('');
   var head = d.rows.length ? '<div class="wz-rows" role="list" aria-label="' + h(t('wz.rows')) + '">' + d.rows.map(planRow).join('') + '</div>' : '';
-  return '<h1 id="wz-h" tabindex="-1">' + h(t('wz.p_h')) + '</h1><p class="wz-sub">' + h(t('wz.p_sub')) + '</p>' + secs +
+  return '<h1 id="wz-h" tabindex="-1">' + h(t('wz.p_h')) + '</h1><p class="wz-sub">' + h(t('wz.p_sub')) + '</p>' + searchBox() + secs +
     '<div class="wz-more"><button type="button" class="linkbtn" data-act="wz-addrow" data-fid="addrow">' + ic('plus') + h(t('wz.p_else')) + '</button></div>' + head +
     '<div class="wz-csv"><button type="button" class="linkbtn" data-act="wz-csv" data-fid="csv">' + ic('doc') + h(t('wz.csv')) + '</button></div>';
 }
@@ -97,7 +137,7 @@ function cards() {
     var ex = c.expMonth && c.expYear ? ' · ' + t('fb.card_expires', { date: (c.expMonth < 10 ? '0' : '') + c.expMonth + '/' + c.expYear }) : '';
     return '<div class="wz-card">' + ic('cards') + '<span>' + h(c.label + ex) + '</span><button type="button" class="ib" data-act="wz-rmcard" data-v="' + h(c.id) + '" data-fid="rc:' + h(c.id) + '" aria-label="' + h(t('wz.remove', { name: c.label })) + '" title="' + h(t('wz.remove', { name: c.label })) + '">×</button></div>';
   }).join('') + (d.rows.length && d.cards.length === 1 ? '' : '') : '<p class="wz-none">' + h(t('wz.cards_none')) + '</p>';
-  var nets = CARD_NETWORKS.map(function (n) { return '<button type="button" data-act="wz-net" data-v="' + n + '" data-fid="net:' + n + '" class="' + (f.network === n ? 'on' : '') + '" aria-pressed="' + (f.network === n) + '">' + h(L.net[n]) + '</button>'; }).join('');
+  var nets = NETWORKS.map(function (n) { return '<button type="button" data-act="wz-net" data-v="' + n + '" data-fid="net:' + n + '" class="net' + (f.network === n ? ' on' : '') + '" aria-pressed="' + (f.network === n) + '">' + networkLogo(n) + '<span>' + h(L.net[n]) + '</span></button>'; }).join('');
   var assign = '';
   if (d.cards.length && d.rows.length) assign = '<div class="wz-box"><h3>' + ic('subs') + h(t('wz.assign')) + '</h3>' + d.rows.filter(function (r) { return String(r.name || '').trim(); }).map(function (r) {
     return '<label class="wz-as"><span>' + h(r.name) + '</span><select data-wz="assign" data-k="' + h(r.key) + '" data-fid="as:' + h(r.key) + '"><option value="">' + h(t('wz.no_card')) + '</option>' + d.cards.map(function (c) { return '<option value="' + h(c.id) + '"' + (r.cardId === c.id ? ' selected' : '') + '>' + h(c.label) + '</option>'; }).join('') + '</select></label>';
@@ -107,7 +147,7 @@ function cards() {
     '<div class="wz-box"><h3>' + ic('cards') + h(t('wz.cards')) + '</h3>' + list + '</div>' +
     '<div class="wz-box"><h3>' + ic('plus') + h(t('wz.add_card')) + '</h3><div class="wz-cf">' +
     '<label for="wz-c-label">' + h(t('wz.label')) + '</label><input id="wz-c-label" data-wz="card" data-f="label" data-fid="cl" value="' + h(f.label) + '" maxlength="60" autocomplete="off">' +
-    '<span class="wz-cl" id="wz-c-net">' + h(t('wz.network')) + '</span><div class="viewsw" role="group" aria-labelledby="wz-c-net">' + nets + '</div>' +
+    '<span class="wz-cl" id="wz-c-net">' + h(t('wz.network')) + '</span><div class="netpick" role="group" aria-labelledby="wz-c-net">' + nets + '</div>' +
     '<label for="wz-c-last4">' + h(t('wz.last4')) + '</label><input id="wz-c-last4" data-wz="card" data-f="last4" data-fid="c4" value="' + h(f.last4) + '" inputmode="numeric" autocomplete="off" placeholder="4242">' +
     '<label for="wz-c-exp">' + h(t('wz.expiry')) + '</label><input id="wz-c-exp" data-wz="card" data-f="exp" data-fid="ce" value="' + h(f.exp) + '" autocomplete="off" placeholder="09/28"></div>' +
     (d.err ? '<p class="wz-err" role="alert">' + h(d.err) + '</p>' : '') + '<button type="button" class="btn sm" data-act="wz-addcard" data-fid="addcard">' + ic('plus') + h(t('wz.add_card_btn')) + '</button></div>' +
@@ -167,8 +207,9 @@ export function setupAct(act, a) {
   else if (act === 'wz-addgrp') { var el = document.getElementById('wz-newgrp'); if (el && addCustomGroup(d, el.value)) d.err = null; else return true; }
   else if (act === 'wz-tpl') {
     i = d.rows.findIndex(function (r) { return r.key === v; });
-    if (i >= 0) d.rows.splice(i, 1); else { var tp = null, g = null; Object.keys(TEMPLATES).forEach(function (k) { TEMPLATES[k].forEach(function (x) { if (x.id === v) { tp = x; g = k; } }); }); if (tp) d.rows.push(templateRow(Object.assign({ group: g }, tp), tp.name || t(tp.nameKey), c, d.currency)); }
+    if (i >= 0) d.rows.splice(i, 1); else { var tp = null, g = null; Object.keys(TEMPLATES).forEach(function (k) { TEMPLATES[k].forEach(function (x) { if (x.id === v) { tp = x; g = k; } }); }); if (tp) { d.rows.push(templateRow(Object.assign({ group: g }, tp), tp.name || t(tp.nameKey), c, d.currency)); d.curGroup = g; } }
   }
+  else if (act === 'wz-sug') { if (!pickSug(+v)) return true; }
   else if (act === 'wz-addrow') { d.seq = (d.seq || 0) + 1; var row = blankRow(groupIds(d)[0] || 'apps', c, d.currency, d.seq); d.rows.push(row); d.focusKey = 'n:' + row.key; }
   else if (act === 'wz-rm') d.rows = d.rows.filter(function (r) { return r.key !== v; });
   else if (act === 'wz-net') d.card.network = v;
@@ -186,6 +227,7 @@ export function setupField(e) {
   var d = S.setup, f = el.dataset.f, isChange = e.type === 'change';
   if (w === 'cur') { if (isChange && /^[A-Z]{3}$/.test(el.value)) { d.currency = el.value; render(); } return true; }
   if (w === 'tz') { if (isChange) { d.tz = +el.value; render(); } return true; }
+  if (w === 'search') { d.q = el.value; d.sel = 0; d.msg = ''; patchSug(); return true; }
   if (w === 'budget') { d.budget = el.value; return true; }
   if (w === 'card') { if (f === 'last4') { var l4 = last4Of(el.value); if (l4 !== el.value) el.value = l4; d.card.last4 = l4; } else d.card[f] = el.value; d.err = null; return true; }
   if (w === 'assign') { if (isChange) { var rw = d.rows.find(function (r) { return r.key === el.dataset.k; }); if (rw) rw.cardId = el.value || null; } return true; }
@@ -202,6 +244,12 @@ export function setupField(e) {
 // Enter in a text field of the dialog adds what the field belongs to; it never moves to the next step by accident.
 export function setupKey(e) {
   if (!S.setup) return false;
+  if (e.target.id === 'wz-search') {
+    var n = sugOptions().length;
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) { e.preventDefault(); S.setup.sel = ((S.setup.sel || 0) + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; patchSug(); return true; }
+    if (e.key === 'Enter') { e.preventDefault(); if (pickSug(Math.min(S.setup.sel || 0, n - 1))) render(); return true; }
+    if (e.key === 'Escape' && S.setup.q) { e.preventDefault(); S.setup.q = ''; S.setup.sel = 0; patchSug(); e.target.value = ''; return true; }
+  }
   if (e.key === 'Enter' && e.target.id === 'wz-newgrp') { e.preventDefault(); setupAct('wz-addgrp', e.target); return true; }
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.wz === 'card') { e.preventDefault(); setupAct('wz-addcard', e.target); return true; }
   return false;

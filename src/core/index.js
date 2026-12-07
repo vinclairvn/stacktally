@@ -306,7 +306,11 @@ var core = (function () {
   var UNITS_EN = { k: 'K', m: 'M', b: 'B' }, nfCache = {};
   function numberFormat(loc, cur, bare, minFrac, maxFrac) {
     var key = [loc, cur, bare ? 1 : 0, minFrac, maxFrac].join('|');
-    return nfCache[key] || (nfCache[key] = new Intl.NumberFormat(loc, bare ? { minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac } : { style: 'currency', currency: cur, minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac }));
+    if (nfCache[key]) return nfCache[key];
+    if (bare) return (nfCache[key] = new Intl.NumberFormat(loc, { minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac }));
+    var o = { style: 'currency', currency: cur, minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac };
+    // the narrow symbol: "$" and not "US$" in Vietnamese; a runtime that does not know the option gets the default
+    try { return (nfCache[key] = new Intl.NumberFormat(loc, Object.assign({ currencyDisplay: 'narrowSymbol' }, o))); } catch (e) { return (nfCache[key] = new Intl.NumberFormat(loc, o)); }
   }
   // A currency code Intl rejects (not 3 letters): "<amount> <CODE>" instead of a thrown RangeError.
   function unknownCurrencyText(n, cur, loc, digits) {

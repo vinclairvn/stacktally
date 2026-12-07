@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-12-07
 
 ### Added
 - English web interface, with Vietnamese as an option. The language is `settings.lang` when set, else the browser language (`vi*` gives Vietnamese, anything else English). Switch it in Settings > Appearance; it saves `settings.lang` like any other change. Dates, numbers and `<html lang>` follow it. All interface text lives in `ui/i18n/en.js` and `ui/i18n/vi.js`.
@@ -76,5 +76,5 @@ First public version.
 - Edits made while a save is in flight are kept and saved next.
 - A missing `xdg-open` or `open` no longer crashes the CLI; the address is printed instead.
 
-[0.2.0]: https://github.com/vinclairvn/stacktally/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/vinclairvn/stacktally/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/vinclairvn/stacktally/releases/tag/v0.1.0
