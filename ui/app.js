@@ -1,6 +1,7 @@
 import { api, loadFromServer, loadText, poll } from './lib/api.js';
 import { countdown, fmtDate, fmtMoney, fmtRep, now } from './lib/format.js';
 import { t } from './lib/i18n.js';
+import { loadIllustrations } from './lib/ill.js';
 import { claudeAccounts } from './lib/records.js';
 import { ALIAS, VIEWS, render } from './render.js';
 import { LS, S, lsGet } from './state.js';
@@ -16,7 +17,9 @@ function notify() {
   if (!S.db || !window.Notification || Notification.permission !== 'granted') return;
   var tm = now(), today = core.isoVN(tm).slice(0, 10), sent = JSON.parse(lsGet(LS.notified) || '{}'), msgs = [];
   claudeAccounts().forEach(function (x) { if (x.st.state === 'likely_reset') msgs.push(['reset:' + x.a.id + ':' + x.st.lastResetAt, t('notify.reset', { who: x.email ? x.email.address : x.a.handle }), t('notify.reset_body')]); });
-  core.renewals(S.db, tm, tm + 7 * core.DAY).forEach(function (e) { if (e.kind === 'charge' || e.kind === 'domain_autorenew') msgs.push(['renew:' + (e.sub || e.domain).id + ':' + e.at + ':' + today, t('notify.renews', { name: e.sub ? e.sub.name : e.domain.name, date: fmtDate(e.at) }), (e.money ? fmtMoney(e.money) : '') + (e.amount != null && e.estimated ? ' ≈ ' + fmtRep(e.amount) : '')]); });
+  // one reminder per charge for each of the days chosen in settings.alertDays (default 7, 14 and 30 days before): the nearest threshold the charge is inside of
+  var days = (S.db.settings.alertDays || [7, 14, 30]).filter(function (x) { return x > 0; }).sort(function (a, b) { return a - b; }), win = days.length ? days[days.length - 1] : 7;
+  core.renewals(S.db, tm, tm + win * core.DAY).forEach(function (e) { if (e.kind === 'charge' || e.kind === 'domain_autorenew') { var left = Math.ceil((e.at - tm) / core.DAY), th = days.find(function (x) { return x >= left; }) || win; msgs.push(['renew:' + (e.sub || e.domain).id + ':' + e.at + ':' + th, t('notify.renews', { name: e.sub ? e.sub.name : e.domain.name, date: fmtDate(e.at) }), (e.money ? fmtMoney(e.money) : '') + (e.amount != null && e.estimated ? ' ≈ ' + fmtRep(e.amount) : '')]); } });
   msgs.forEach(function (m) { if (sent[m[0]]) return; new Notification(m[1], { body: m[2], tag: m[0] }); sent[m[0]] = today; });
   Object.keys(sent).forEach(function (k) { if (sent[k] < core.isoVN(tm - 30 * core.DAY).slice(0, 10)) delete sent[k]; });
   localStorage.setItem(LS.notified, JSON.stringify(sent));
@@ -27,7 +30,7 @@ function notify() {
   document.documentElement.dataset.theme = th;
   var hm = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = hm[1] || lsGet(LS.view); v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today';
   if (S.view === 'subs' && hm[2]) S.subsGroup = hm[2] === 'all' ? '' : hm[2]; // a Plans page opened by its address keeps its group
-  render();
+  loadIllustrations(render); render();
   api('/api/info').then(function (j) { if (j._status === 200) S.info = j; }).catch(function () { })
     .then(loadFromServer).then(function () { notify(); });
 })();

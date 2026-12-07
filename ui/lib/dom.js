@@ -42,6 +42,9 @@ var ICONS = {
   shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/>',
   users: '<circle cx="8" cy="8.5" r="3"/><path d="M2.5 20c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15 15.2c.6-.3 1.3-.4 2-.4 2.2 0 3.9 1.5 4.5 4.2"/>',
   landmark: '<path d="M3 9.5L12 4l9 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20.5h18"/>',
+  monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  arrow: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
   arrange: '<rect x="3" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="14" width="7.5" height="6.5" rx="1.5"/><path d="M14 18l2.2 2.2 4.3-4.8"/>'
 };
 var LOGO = '<img src="assets/brand/stacktally.svg" width="36" height="36" alt="stacktally" style="display:block">';

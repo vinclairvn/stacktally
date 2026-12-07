@@ -6,6 +6,7 @@ import { logoOf } from '../lib/logos.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { get, hintText, inQueue, label, origCell, planMonthly, pmOpts, repCell, totalText } from '../lib/records.js';
 import { applyChips, bulkCommon, bulkDelete, bulkSelect, tbState, tbl, toolbar } from '../lib/table.js';
+import { emptyState } from '../lib/ill.js';
 import { groupIcon, groupName, groupOn, groupsOn } from '../lib/tracking.js';
 import { L, S } from '../state.js';
 
@@ -56,6 +57,7 @@ export function vSubs() {
   var sel = function (k, ph, opts) { return '<select class="fsel" data-tsel="subs.' + k + '"><option value="">' + ph + '</option>' + opts.map(function (o) { return '<option value="' + h(o[0]) + '"' + (st[k] === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select>'; };
   var own = grp && grp !== 'apps' && grp !== 'ai' && grp !== 'domains', gchips = '<span class="tb-grp" role="group" aria-label="' + h(tr('trk.group')) + '"><button class="fchip' + (grp ? '' : ' on') + '" data-act="subgrp" data-v="all">' + h(tr('trk.all')) + '</button>' + on.map(function (g) { return '<button class="fchip' + (grp === g ? ' on' : '') + '" data-act="subgrp" data-v="' + h(g) + '">' + ic(groupIcon(g)) + h(groupName(g)) + '</button>'; }).join('') + '</span>';
   var html = pageHead(own ? groupName(grp) : tr('nav.subs'), null, '<button class="btn pri" data-act="new" data-c="subscriptions">' + ic('plus') + tr('ai.add_plan') + '</button>');
+  if (!S.db.subscriptions.length) return html + emptyState('empty', 'emp.plans', 'emp.plans_btn', 'subscriptions');
   var B = [{ id: 'monthly', w: 1, stretch: true, html: kpi(tr('today.recurring'), approx(rec) + fmtShort(rec.monthly), grp ? tn('trk.live', nLive) : tr('subs.incl_domains'), 's1', null, 'wallet') },
     { id: 'annual', w: 1, stretch: true, html: kpi(tr('subs.k_annual'), approx(rec) + fmtShort(rec.annual), tr('subs.if_keep'), 's1', null, 'trend') },
     { id: 'noprice', w: 1, stretch: true, html: kpi(tr('subs.k_noprice'), tn(groupOn('domains') && (!grp || grp === 'domains') ? 'subs.n_plans_domains' : 'tb.u.plan', rec.unknown), rec.unknown ? tr('subs.noprice_note') : tr('subs.all_priced'), 's1' + (rec.unknown ? ' amber' : ''), null, 'alert') }];

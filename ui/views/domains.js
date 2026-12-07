@@ -1,5 +1,6 @@
 import { arrange } from '../arrange.js';
 import { autoChip, decideSeg, dueChip, pmChip, unvDot } from '../lib/chips.js';
+import { emptyState } from '../lib/ill.js';
 import { blk, extBtn, h, ic, kpi, lrow, pageHead, sectionHead } from '../lib/dom.js';
 import { approx, fmtDate, fmtShort, groupBy, now, reportCurrency, ymLabel } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
@@ -53,6 +54,7 @@ export function vDomains() {
     bulk: bulkCommon('domains').concat(['<button class="btn sm keep" data-act="bulk" data-t="domains" data-op="keep">' + tr('seg.keep') + '</button><button class="btn sm" data-act="bulk" data-t="domains" data-op="drop">' + tr('seg.drop') + '</button>', bulkSelect('domains', 'paymentMethodId', tr('bulk.card'), pmOpts()), bulkSelect('domains', 'status', tr('bulk.status'), Object.keys(L.dom).map(function (k) { return [k, L.dom[k]]; })), bulkDelete('domains')]),
     total: function (rs) { var c = core.convertColumn(S.db, rs.map(entry), reportCurrency(), null); return { name: '<b>' + tr('dom.total') + '</b><small>' + tn('tb.u.domain', rs.length) + '</small>', rep: '<b class="num">' + h(totalText(c.total)) + '</b>' }; } });
   var html = pageHead(tr('nav.domains'), null, '<button class="btn" data-act="new" data-c="websites">' + ic('plus') + tr('dom.add_website') + '</button><button class="btn" data-act="new" data-c="hostings">' + ic('plus') + tr('dom.add_hosting') + '</button><button class="btn pri" data-act="new" data-c="domains">' + ic('plus') + tr('dom.add_domain') + '</button>');
+  if (!S.db.domains.length) return html + emptyState('empty-domains', 'emp.domains', 'emp.domains_btn', 'domains');
   var B = [{ id: 'held', w: 1, stretch: true, html: kpi(tr('dom.k_held'), tn('tb.u.domain', live.length), tr('dom.next12', { v: approx({ estimated: yrEst, unknown: noPrice }) + fmtShort(yrTotal), c: tn('todo.n_charges', yr.length).replace(/ /g, ' ') }), 's1', null, 'domains') },
     { id: 'd90', w: 1, stretch: true, html: kpi(tr('dom.k_90'), tn('tb.u.domain', n90), nOff ? tn('dom.n_off', nOff) : tr('dom.all_auto'), 's1' + (nOff ? ' red' : n90 ? ' amber' : ''), null, 'cal') },
     { id: 'noprice', w: 1, stretch: true, html: kpi(tr('dom.k_noprice'), tn('tb.u.domain', noPrice), noPrice ? tr('dom.noprice_note') : tr('dom.all_priced'), 's1' + (noPrice ? ' amber' : ''), null, 'alert') }];
