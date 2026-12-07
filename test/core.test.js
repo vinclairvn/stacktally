@@ -357,3 +357,32 @@ test('safeUrl only lets web pages and our own evidence files through', () => {
   assert.equal(core.safeUrl('imports/2026/inv.png'), 'imports/2026/inv.png');
   for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'file:///c:/x', 'imports/../.env', '//evil.com', null]) assert.equal(core.safeUrl(bad), null, String(bad));
 });
+
+test('validate rejects a bad money currency; formatMoney never throws on one', () => {
+  const db = seed();
+  db.subscriptions[0].price.currency = 'US';
+  const v = core.validate(db);
+  assert.ok(v.errors.some((e) => e.code === 'bad_currency' && e.params.field === 'price' && /subscriptions/.test(e.at)));
+  for (const cur of ['US', 'dollars', '', 'ZZZZ']) {
+    assert.doesNotThrow(() => core.formatMoney(1234.5, cur));
+    assert.doesNotThrow(() => core.formatMoney(5e7, cur, { compact: true }));
+  }
+  assert.equal(core.formatMoney(1234.5, 'US'), '1,234.50 US');
+  assert.equal(core.formatMoney(1234.5, 'USD'), '$1,234.50');
+});
+
+test('validate checks statementCloseDay, dueDay, expMonth and expYear on a payment method', () => {
+  const bad = (patch) => {
+    const db = seed(); Object.assign(db.paymentMethods[0], patch);
+    return core.validate(db).errors.filter((e) => /paymentMethods/.test(e.at)).map((e) => e.code + ':' + (e.params.field || ''));
+  };
+  assert.deepEqual(bad({ statementCloseDay: '20' }), ['bad_day_of_month:statementCloseDay']);
+  assert.deepEqual(bad({ dueDay: 32 }), ['bad_day_of_month:dueDay']);
+  assert.deepEqual(bad({ dueDay: 0 }), ['bad_day_of_month:dueDay']);
+  assert.deepEqual(bad({ dueDay: 1.5 }), ['bad_day_of_month:dueDay']);
+  assert.deepEqual(bad({ expMonth: 13 }), ['bad_exp_month:']);
+  assert.deepEqual(bad({ expMonth: '12' }), ['bad_exp_month:']);
+  assert.deepEqual(bad({ expYear: 28 }), ['bad_exp_year:']);
+  assert.deepEqual(bad({ expYear: '2028' }), ['bad_exp_year:']);
+  assert.deepEqual(bad({ statementCloseDay: null, dueDay: 31, expMonth: 12, expYear: 2028 }), []);
+});

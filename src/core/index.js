@@ -308,15 +308,20 @@ var core = (function () {
     var key = [loc, cur, bare ? 1 : 0, minFrac, maxFrac].join('|');
     return nfCache[key] || (nfCache[key] = new Intl.NumberFormat(loc, bare ? { minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac } : { style: 'currency', currency: cur, minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac }));
   }
+  // A currency code Intl rejects (not 3 letters): "<amount> <CODE>" instead of a thrown RangeError.
+  function unknownCurrencyText(n, cur, loc, digits) {
+    return numberFormat(loc, null, true, digits, digits).format(roundDecimal(n, digits)) + ' ' + String(cur);
+  }
   function formatMoney(n, cur, o) {
     o = o || {};
     if (typeof n !== 'number' || isNaN(n)) return '—';
     var loc = o.locale || 'en-US', digits = currencyDigits(cur), a = Math.abs(n), u = o.units || UNITS_EN;
     var min = o.min != null ? o.min : (digits === 0 ? 1e6 : 1e4);
     var div = !o.compact || a < min ? 1 : a >= 1e9 ? 1e9 : a >= 1e6 ? 1e6 : 1e3;
-    if (div === 1) { var f = o.bare ? 0 : digits; return numberFormat(loc, cur, o.bare, f, f).format(roundDecimal(n, f)); }
+    if (div === 1) { var f = o.bare ? 0 : digits; try { return numberFormat(loc, cur, o.bare, f, f).format(roundDecimal(n, f)); } catch (e) { return unknownCurrencyText(n, cur, loc, digits); } }
     var places = div === 1e9 ? 2 : 1;
-    var parts = numberFormat(loc, cur, o.bare, 0, places).formatToParts(roundDecimal(n / div, places)), at = -1;
+    var parts; try { parts = numberFormat(loc, cur, o.bare, 0, places).formatToParts(roundDecimal(n / div, places)); } catch (e) { return unknownCurrencyText(n, cur, loc, digits); }
+    var at = -1;
     parts.forEach(function (p, i) { if (p.type === 'integer' || p.type === 'group' || p.type === 'decimal' || p.type === 'fraction') at = i; });
     return parts.map(function (p, i) { return p.value + (i === at ? (div === 1e9 ? u.b : div === 1e6 ? u.m : u.k) : ''); }).join('');
   }
@@ -326,7 +331,8 @@ var core = (function () {
   // The core never writes a sentence. The UI and the CLI turn a code into text in the user's language (key "err.<code>").
   var ERROR_CODES = ['meta_revision_missing', 'not_array', 'missing_id', 'duplicate_id', 'bad_id_prefix', 'missing_field', 'bad_enum', 'bad_pattern', 'dangling_ref', 'not_list',
     'bad_meta_status', 'missing_source', 'no_meta', 'bad_last4', 'bad_renew_decision', 'bad_date', 'bad_setting', 'secret_key', 'secret_value',
-    'bad_tracking', 'bad_tracking_custom', 'duplicate_tracking_group', 'unknown_tracking_group', 'dangling_group', 'bad_price_varies'];
+    'bad_tracking', 'bad_tracking_custom', 'duplicate_tracking_group', 'unknown_tracking_group', 'dangling_group', 'bad_price_varies',
+    'bad_currency', 'bad_day_of_month', 'bad_exp_month', 'bad_exp_year'];
   function issue(code, at, params) { return { code: code, at: at || null, params: params || {} }; }
   var SECRET_KEYS = /^(password|passwd|pass|pwd|cvv|cvc|pin|secret|token|accessToken|refreshToken|apiKey|api_key|cookie|sessionCookie|recoveryCode|recoveryCodes|privateKey|ssh|cardNumber|pan)$/i;
   var SECRET_VALUES = [
@@ -375,6 +381,15 @@ var core = (function () {
           if (r.priceVaries != null && typeof r.priceVaries !== 'boolean') errors.push(issue('bad_price_varies', at));
         }
         if (c === 'paymentMethods' && r.last4 != null && !/^\d{4}$/.test(String(r.last4))) errors.push(issue('bad_last4', at, { field: 'last4' }));
+        if (c === 'paymentMethods') {
+          ['statementCloseDay', 'dueDay'].forEach(function (f) { if (r[f] != null && !(Number.isInteger(r[f]) && r[f] >= 1 && r[f] <= 31)) errors.push(issue('bad_day_of_month', at, { field: f, value: JSON.stringify(r[f]).slice(0, 40) })); });
+          if (r.expMonth != null && !(Number.isInteger(r.expMonth) && r.expMonth >= 1 && r.expMonth <= 12)) errors.push(issue('bad_exp_month', at, { value: JSON.stringify(r.expMonth).slice(0, 40) }));
+          if (r.expYear != null && !(Number.isInteger(r.expYear) && r.expYear >= 1000 && r.expYear <= 9999)) errors.push(issue('bad_exp_year', at, { value: JSON.stringify(r.expYear).slice(0, 40) }));
+        }
+        if (c !== 'audit') Object.keys(r).forEach(function (f) {
+          var m = r[f];
+          if (f !== '_meta' && m && typeof m === 'object' && !Array.isArray(m) && m.amount != null && m.currency != null && !(typeof m.currency === 'string' && CURRENCY_RE.test(m.currency))) errors.push(issue('bad_currency', at, { field: f, value: JSON.stringify(m.currency).slice(0, 40) }));
+        });
         if (r.renewDecision != null && (c !== 'subscriptions' && c !== 'domains' || typeof r.renewDecision !== 'object' || ['keep', 'drop'].indexOf(r.renewDecision.value) < 0 || parseT(r.renewDecision.for) == null)) errors.push(issue('bad_renew_decision', at));
         if (c === 'transactions' && r.last4Snapshot != null && !/^\d{4}$/.test(String(r.last4Snapshot))) errors.push(issue('bad_last4', at, { field: 'last4Snapshot' }));
         ['nextRenewalAt', 'cancelsAt', 'expiresAt', 'autoRenewAt', 'registeredAt', 'observedAt', 'postedAt', 'txnAt', 'date', 'at', 'capturedAt'].forEach(function (f) {
