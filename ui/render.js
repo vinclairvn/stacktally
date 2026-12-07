@@ -1,0 +1,27 @@
+import { drawer } from './drawer.js';
+import { editor } from './editor.js';
+import { shell, welcome } from './shell.js';
+import { $app, LS, S, lfState } from './state.js';
+import { vAccounts } from './views/accounts.js';
+import { vAI } from './views/ai.js';
+import { vDomains } from './views/domains.js';
+import { vLedger } from './views/ledger.js';
+import { vProjects } from './views/projects.js';
+import { vSettings } from './views/settings.js';
+import { vSubs } from './views/subs.js';
+import { vToday } from './views/today.js';
+import { vVerify } from './views/verify.js';
+
+// ---------- render ----------
+export var VIEWS = { today: vToday, ai: vAI, accounts: vAccounts, subs: vSubs, domains: vDomains, ledger: vLedger, projects: vProjects, verify: vVerify, settings: vSettings };
+export var ALIAS = { cards: 'ledger', txns: 'ledger' };
+export function render() {
+  var active = document.activeElement, keepId = active && active.id && active.tagName === 'INPUT' && active.type !== 'checkbox' ? active.id : null, caret = keepId ? active.selectionStart : 0;
+  var scrollY = window.scrollY, dscroll = document.querySelector('.drawer-b') ? document.querySelector('.drawer-b').scrollTop : 0;
+  if (!S.db) { $app.innerHTML = '<div class="content">' + welcome() + '</div>'; return; }
+  S._todo = null; S.tbls = {};
+  $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + editor();
+  if (keepId) { var q = document.getElementById(keepId); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
+  window.scrollTo(0, scrollY); var db = document.querySelector('.drawer-b'); if (db) db.scrollTop = dscroll;
+}
+export function route() { var v = (location.hash.match(/^#\/(\w+)/) || [])[1]; if (v === 'txns') { lfState().unm = true; } if (v === 'cards') { lfState(); } v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today'; localStorage.setItem(LS.view, S.view); S.drawer = null; render(); window.scrollTo(0, 0); }

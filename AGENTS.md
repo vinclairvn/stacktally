@@ -33,7 +33,7 @@ Always work against the demo workspace, never a real one.
 | HTTP server, API, Host/Origin/token checks | `src/server/server.js` |
 | CLI commands | `bin/stacktally.js` |
 | Demo workspace builder | `src/demo.js` |
-| UI (vanilla JS and CSS) | `ui/index.html`, `ui/app.js`, `ui/app.css` |
+| UI (vanilla JS and CSS) | `ui/index.html`, `ui/boot.js`, `ui/app.js` (bootstrap), `ui/app.css`; modules: `ui/state.js` (shared state `S`), `ui/render.js`, `ui/shell.js`, `ui/events.js`, `ui/drawer.js`, `ui/editor.js`, `ui/lib/` (dom, format, records, chips, logos, api, table, chart, todo, claude), `ui/views/` (one file per page) |
 | Brand, provider logos, fonts | `assets/` |
 | Tests | `test/*.test.js` |
 | Release guard | `scripts/check-clean.js` |
@@ -52,7 +52,7 @@ Always work against the demo workspace, never a real one.
 - Add no dependency without asking first. The zero-dependency promise is part of the product.
 - The core is the only copy of money, date, FX, validation and risk logic. UI, server, CLI and tests import it. Do not re-implement any of it elsewhere.
 - No DOM and no file or network access in `src/core/`.
-- Text printed by the CLI, the server API, the store, the logo tools and the release guard lives in `src/i18n/cli.js`, in English and Vietnamese together (a test checks both have the same keys). The web UI is Vietnamese only for now; do not translate `ui/app.js` piecemeal. Language: workspace `settings.lang`, else `STACKTALLY_LANG`, else `en`.
+- Text printed by the CLI, the server API, the store, the logo tools and the release guard lives in `src/i18n/cli.js`, in English and Vietnamese together (a test checks both have the same keys). The web UI is Vietnamese only for now; do not translate the `ui/` modules piecemeal. Language: workspace `settings.lang`, else `STACKTALLY_LANG`, else `en`.
 - A schema change goes in `SPEC`, with a migration if old files would break, a test, and a `CHANGELOG.md` line.
 - Read the code before you change it. Run the tests before you say it works.
 

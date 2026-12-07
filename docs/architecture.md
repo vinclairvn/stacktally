@@ -21,7 +21,7 @@ stacktally is a small Node.js program (Node 22 or newer, no dependencies) that s
 | CLI | `bin/stacktally.js` | Parses commands, calls core and store, or sends writes to the running server. |
 | Messages | `src/i18n/cli.js` | The text of the CLI, the server API, the store, the logo tools and the release guard, in English and Vietnamese. Language: workspace `settings.lang`, else `STACKTALLY_LANG`, else `en`. |
 | Demo | `src/demo.js` | Builds the fictional workspace for `stacktally demo`, tests and screenshots. Refuses a folder with real data. |
-| UI | `ui/index.html`, `ui/boot.js`, `ui/app.js`, `ui/app.css` | Vanilla JS and CSS, no framework, no build step. `boot.js` imports the core in the browser and sets `window.core`. The UI text is Vietnamese for now. |
+| UI | `ui/index.html`, `ui/boot.js`, `ui/app.js`, `ui/app.css`, `ui/lib/`, `ui/views/` | Vanilla JS and CSS, no framework, no build step. Plain ES modules the browser imports: `boot.js` imports the core and sets `window.core`, then `app.js` (bootstrap) pulls in the rest. Shared state `S` lives in `ui/state.js`; one file per page in `ui/views/`; helpers in `ui/lib/`. The UI text is Vietnamese for now. |
 
 The core is a single file written as an IIFE with an ES module export at the end. The server serves it to the browser as `/core.js`, so the UI, the server, the CLI and the tests all run the same copy of the money, date and validation logic.
 
@@ -85,6 +85,7 @@ Static routes (GET only; anything else gets 405):
 | `/` and `/index.html` | `ui/index.html` (sets the session cookie) |
 | `/boot.js` | `ui/boot.js` |
 | `/app.js` | `ui/app.js` |
+| `/<name>.js`, `/lib/<name>.js`, `/views/<name>.js` | the same path under `ui/` (name is `a-z0-9-` only, so no path leaves `ui/`) |
 | `/app.css` | `ui/app.css` |
 | `/core.js` | `src/core/index.js` |
 | `/assets/*` | files under `assets/` (brand, fonts, bundled logos) |
