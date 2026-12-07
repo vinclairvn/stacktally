@@ -1,6 +1,7 @@
 import { drawer } from './drawer.js';
 import { editor } from './editor.js';
-import { shell, welcome } from './shell.js';
+import { updateMeta } from './lib/pagemeta.js';
+import { shell, tabState, welcome } from './shell.js';
 import { $app, LS, S, lfState } from './state.js';
 import { vAccounts } from './views/accounts.js';
 import { vAI } from './views/ai.js';
@@ -18,10 +19,11 @@ export var ALIAS = { cards: 'ledger', txns: 'ledger' };
 export function render() {
   var active = document.activeElement, keepId = active && active.id && active.tagName === 'INPUT' && active.type !== 'checkbox' ? active.id : null, caret = keepId ? active.selectionStart : 0;
   var scrollY = window.scrollY, dscroll = document.querySelector('.drawer-b') ? document.querySelector('.drawer-b').scrollTop : 0;
-  if (!S.db) { $app.innerHTML = '<div class="content">' + welcome() + '</div>'; return; }
+  if (!S.db) { $app.innerHTML = '<div class="content">' + welcome() + '</div>'; document.title = 'stacktally'; return; }
   S._todo = null; S.tbls = {};
   $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + editor();
   if (keepId) { var q = document.getElementById(keepId); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
+  var tab = tabState(); updateMeta(S.view, tab.n, tab.red);
   window.scrollTo(0, scrollY); var db = document.querySelector('.drawer-b'); if (db) db.scrollTop = dscroll;
 }
 export function route() { var v = (location.hash.match(/^#\/(\w+)/) || [])[1]; if (v === 'txns') { lfState().unm = true; } if (v === 'cards') { lfState(); } v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today'; localStorage.setItem(LS.view, S.view); S.drawer = null; render(); window.scrollTo(0, 0); }
