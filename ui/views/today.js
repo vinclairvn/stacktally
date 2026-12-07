@@ -1,12 +1,12 @@
 import { arrange } from '../arrange.js';
 import { dueChip, pmChip } from '../lib/chips.js';
 import { blk, h, ic, kpi, lrow, okLine, pageHead, sectionHead, shLink } from '../lib/dom.js';
-import { approx, fmtDate, fmtMoney, fmtRep, fmtShort, groupBy, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
+import { approx, fmtDate, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoOf, provTile } from '../lib/logos.js';
 import { railBlocks } from '../lib/rail.js';
 import { isEmptyWorkspace } from '../lib/setup.js';
-import { budgetName, counts, get, hintText, label, origCell, repCell } from '../lib/records.js';
+import { budgetName, counts, get, hintText, origCell, repCell, verifyGroups } from '../lib/records.js';
 import { todoGroups } from '../lib/todo.js';
 import { L, S } from '../state.js';
 
@@ -32,7 +32,7 @@ export function vToday() {
   // The charges after the chosen window (muted, up to 8; ui/lib/rail.js drops the last ones until the hero is as tall as the column beside it) fill the hero's lower part with real data; the total sits at the bottom.
   var winEnd = t + S.upDays * core.DAY, later = core.renewals(S.db, t, t + 400 * core.DAY).filter(function (e) { return e.at >= winEnd && e.kind !== 'overdue' && e.kind !== 'cancels' && !(e.money && e.money.amount === 0); }).slice(0, 8);
   var lcol = core.convertColumn(S.db, later.map(moneyOf), reportCurrency(), null);
-  var COLS = '<colgroup><col><col style="width:96px"><col style="width:84px"><col style="width:88px"><col style="width:92px"><col style="width:130px"></colgroup>';
+  var COLS = '<colgroup><col><col style="width:90px"><col style="width:108px"><col style="width:84px"><col style="width:88px"><col style="width:116px"></colgroup>';
   hero += '<div class="upt-body">' + (rows.length ? '<div class="tbl-wrap"><table class="t upt-t">' + COLS + '<thead><tr><th></th><th>' + tr('col.date') + '</th><th></th><th class="r">' + tr('col.original') + '</th><th class="r">' + h(tr('col.in_report', { cur: reportCurrency() })) + '</th><th>' + tr('col.card') + '</th></tr></thead><tbody>' +
     shown.map(function (e) { var fi = future.indexOf(e); return renewalRow(e, fi >= 0 ? col.rows[fi] : null, fi === 0); }).join('') +
     (allShown ? '' : '<tr class="more"><td colspan="6"><button class="linkbtn" data-act="upall">' + tn('today.see_more', rows.length - LIMIT) + '</button></td></tr>') + '</tbody></table></div>' : okLine(tr('today.none_in', { n: S.upDays }))) +
@@ -49,8 +49,9 @@ export function vToday() {
   var lastG = null, todo = sectionHead('list', tr('today.todo'), tasks, tasks ? (red ? 'red' : 'amber') : 'green') + (flat.length ? '<div class="tg">' + (S.todoAll.all ? flat : flat.slice(0, 3)).map(function (x) { var hd = x.g !== lastG ? '<div class="tg-h">' + ic(x.g.icon) + '<b>' + h(x.g.title) + '</b><span class="cnt sm ' + x.g.tone + '">' + x.g.items.length + '</span></div>' : ''; lastG = x.g; return hd + x.it; }).join('') +
     (flat.length > 3 ? '<button class="linkbtn" data-act="todoall" data-v="all">' + (S.todoAll.all ? tr('today.collapse') : tn('today.see_more_tasks', flat.length - 3)) + '</button>' : '') + '</div>' : '');
   if (c.unmatched) todo += '<div class="vline"><span>' + tn('today.unmatched', c.unmatched) + '</span><a class="btn sm" href="#/txns">' + tr('today.match_in_ledger') + '</a></div>';
-  if (vq.length) { var vg = groupBy(vq, function (x) { var pv = x.c === 'domains' ? x.rec.registrarId : x.rec.providerId; return pv || (x.c + ':' + x.rec.id); });
-    todo += '<div class="vline"><span>' + h(tr('today.verify_line', { rows: vq.length, n: vg.length })) + '</span><span class="logos">' + vg.slice(0, 6).map(function (g) { var pv = get('providers', g[0]); return '<span class="pchip">' + (pv ? provTile(pv.id) : logoOf(g[1][0].c, g[1][0].rec)) + h(pv ? pv.name.replace(' API Platform', '').replace(' Registrar', '') : label(g[1][0].c, g[1][0].rec)) + '</span>'; }).join('') + '</span><a class="btn sm" href="#/verify">' + tr('today.verify') + '</a></div>'; }
+  // one chip per name: a provider and its plans (Netflix the provider, Netflix the plan) are one chip, never two
+  if (vq.length) { var vg = verifyGroups(vq);
+    todo += '<div class="vline"><span>' + h(tr('today.verify_line', { rows: vq.length, n: vg.length })) + '</span><span class="logos">' + vg.slice(0, 6).map(function (g) { return '<span class="pchip">' + (g.pv ? provTile(g.pv.id) : logoOf(g.items[0].c, g.items[0].rec)) + h(g.name) + '</span>'; }).join('') + '</span><a class="btn sm" href="#/verify">' + tr('today.verify') + '</a></div>'; }
   if (!tasks) todo += okLine();
   var hints = core.savingsHints(S.db), hs = hints.filter(function (x) { return x.kind !== 'no_website'; }), nNoWeb = hints.length - hs.length;
   var save = sectionHead('trend', tr('today.savings'), hs.length || null, hs.length ? 'amber' : '', shLink('#/subs', tr('nav.subs')), null, 'save') +

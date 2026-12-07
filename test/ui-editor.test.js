@@ -24,10 +24,12 @@ function dbWith(extra) {
 test('the currency list: stored currency first, then report currency, rate table, common ones, no repeats', () => {
   S.db = dbWith([{ op: 'setting', key: 'fx', value: [{ date: '2026-12-01', EUR_USD: 1.08, CHF_USD: 1.1, source: 't' }] }]);
   F.setReportCurrency('USD');
-  assert.deepEqual(E.currencyList('GBP'), ['GBP', 'USD', 'CHF', 'EUR', 'VND', 'JPY']);
-  assert.deepEqual(E.currencyList(null), ['USD', 'CHF', 'EUR', 'GBP', 'VND', 'JPY']);
+  const common = ['EUR', 'JPY', 'CAD', 'AUD', 'CHF', 'SGD', 'VND'];
+  assert.deepEqual(E.currencyList('GBP'), ['GBP', 'USD'].concat(common), 'the common ones come before the rate table (EUR and CHF are in both)');
+  assert.deepEqual(E.currencyList(null), ['USD', 'EUR', 'GBP'].concat(common.slice(1)));
   F.setReportCurrency('VND');
-  assert.deepEqual(E.currencyList('USD').slice(0, 3), ['USD', 'VND', 'CHF']);
+  assert.deepEqual(E.currencyList('NOK').slice(0, 4), ['NOK', 'VND', 'USD', 'EUR']);
+  assert.deepEqual(E.currencyList('USD').slice(0, 3), ['USD', 'VND', 'EUR']);
   assert.equal(new Set(E.currencyList('EUR')).size, E.currencyList('EUR').length);
   F.setReportCurrency('USD');
 });
@@ -79,4 +81,15 @@ test('"+ New provider…": the provider is upserted first, then the plan points 
   assert.ok(!db.providers.some((p) => np2.ops.some((o) => o.id === p.id)));
   // no name = refused
   assert.equal(E.newProviders({ providerId: E.NEW_PROV }, new FormData({ 'providerId.newname': '  ' }), 'n').bad, true);
+});
+
+test('the verify chips on Today: one per name, a provider and its plan are one', async () => {
+  const R = await import('../ui/lib/records.js');
+  S.db = dbWith([{ op: 'upsert', c: 'subscriptions', id: 'sub_n', set: { name: 'Alpha Plus', providerId: 'prov_a', status: 'active', cycle: 'monthly' }, ev: 'ev_ui_manual' },
+    { op: 'upsert', c: 'subscriptions', id: 'sub_o', set: { name: 'Alpha Max', providerId: 'prov_a', status: 'active', cycle: 'monthly' }, ev: 'ev_ui_manual' }]);
+  S._ix = null;
+  const q = [{ c: 'providers', rec: S.db.providers[0], reasons: [] }, { c: 'subscriptions', rec: S.db.subscriptions[0], reasons: [] }, { c: 'subscriptions', rec: S.db.subscriptions[1], reasons: [] }];
+  const g = R.verifyGroups(q);
+  assert.equal(g.length, 1); assert.equal(g[0].name, 'Alpha'); assert.equal(g[0].items.length, 3); assert.equal(g[0].pv.id, 'prov_a');
+  assert.deepEqual(R.verifyGroups([]).map((x) => x.name), []);
 });

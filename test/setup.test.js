@@ -92,7 +92,7 @@ function fullDraft() {
   return { c, d, pets };
 }
 
-test('the setup operations pass validate and carry the source "typed in setup", status unverified', () => {
+test('the setup operations pass validate and carry the source "typed by you in setup", status verified', () => {
   const { c, d, pets } = fullDraft();
   const ops = S.buildSetupOps(d, c), res = core.applyOps(c.db, ops, 'ui'), v = core.validate(res.db);
   assert.deepEqual(v.errors, []);
@@ -106,9 +106,9 @@ test('the setup operations pass validate and carry the source "typed in setup", 
   assert.equal(db.settings.onboarded, '2026-12-07');
   assert.equal(db.subscriptions.length, 4);
   const net = db.subscriptions.find((s) => s.name === 'Netflix'), elec = db.subscriptions.find((s) => s.name === 'electricity'), dog = db.subscriptions.find((s) => s.name === 'Dog food box');
-  assert.equal(net._meta.status, 'unverified');
+  assert.equal(net._meta.status, 'verified');
   assert.deepEqual(net._meta.sources, ['ev_setup']);
-  assert.equal(net._meta.fields.price.status, 'unverified');
+  assert.equal(net._meta.fields.price.status, 'verified');
   assert.equal(net.nextRenewalAt, '2027-01-03', 'a template date is counted from today');
   assert.equal(net.paymentMethodId, db.paymentMethods[0].id);
   assert.equal(elec.priceVaries, true);
@@ -118,7 +118,10 @@ test('the setup operations pass validate and carry the source "typed in setup", 
   const pm = db.paymentMethods[0];
   assert.deepEqual([pm.label, pm.network, pm.last4, pm.expMonth, pm.expYear], ['Everyday Visa', 'visa', '4242', 9, 2028]);
   assert.deepEqual(secretFree(ops), [], 'no field named like a secret');
-  assert.equal(ops.filter((o) => o.op === 'upsert').every((o) => o.c === 'evidence' || o.status === 'unverified'), true);
+  assert.equal(ops.filter((o) => o.op === 'upsert').every((o) => o.c === 'evidence' || o.status === 'verified'), true);
+  assert.equal(db.evidence[0].ref, 'setup.ev_ref', 'the source says the person typed it');
+  // the records are the person's own input: nothing of them waits in the verify queue, and Today has no "verify" chip to show
+  assert.deepEqual(core.verificationQueue(db, NOW).map((x) => x.c + ':' + x.rec.id), []);
   // the wizard is over: nothing sets it up again
   assert.equal(S.needsSetup(db), false);
   // every record the plans point to is there
@@ -262,4 +265,82 @@ test('dates typed in the setup rows are read the way the app language writes the
   assert.equal(S.parseDateText('7.1.27', 'vi'), '2027-01-07');
   for (const bad of ['', 'soon', '31/02/2026', '32/1/2026', '00/00/0000', 'Dec 40, 2026', '1/1/1999']) assert.equal(S.parseDateText(bad, 'en'), null, bad);
   assert.equal(S.parseDateText('Dec 7, 2026', 'vi'), null, 'vi does not guess month names');
+});
+
+test('common currencies come first, once each; the time zone label hides the inverted Etc names', () => {
+  const g = S.currencyGroups('USD', []);
+  assert.deepEqual(g.common.slice(0, 9), ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'SGD', 'VND']);
+  assert.equal(new Set(g.common.concat(g.other)).size, g.common.length + g.other.length, 'no currency twice');
+  assert.ok(g.other.every((c) => !g.common.includes(c)));
+  const k = S.currencyGroups('KRW', ['NOK', 'USD']);
+  assert.deepEqual(k.common, ['KRW', 'USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'SGD', 'VND', 'NOK'], 'the suggested one first, the rate table last in the common group');
+  assert.equal(S.tzLabel('Etc/GMT-7', 420), 'UTC+07:00');
+  assert.equal(S.tzLabel('Asia/Ho_Chi_Minh', 420), 'Asia/Ho_Chi_Minh');
+  assert.equal(S.tzLabel('', -300), 'UTC-05:00');
+});
+
+test('the catalog: about 80 services, 4 to 6 tiles per group where there are that many, every logo a slug, every name or key present', () => {
+  const all = Object.values(T.TEMPLATES).flat();
+  assert.ok(all.length >= 60 && all.length <= 90, 'catalog size ' + all.length);
+  for (const g of ['apps', 'ai', 'bills']) { const n = T.topOf(g).length; assert.ok(n >= 4 && n <= 6, g + ' shows ' + n + ' tiles'); }
+  for (const g of Object.keys(T.TEMPLATES)) assert.ok(T.topOf(g).length <= 6 && T.topOf(g).length >= 1, g);
+  for (const x of all) { if (x.logo) assert.match(x.logo, /^[a-z0-9]+$/, x.id + ' logo slug'); assert.ok(x.usd > 0, x.id + ' has a typical price'); }
+  const slugs = new Set(all.map((x) => x.logo));
+  for (const s of ['netflix', 'spotify', 'youtube', 'icloud', 'googleone', 'microsoft', 'perplexity', 'googlegemini', 'notion', 'canva', 'adobe', 'dropbox', 'figma', 'github', 'duolingo', 'amazonprime', 'disneyplus', 'applemusic', 'audible', 'grammarly', 'slack', 'zoom', '1password', 'bitwarden', 'nordvpn', 'expressvpn', 'anthropic', 'google']) assert.ok(slugs.has(s), 'a template uses the logo ' + s);
+});
+
+test('search: starts-with first, then a word start, then contains; accents ignored; only the groups that are on', () => {
+  const nm = (x) => x.name || en[x.nameKey];
+  const names = (q, gs = ['apps', 'ai']) => T.searchTemplates(q, gs, nm).map((x) => x.name);
+  assert.equal(names('notion')[0], 'Notion');
+  assert.deepEqual(names(''), []);
+  assert.deepEqual(names('zzzz'), []);
+  const mus = names('mus');
+  assert.ok(mus.includes('Apple Music') && mus.indexOf('Apple Music') < mus.length, 'a word start matches');
+  const pl = names('pl'); assert.ok(pl.indexOf('PlayStation Plus') < pl.indexOf('Apple TV+') || !pl.includes('Apple TV+'), 'a name that starts with it comes before one that only contains it');
+  assert.deepEqual(names('pet insurance'), [], 'insurance is off: no suggestion from it');
+  assert.deepEqual(names('pet insurance', ['insurance']), ['Pet insurance'].map(() => en['tpl.pet_ins']));
+  assert.equal(T.fold('Điện  Thoại'), 'dien thoai');
+  assert.ok(T.searchTemplates('x', ['apps', 'ai', 'bills'], nm, 3).length <= 3);
+  assert.equal(T.searchTemplates('claude', ['ai'], nm)[0].tpl.group, 'ai');
+});
+
+test('typing in the search box: a suggestion adds its plan once; text with no match adds a plain row with that exact name', () => {
+  const c = ctx(), d = S.newDraft(c); d.currency = 'USD';
+  const n = T.findTemplate('notion');
+  let r = S.addFromTemplate(d, n, 'Notion', c);
+  assert.equal(d.rows.length, 1); assert.equal(r.row.tpl, 'notion'); assert.equal(r.row.amount, 10); assert.equal(r.row.typical, true);
+  r = S.addFromTemplate(d, n, 'Notion', c); assert.ok(r.have && d.rows.length === 1, 'the same plan twice adds nothing');
+  r = S.addTyped(d, '  Pet insurance ', c);
+  assert.equal(r.row.name, 'Pet insurance'); assert.equal(r.row.tpl, null); assert.equal(r.row.group, 'apps', 'no current group of its own: apps');
+  assert.deepEqual(S.addTyped(d, 'pet INSURANCE', c).have, d.rows[1], 'the same name is not added twice');
+  assert.deepEqual(S.addTyped(d, '   ', c), {});
+  // the current group is the one of the plan added last, when it is on
+  S.toggleGroup(d, 'insurance'); S.addFromTemplate(d, T.findTemplate('pet-insurance'), 'Pet insurance 2', c);
+  assert.equal(S.currentGroup(d), 'insurance');
+  assert.equal(S.addTyped(d, 'Dental plan', c).row.group, 'insurance');
+  S.toggleGroup(d, 'insurance'); assert.equal(S.currentGroup(d), 'apps', 'a group switched off is not current');
+  // a typed row in a group is saved in that group's category, so it lands in the group it was typed into
+  d.groups.push('bills'); const b = S.addTyped(Object.assign(d, { curGroup: 'bills' }), 'Parking', c).row; assert.equal(b.group, 'bills');
+  d.done = { 4: true }; const res = core.applyOps(core.emptyDb(), S.buildSetupOps(d, c), 'ui');
+  assert.equal(core.groupOfPlan(res.db.subscriptions.find((x) => x.name === 'Parking')), 'bills');
+  assert.deepEqual(core.validate(res.db).errors, []);
+});
+
+test('a fresh setup leaves nothing to verify, and the to-do list has no verify chip for the providers and plans it made', () => {
+  const c = ctx(), d = S.newDraft(c); d.currency = 'USD'; d.done = { 2: true, 3: true, 4: true, 5: true };
+  for (const id of ['netflix', 'spotify']) { const tp = T.findTemplate(id); d.rows.push(S.templateRow(tp, tp.name, c, 'USD')); }
+  d.rows.push(Object.assign(S.blankRow('apps', c, 'USD', 1), { name: 'Pet insurance' }));
+  d.cards.push({ id: 'c1', label: 'Visa', network: 'visa', last4: '4242', expMonth: 9, expYear: 2028 });
+  const db = core.applyOps(c.db, S.buildSetupOps(d, c), 'ui').db;
+  assert.equal(db.providers.length, 3); assert.equal(db.subscriptions.length, 3);
+  assert.deepEqual(core.verificationQueue(db, NOW), []);
+  for (const r of [].concat(db.providers, db.subscriptions, db.paymentMethods)) assert.equal(r._meta.status, 'verified', r.id);
+  const ev = db.evidence[0]; assert.equal(ev.type, 'manual'); assert.equal(ev.ref, 'setup.ev_ref');
+});
+
+test('the new setup text exists in both languages and a typed-by-you source', () => {
+  for (const k of ['wz.search_ph', 'wz.sug_add', 'wz.sug_added', 'wz.sug_have', 'wz.sug_none', 'setup.ev_ref']) { assert.ok(en[k] && vi[k], k); }
+  assert.match(en['setup.ev_ref'], /typed by you/i);
+  assert.ok(!('ai.accounts' in en) && !('ai.accounts' in vi));
 });

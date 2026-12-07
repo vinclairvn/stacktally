@@ -1,4 +1,4 @@
-import { findTemplate } from './templates.js';
+import { GROUP_CAT, findTemplate } from './templates.js';
 
 // ---------- first-run setup: when it shows, the draft it keeps, and the operations it writes ----------
 // No DOM here and no text: the wizard (ui/wizard.js) owns the screen and the words; the records go through the normal commit path (core.applyOps).
@@ -26,6 +26,17 @@ export function currencyForLocale(loc) {
   return REGION_CUR[region] || (EURO.indexOf(region) >= 0 ? 'EUR' : 'USD');
 }
 // The currencies the browser knows, with the suggested one and the ones already in the workspace's rate table first; "USD" is always there.
+// Currencies most people pay in: the main tier-1 economies plus VND. They lead every currency list; the rest follow A to Z.
+export var COMMON_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF', 'SGD', 'VND'];
+// { common, other }: common = the suggested one, the common list and the currencies already in the rate table; other = every other ISO code
+export function currencyGroups(suggested, extra) {
+  var ok = function (c, i, a) { return /^[A-Z]{3}$/.test(c) && a.indexOf(c) === i; };
+  var common = [suggested].concat(COMMON_CURRENCIES, extra || []).filter(ok), all = [];
+  try { all = Intl.supportedValuesOf('currency'); } catch (e) { all = []; }
+  return { common: common, other: all.filter(function (c) { return common.indexOf(c) < 0; }).filter(ok) };
+}
+// a time zone name worth showing: "Asia/Ho_Chi_Minh" yes, "Etc/GMT-7" (inverted sign, means UTC+7) no
+export function tzLabel(name, min) { return name && !/^(Etc\/|UTC$|GMT)/.test(name) ? name : offsetLabel(min); }
 export function currencyChoices(suggested, extra) {
   var all = []; try { all = Intl.supportedValuesOf('currency'); } catch (e) { all = []; }
   var first = [suggested].concat(extra || [], ['USD', 'EUR', 'GBP', 'VND']);
@@ -86,9 +97,24 @@ export function templateRow(tpl, name, ctx, currency) {
   return { key: tpl.id, tpl: tpl.id, group: tpl.group, cat: tpl.cat, name: name, amount: amount, currency: cur, typical: typical, approx: approx, hint: hint, cycle: tpl.cycle, date: isoDay(ctx.now + tpl.days * DAY), varies: tpl.varies === true, cardId: null };
 }
 export function blankRow(group, ctx, currency, n) {
-  return { key: 'x' + n, tpl: null, group: group, cat: null, name: '', amount: '', currency: currency || 'USD', typical: false, cycle: 'monthly', date: isoDay(ctx.now + 30 * DAY), varies: false, cardId: null };
+  return { key: 'x' + n, tpl: null, group: group, cat: GROUP_CAT[group] || null, name: '', amount: '', currency: currency || 'USD', typical: false, cycle: 'monthly', date: isoDay(ctx.now + 30 * DAY), varies: false, cardId: null };
 }
 function roundTo(n, cur) { var k = Math.pow(10, core.currencyDigits(cur)); return Math.round(n * k) / k; }
+// ---------- the search box of step 4: adding a plan by typing ----------
+// The group a typed plan goes to: the group of the plan added last, else Apps, else the first group that is on.
+export function currentGroup(d) { var ids = groupIds(d); return d.curGroup && ids.indexOf(d.curGroup) >= 0 ? d.curGroup : ids.indexOf('apps') >= 0 ? 'apps' : ids[0] || 'apps'; }
+function hasName(d, name) { var n = String(name).trim().toLowerCase(); return d.rows.some(function (r) { return String(r.name || '').trim().toLowerCase() === n; }); }
+// A suggestion picked: the plan is added as a template row. { have } when it is already in the list, else { row }.
+export function addFromTemplate(d, tpl, name, ctx) {
+  var old = d.rows.find(function (r) { return r.key === tpl.id; }); if (old) return { have: old };
+  var row = templateRow(tpl, name, ctx, d.currency); d.rows.push(row); d.curGroup = row.group; return { row: row };
+}
+// Text that matches nothing: a plain row with exactly that name, in the current group. { have } or { row }; nothing typed gives {}.
+export function addTyped(d, text, ctx) {
+  var name = String(text || '').trim().slice(0, 80); if (!name) return {};
+  var old = hasName(d, name) ? d.rows.find(function (r) { return String(r.name || '').trim().toLowerCase() === name.toLowerCase(); }) : null; if (old) return { have: old };
+  d.seq = (d.seq || 0) + 1; var row = blankRow(currentGroup(d), ctx, d.currency, d.seq); row.name = name; d.rows.push(row); return { row: row };
+}
 export function templateOf(row) { return row.tpl ? findTemplate(row.tpl) : null; }
 
 // "09/28" or "9/2028" -> { m: 9, y: 2028 }; anything else is null
@@ -134,7 +160,7 @@ export function cardFromForm(f, netName) {
 }
 
 // ---------- the operations ----------
-// Every record carries status "unverified" and the source "typed in setup" (ev_setup). Ids never take an existing one: a second run adds, it does not overwrite.
+// Every record is the person's own input: status "verified" (so none of them waits in the verify queue) and the source "typed by you in setup" (ev_setup, a manual source). Ids never take an existing one: a second run adds, it does not overwrite.
 // opt.forceCurrency: build as if the report currency were this one (the footer total of step 4).
 export function buildSetupOps(d, ctx, opt) {
   opt = opt || {};
@@ -150,20 +176,20 @@ export function buildSetupOps(d, ctx, opt) {
   if (d.done[5]) d.cards.forEach(function (c, i) {
     var id = uniq('paymentMethods', 'pm_' + slugOf(c.label));
     cardIds[c.id != null ? c.id : i] = id;
-    ops.push({ op: 'upsert', c: 'paymentMethods', id: id, set: { label: c.label, network: c.network, last4: c.last4 || null, expMonth: c.expMonth || null, expYear: c.expYear || null, status: 'active' }, ev: ev, status: 'unverified', note: T('setup.note') });
+    ops.push({ op: 'upsert', c: 'paymentMethods', id: id, set: { label: c.label, network: c.network, last4: c.last4 || null, expMonth: c.expMonth || null, expYear: c.expYear || null, status: 'active' }, ev: ev, status: 'verified', note: T('setup.note') });
   });
   if (d.done[4]) d.rows.filter(function (r) { return String(r.name || '').trim() && d.groups.indexOf(r.group) >= 0; }).forEach(function (r) {
     var name = String(r.name).trim().slice(0, 80), cust = d.custom.some(function (c) { return c.id === r.group; });
     var pv = (db.providers || []).find(function (p) { return String(p.name).toLowerCase() === name.toLowerCase(); }), provId = pv ? pv.id : null;
-    if (!provId) { provId = uniq('providers', 'prov_' + slugOf(name)); ops.push({ op: 'upsert', c: 'providers', id: provId, set: { name: name, kind: r.cat === 'ai' ? 'ai' : 'other' }, ev: ev, status: 'unverified', note: T('setup.note') }); }
-    var amt = Number(r.amount), set = { name: name, providerId: provId, category: cust ? 'other' : r.cat, scope: 'personal', status: 'active', cycle: r.cycle, autoRenew: true };
+    if (!provId) { provId = uniq('providers', 'prov_' + slugOf(name)); ops.push({ op: 'upsert', c: 'providers', id: provId, set: { name: name, kind: r.cat === 'ai' ? 'ai' : 'other' }, ev: ev, status: 'verified', note: T('setup.note') }); }
+    var amt = Number(r.amount), set = { name: name, providerId: provId, category: cust ? 'other' : r.tpl ? r.cat : (GROUP_CAT[r.group] || r.cat), scope: 'personal', status: 'active', cycle: r.cycle, autoRenew: true };
     if (cust) set.groupId = r.group;
     var fs = {};
-    if (r.amount !== '' && r.amount != null && isFinite(amt) && amt >= 0) { set.price = { amount: amt, currency: r.currency }; fs.price = 'unverified'; }
-    if (core.parseT(r.date) != null) { set.nextRenewalAt = r.date; fs.nextRenewalAt = 'unverified'; }
+    if (r.amount !== '' && r.amount != null && isFinite(amt) && amt >= 0) { set.price = { amount: amt, currency: r.currency }; fs.price = 'verified'; }
+    if (core.parseT(r.date) != null) { set.nextRenewalAt = r.date; fs.nextRenewalAt = 'verified'; }
     if (r.varies) set.priceVaries = true;
     var pm = r.cardId != null && d.done[5] ? cardIds[r.cardId] : null; if (pm) set.paymentMethodId = pm;
-    ops.push({ op: 'upsert', c: 'subscriptions', id: uniq('subscriptions', 'sub_' + slugOf(name)), set: set, ev: ev, status: 'unverified', fieldStatus: fs, note: T('setup.note') });
+    ops.push({ op: 'upsert', c: 'subscriptions', id: uniq('subscriptions', 'sub_' + slugOf(name)), set: set, ev: ev, status: 'verified', fieldStatus: fs, note: T('setup.note') });
   });
   if (d.done[5]) {
     if (d.days.length) ops.push({ op: 'setting', key: 'alertDays', value: REMIND_DAYS.filter(function (x) { return d.days.indexOf(x) >= 0; }), note: T('setup.note') });

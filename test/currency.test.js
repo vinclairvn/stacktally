@@ -195,3 +195,12 @@ test('formatMoney: one formatter, Intl styles, short forms carry the currency', 
   assert.equal(core.formatMoney(2500000, 'VND', { compact: true, bare: true }), '2.5M');
   assert.equal(core.formatMoney(null, 'USD'), '—');
 });
+
+test('formatMoney writes the narrow symbol: "$" and not "US$" in Vietnamese; a currency Intl does not know still prints', () => {
+  assert.equal(core.formatMoney(11.99, 'USD', { locale: 'vi-VN' }), '11,99' + NB + '$');
+  assert.equal(core.formatMoney(11.99, 'USD', { locale: 'en-US' }), '$11.99');
+  assert.equal(core.formatMoney(25990, 'VND', { locale: 'vi-VN' }), '25.990' + NB + '₫');
+  assert.equal(core.formatMoney(5, 'EUR', { locale: 'vi-VN' }), '5,00' + NB + '€');
+  assert.equal(core.formatMoney(1234.5, 'USD', { locale: 'vi-VN', bare: true }), '1.235', 'bare stays a plain number');
+  assert.match(core.formatMoney(5, 'xx', { locale: 'en-US' }), /^5\.00 xx$/);
+});

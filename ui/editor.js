@@ -3,24 +3,28 @@ import { h, sectionHead } from './lib/dom.js';
 import { L, coll1, lcodes, t } from './lib/i18n.js';
 import { reportCurrency, slug } from './lib/format.js';
 import { get, label } from './lib/records.js';
+import { COMMON_CURRENCIES } from './lib/setup.js';
+import { networkLogo } from './lib/logos.js';
 import { tracking } from './lib/tracking.js';
+import { templateNames } from './lib/templates.js';
 import { COLL_NAME, S } from './state.js';
 
 // ---------- editor modal ----------
 export var NEW_PROV = '+new';
-// the currency list of a money field: the stored one first, then the report currency, the rate table, and the common ones; no repeats
+// the currency list of a money field: the stored one first, then the report currency, the common ones, and the rest of the rate table; no repeats
 export function currencyList(stored) {
   var out = [];
-  [stored, reportCurrency()].concat(core.fxCurrencies(S.db), ['USD', 'EUR', 'GBP', 'VND', 'JPY']).forEach(function (cu) { if (typeof cu === 'string' && cu && out.indexOf(cu) < 0) out.push(cu); });
+  [stored, reportCurrency()].concat(COMMON_CURRENCIES, core.fxCurrencies(S.db)).forEach(function (cu) { if (typeof cu === 'string' && cu && out.indexOf(cu) < 0) out.push(cu); });
   return out;
 }
 function inputOf(c, f, r) {
   var k = f[0], v = r[k], ty = f[1], full = ty === 'textarea' || ty === 'refs' || ty === 'list' ? ' full' : '', inp;
+  if (ty === 'enum' && c === 'paymentMethods' && k === 'network') return '<div class="fld"><span class="fl" id="ed-net-l">' + h(flabel(c, k)) + '</span><div class="netpick" role="radiogroup" aria-labelledby="ed-net-l">' + lcodes('net').map(function (x) { return '<label><input type="radio" name="' + k + '" value="' + h(x) + '"' + (String(v) === x ? ' checked' : '') + '>' + networkLogo(x) + '<span>' + h(L.net[x]) + '</span></label>'; }).join('') + '</div></div>';
   if (ty === 'enum') inp = '<select name="' + k + '"><option value="">—</option>' + lcodes(f[2]).map(function (x) { return '<option value="' + h(x) + '"' + (String(v) === x ? ' selected' : '') + '>' + h(L[f[2]][x]) + '</option>'; }).join('') + '</select>';
   else if (ty === 'ref') {
     var isProv = f[2] === 'providers', noProv = isProv && !v && !S.db.providers.length;
     inp = '<select name="' + k + '"' + (isProv ? ' data-newprov="1"' : '') + '><option value="">—</option>' + S.db[f[2]].map(function (x) { return '<option value="' + h(x.id) + '"' + (v === x.id ? ' selected' : '') + '>' + h(label(f[2], x)) + '</option>'; }).join('') + (isProv ? '<option value="' + NEW_PROV + '"' + (noProv ? ' selected' : '') + '>' + h(t('ed.new_provider')) + '</option>' : '') + '</select>';
-    if (isProv) return '<label class="' + full + '">' + h(flabel(c, k)) + inp + '</label><div class="fg" data-newprov-box="' + k + '" style="grid-column:1/-1;display:' + (noProv ? 'grid' : 'none') + '"><label>' + h(t('ed.prov_name')) + '<input name="' + k + '.newname"></label><label>' + h(t('ed.prov_kind')) + '<select name="' + k + '.newkind">' + lcodes('kind').map(function (x) { return '<option value="' + h(x) + '"' + (x === 'other' ? ' selected' : '') + '>' + h(L.kind[x]) + '</option>'; }).join('') + '</select></label></div>';
+    if (isProv) return '<label class="' + full + '">' + h(flabel(c, k)) + inp + '</label><div class="fg" data-newprov-box="' + k + '" style="grid-column:1/-1;display:' + (noProv ? 'grid' : 'none') + '"><label>' + h(t('ed.prov_name')) + '<input name="' + k + '.newname" list="tpl-names" autocomplete="off"></label><label>' + h(t('ed.prov_kind')) + '<select name="' + k + '.newkind">' + lcodes('kind').map(function (x) { return '<option value="' + h(x) + '"' + (x === 'other' ? ' selected' : '') + '>' + h(L.kind[x]) + '</option>'; }).join('') + '</select></label></div>';
   }
   else if (ty === 'refs') inp = '<div class="checks">' + (S.db[f[2]].length ? S.db[f[2]].map(function (x) { return '<span><input type="checkbox" name="' + k + '" value="' + h(x.id) + '"' + ((v || []).indexOf(x.id) >= 0 ? ' checked' : '') + '>' + h(label(f[2], x)) + '</span>'; }).join('') : '<span class="muted">' + h(t('ed.none_yet', { what: COLL_NAME[f[2]].toLowerCase() })) + '</span>') + '</div>';
   else if (ty === 'cgroup') inp = '<select name="' + k + '"><option value="">—</option>' + tracking().custom.map(function (x) { return '<option value="' + h(x.id) + '"' + (v === x.id ? ' selected' : '') + '>' + h(x.name) + '</option>'; }).join('') + '</select>';
@@ -31,7 +35,7 @@ function inputOf(c, f, r) {
   else if (ty === 'date') inp = '<input type="date" name="' + k + '" value="' + h(v ? core.isoVN(core.parseT(v)).slice(0, 10) : '') + '">';
   else if (ty === 'datetime') inp = '<input type="datetime-local" name="' + k + '" value="' + h(v ? core.isoVN(core.parseT(v)).slice(0, 16) : '') + '">';
   else if (ty === 'list') inp = '<input name="' + k + '" value="' + h((v || []).join(', ')) + '">';
-  else inp = '<input name="' + k + '" type="' + (ty === 'number' ? 'number' : 'text') + '"' + (ty === 'number' ? ' step="any"' : '') + ' value="' + h(v) + '">';
+  else inp = '<input name="' + k + '" type="' + (ty === 'number' ? 'number' : 'text') + '"' + (ty === 'number' ? ' step="any"' : '') + (c === 'subscriptions' && k === 'name' ? ' list="tpl-names" autocomplete="off"' : '') + ' value="' + h(v) + '">';
   return '<label class="' + full + '">' + h(flabel(c, k)) + inp + '</label>';
 }
 export function editor() {
@@ -41,7 +45,7 @@ export function editor() {
   var secs = groupsOf(c).map(function (g) { var fs = g[3].map(function (k) { return fieldOf(c, k); }).filter(function (f) { return f && !(f[1] === 'cgroup' && !tracking().custom.length); }); return fs.length ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + '<div class="fg">' + fs.map(function (f) { return inputOf(c, f, r); }).join('') + '</div></div>' : ''; }).join('');
   var rest = restOf(c);
   if (rest.length) secs += '<details class="dsec"><summary>' + sectionHead('settings', t('dr.advanced'), null, '', null, null, 'data') + '</summary><div class="fg">' + rest.map(function (f) { return inputOf(c, f, r); }).join('') + '</div></details>';
-  return '<div class="scrim modal-scrim" data-act="mclose"></div><form class="modal" id="edform"><div class="drawer-h"><h2>' + h(t(m.id ? 'ed.edit' : 'ed.add', { what: coll1(c) })) + '</h2><button type="button" class="x" data-act="mclose" aria-label="' + h(t('shell.close')) + '">×</button></div><div class="form">' + secs + '</div><div class="modal-f"><span class="muted" style="font-size:13px">' + t('ed.note') + '</span><span class="sp"></span><button type="button" class="btn ghost" data-act="mclose">' + t('ed.cancel') + '</button><button class="btn pri">' + t('shell.save') + '</button></div></form>';
+  return '<div class="scrim modal-scrim" data-act="mclose"></div><form class="modal" id="edform"><div class="drawer-h"><h2>' + h(t(m.id ? 'ed.edit' : 'ed.add', { what: coll1(c) })) + '</h2><button type="button" class="x" data-act="mclose" aria-label="' + h(t('shell.close')) + '">×</button></div><div class="form">' + secs + '</div>' + (c === 'subscriptions' ? '<datalist id="tpl-names">' + templateNames(function (x) { return x.name || t(x.nameKey); }).map(function (n) { return '<option value="' + h(n) + '"></option>'; }).join('') + '</datalist>' : '') + '<div class="modal-f"><span class="muted" style="font-size:13px">' + t('ed.note') + '</span><span class="sp"></span><button type="button" class="btn ghost" data-act="mclose">' + t('ed.cancel') + '</button><button class="btn pri">' + t('shell.save') + '</button></div></form>';
 }
 export function readForm(form, c, old) {
   var set = {}, fd = new FormData(form);
