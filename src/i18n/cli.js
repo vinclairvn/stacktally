@@ -26,7 +26,8 @@ Usage: stacktally [command] [--data <folder>] [--json]
   match                       suggest matches for unmatched transactions
   export <ledger|subscriptions|domains|accounts|websites> [--from D --to D --card id --out file]
   inbox                       files waiting in imports/inbox
-  backups                     list backups
+  backups                     list backups with date and revision
+  restore <backup-file|latest> [--dry]    put a backup back as the data file (stop the server first; --dry only checks it)
   logo list                   providers that have no logo yet
   logo add <provider> [--slug s] [--from simpleicons|thesvg] [--file f.svg] [--color #rrggbb] [--force]
                               download one logo (the only command that uses the network), saved to <data>/logos/
@@ -126,12 +127,23 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   srvReadOnly: 'Read-only.',
   srvNotFound: 'Not found.',
   srvError: 'Server error: {msg}',
-  srvTooBig: 'The request body is too large.',
+  srvTooBig: 'This is too big to save at once (the limit is 5 MB). Save a smaller part, for example import fewer rows at a time.',
   // store
   stCorrupt: 'The data file is damaged ({msg}). Restore the latest copy from the backups/ folder.',
   stCorruptShort: 'The data file is damaged ({msg}).',
   stLocked: 'Another write is in progress. Try again in a few seconds.',
   stLockFail: 'Could not take the write lock.',
+  stNewer: 'This data file was made by a newer stacktally (file format {version}; this copy reads up to {supported}). Update stacktally first. The file was not changed.',
+  stBadVersion: 'The data file has an invalid format number ({version}; this copy reads 1 to {supported}). The file was not changed.',
+  stRestoreInvalid: 'Cannot restore {file}: {list}. Nothing was changed.',
+  stRestoreNone: 'There is no valid backup to restore. Nothing was changed.',
+  stRestoreMissing: 'There is no backup file at {file}. List them with "stacktally backups".',
+  restoreUsage: 'Usage: stacktally restore <backup-file|latest> [--dry]. List backups with "stacktally backups".',
+  restoreRunning: 'stacktally is running for this data folder. Stop it with "stacktally stop", then restore.',
+  restoreDry: 'Dry run: {name} (revision {rev}) is valid and can be restored. Nothing was changed.',
+  restoreDone: 'Restored {name} (revision {rev}) as revision {newRev}. The file you had before is saved as {saved}.',
+  restoreDoneNoSaved: 'Restored {name} (revision {rev}) as revision {newRev}.',
+  oldServer: 'stacktally {running} is still running at {url}, but this copy is version {current}. Stop it with "stacktally stop", then start again.',
   stInvalid: 'The data is not valid, nothing was written: {list}',
   stConflict: 'The data has changed to revision {rev}.',
   stLegacyRunning: 'A stacktally of the old version is still running on {dir}. Stop it first, then run again. Nothing was changed.',
@@ -274,6 +286,8 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   'err.bad_day_of_month': '{field} must be a whole number from 1 to 31 ({value})',
   'err.bad_exp_month': 'expMonth must be a whole number from 1 to 12 ({value})',
   'err.bad_exp_year': 'expYear must be a 4-digit year such as 2028 ({value})',
+  'err.bad_amount': '{field}: the amount {value} must be a number',
+  'err.bad_tz_offset': 'tzOffsetMin must be a whole number of minutes from -720 to 840 ({value})',
   'err.secret_key': 'SECRET: this field name is not allowed',
   'err.secret_value': 'SECRET: {what}',
   'errwhat.card': 'looks like a full card number',
@@ -346,7 +360,8 @@ Dùng:  stacktally [lệnh] [--data <thư mục>] [--json]
   match                       gợi ý khớp giao dịch chưa khớp
   export <ledger|subscriptions|domains|accounts|websites> [--from D --to D --card id --out file]
   inbox                       file đang chờ nhập trong imports/inbox
-  backups                     liệt kê các bản sao lưu
+  backups                     liệt kê các bản sao lưu, kèm ngày và lần lưu
+  restore <file|latest> [--dry]    đặt một bản sao lưu về làm file dữ liệu (tắt máy chủ trước; --dry chỉ kiểm tra)
   logo list                   nhà cung cấp nào chưa có logo
   logo add <nhà cung cấp> [--slug s] [--from simpleicons|thesvg] [--file f.svg] [--color #rrggbb] [--force]
                               tải logo một lần (lệnh duy nhất gọi mạng), lưu vào <dữ liệu>/logos/
@@ -438,11 +453,22 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   srvReadOnly: 'Chỉ đọc.',
   srvNotFound: 'Không tìm thấy.',
   srvError: 'Lỗi máy chủ: {msg}',
-  srvTooBig: 'Dữ liệu gửi lên quá lớn.',
+  srvTooBig: 'Dữ liệu quá lớn để lưu một lần (tối đa 5 MB). Hãy lưu từng phần nhỏ hơn, ví dụ nhập ít dòng hơn mỗi lần.',
   stCorrupt: 'File dữ liệu bị hỏng ({msg}). Khôi phục bản gần nhất trong thư mục backups/.',
   stCorruptShort: 'File dữ liệu bị hỏng ({msg}).',
   stLocked: 'Đang có một lần ghi khác. Thử lại sau vài giây.',
   stLockFail: 'Không lấy được khóa ghi.',
+  stNewer: 'File dữ liệu này do bản stacktally mới hơn tạo (định dạng {version}; bản này đọc được đến {supported}). Hãy cập nhật stacktally trước. File chưa bị đổi.',
+  stBadVersion: 'File dữ liệu có số định dạng không hợp lệ ({version}; bản này đọc từ 1 đến {supported}). File chưa bị đổi.',
+  stRestoreInvalid: 'Không khôi phục được {file}: {list}. Chưa đổi gì.',
+  stRestoreNone: 'Không có bản sao lưu hợp lệ nào để khôi phục. Chưa đổi gì.',
+  stRestoreMissing: 'Không có file sao lưu ở {file}. Xem danh sách bằng "stacktally backups".',
+  restoreUsage: 'Cách dùng: stacktally restore <file|latest> [--dry]. Xem danh sách bằng "stacktally backups".',
+  restoreRunning: 'stacktally đang chạy trên thư mục dữ liệu này. Tắt bằng "stacktally stop", rồi khôi phục.',
+  restoreDry: 'Chạy thử: {name} (lần lưu {rev}) hợp lệ và khôi phục được. Chưa đổi gì.',
+  restoreDone: 'Đã khôi phục {name} (lần lưu {rev}) thành lần lưu {newRev}. File bạn có trước đó được lưu thành {saved}.',
+  restoreDoneNoSaved: 'Đã khôi phục {name} (lần lưu {rev}) thành lần lưu {newRev}.',
+  oldServer: 'stacktally {running} vẫn đang chạy ở {url}, còn bản này là {current}. Tắt bằng "stacktally stop", rồi chạy lại.',
   stInvalid: 'Dữ liệu không hợp lệ, không ghi: {list}',
   stConflict: 'Dữ liệu đã đổi sang lần lưu {rev}.',
   stLegacyRunning: 'Bản stacktally cũ vẫn đang chạy trên {dir}. Tắt nó trước, rồi chạy lại. Chưa đổi gì.',
@@ -582,6 +608,8 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   'err.bad_day_of_month': '{field} phải là số nguyên từ 1 đến 31 ({value})',
   'err.bad_exp_month': 'expMonth phải là số nguyên từ 1 đến 12 ({value})',
   'err.bad_exp_year': 'expYear phải là năm 4 chữ số, ví dụ 2028 ({value})',
+  'err.bad_amount': '{field}: số tiền {value} phải là một con số',
+  'err.bad_tz_offset': 'tzOffsetMin phải là số phút nguyên từ -720 đến 840 ({value})',
   'err.secret_key': 'BÍ MẬT: tên trường bị cấm',
   'err.secret_value': 'BÍ MẬT: {what}',
   'errwhat.card': 'giống số thẻ đầy đủ',

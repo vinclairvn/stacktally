@@ -386,3 +386,140 @@ test('validate checks statementCloseDay, dueDay, expMonth and expYear on a payme
   assert.deepEqual(bad({ expYear: '2028' }), ['bad_exp_year:']);
   assert.deepEqual(bad({ statementCloseDay: null, dueDay: 31, expMonth: 12, expYear: 2028 }), []);
 });
+
+// ---- 0.2.0 data safety ----
+const luhnOk = (s) => { let sum = 0, dbl = false; for (let i = s.length - 1; i >= 0; i--) { let n = +s[i]; if (dbl) { n *= 2; if (n > 9) n -= 9; } sum += n; dbl = !dbl; } return sum % 10 === 0; };
+// the audit log holds a copy of every edit, so one bad value shows up twice: look at the record itself
+const secretsOf = (db) => core.validate(db).errors.filter((e) => (e.code === 'secret_value' || e.code === 'secret_key') && !e.at.startsWith('$.audit'));
+
+test('card numbers: a 16-digit bank reference that fails Luhn passes, a Luhn-valid number in a note is still blocked', () => {
+  assert.equal(luhnOk('2026120112345678'), false, 'the test value must not be Luhn-valid');
+  assert.equal(luhnOk('4111111111111111'), true);
+  const db = seed();
+  const ok = core.applyOps(db, [{ op: 'upsert', c: 'transactions', id: 'txn_ref', set: { type: 'charge', bankRef: '2026120112345678', importKey: 'p|2026-12-01|SHOP|10|2026120112345678', note: 'ref 2026120112345678' } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(ok), []);
+  const bad = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_note', set: { providerId: 'prov_anthropic', name: 'N', status: 'active', note: 'paid with 4111 1111 1111 1111 today' } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(bad).map((e) => e.params.what), ['card']);
+  const dashed = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_note', set: { providerId: 'prov_anthropic', name: 'N', status: 'active', note: '4111-1111-1111-1111' } }], 'test', T('2026-12-07')).db;
+  assert.equal(secretsOf(dashed).length, 1);
+  assert.ok(core.validate(bad).errors.some((e) => e.at.startsWith('$.audit')), 'the audit copy is scanned too');
+});
+
+test('card numbers: a Luhn-valid number inside a reference or id field is not a card, but the same value in a note is', () => {
+  const db = seed(), card = '4111111111111111';
+  const inRef = core.applyOps(db, [{ op: 'upsert', c: 'transactions', id: 'txn_ref', set: { type: 'charge', bankRef: card, importKey: card } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(inRef), []);
+  const inNote = core.applyOps(db, [{ op: 'upsert', c: 'transactions', id: 'txn_ref', set: { type: 'charge', note: card } }], 'test', T('2026-12-07')).db;
+  assert.equal(secretsOf(inNote).length >= 1, true);
+});
+
+test('card numbers: the field-name rules (CVV, PIN, full PAN) and the other secret shapes are unchanged', () => {
+  const db = seed();
+  for (const key of ['cvv', 'pin', 'cardNumber', 'pan', 'password', 'apiKey']) {
+    const d = core.applyOps(db, [{ op: 'upsert', c: 'paymentMethods', id: 'pm_x', set: { label: 'X', [key]: 'x' } }], 'test', T('2026-12-07')).db;
+    assert.ok(core.validate(d).errors.some((e) => e.code === 'secret_key'), key);
+  }
+  const k = core.applyOps(db, [{ op: 'upsert', c: 'providers', id: 'prov_k', set: { name: 'K', kind: 'saas', note: 'key ' + ['sk', 'abcdefghijklmnopqrstuvwxyz0123'].join('-') } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(k).map((e) => e.params.what), ['api_key']);
+});
+
+test('card numbers: a phone number and an epoch timestamp are not cards', () => {
+  const epoch = '1733580000000';
+  assert.equal(luhnOk(epoch), false, 'the test value must not be Luhn-valid');
+  const db = seed();
+  const d = core.applyOps(db, [{ op: 'upsert', c: 'providers', id: 'prov_p', set: { name: 'P', kind: 'saas', note: 'call +84 912 345 678 or +1 (415) 555-0132, ts ' + epoch } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(d), []);
+});
+
+test('a CSV file with a 16-digit reference imports into a workspace that still validates', () => {
+  const db = seed(), profile = { id: 'csv_ref', delimiter: ',', decimal: '.', dateFormat: 'DD/MM/YYYY', skipRows: 1, cols: { date: 0, merchant: 1, amount: 2, ref: 3 }, paymentMethodId: 'pm_visa' };
+  const csv = 'Date,Desc,Amount,Ref\n02/12/2026,SHOP,10.5,2026120112345678\n';
+  const r = core.csvToOps(db, csv, profile, null);
+  const out = core.applyOps(db, r.ops, 'test', T('2026-12-07'));
+  assert.equal(core.validate(out.db).ok, true, JSON.stringify(core.validate(out.db).errors));
+});
+
+test('migrate refuses a newer file and a bad format number, and keeps a file without a number as version 1', () => {
+  const mk = (v) => { const d = core.emptyDb(); d.meta.schemaVersion = v; return d; };
+  assert.throws(() => core.migrate(mk(core.SCHEMA_VERSION + 1)), (e) => e.code === 'newer_schema' && e.params.supported === core.SCHEMA_VERSION);
+  for (const v of [0, -1, 2.5, '2', NaN, Infinity, true, {}]) assert.throws(() => core.migrate(mk(v)), (e) => e.code === 'bad_schema_version', String(v));
+  const none = core.emptyDb(); delete none.meta.schemaVersion;
+  assert.equal(core.migrate(none).meta.schemaVersion, core.SCHEMA_VERSION);
+  assert.equal(core.migrate(mk(core.SCHEMA_VERSION)).meta.schemaVersion, core.SCHEMA_VERSION);
+});
+
+test('serialize keeps top-level keys this version does not know, and they survive an edit', () => {
+  const db = seed(); db.futureThings = [{ id: 'f1', n: 1 }]; db.futureNote = 'kept';
+  const after = core.applyOps(db, [{ op: 'upsert', c: 'providers', id: 'prov_z', set: { name: 'Z', kind: 'saas' } }], 'test', T('2026-12-07')).db;
+  const back = JSON.parse(core.serialize(after));
+  assert.deepEqual(back.futureThings, [{ id: 'f1', n: 1 }]); assert.equal(back.futureNote, 'kept');
+  assert.equal(back.providers.some((p) => p.id === 'prov_z'), true);
+  assert.deepEqual(Object.keys(back).slice(0, 2), ['meta', 'settings']);
+});
+
+test('dates that do not exist are rejected: 2026-13-45, 2026-02-30, month 00', () => {
+  for (const d of ['2026-13-45', '2026-02-30', '2026-00-10', '2026-04-31', '2026-01-00']) {
+    assert.equal(core.parseT(d), null, d);
+    const db = seed(); db.subscriptions[0].nextRenewalAt = d;
+    assert.ok(core.validate(db).errors.some((e) => e.code === 'bad_date' && e.params.field === 'nextRenewalAt'), d);
+  }
+  assert.notEqual(core.parseT('2028-02-29'), null);
+  assert.equal(core.parseT('2027-02-29'), null);
+  assert.notEqual(core.parseT('2026-12-31'), null);
+});
+
+test('money amounts must be finite numbers', () => {
+  for (const amount of ['abc', '12.5', NaN, Infinity, {}, [1], true]) {
+    const db = seed(); db.subscriptions[0].price = { amount, currency: 'USD' };
+    const errs = core.validate(db).errors.filter((e) => e.code === 'bad_amount');
+    // NaN and Infinity do not survive JSON; the check also guards a database held in memory
+    assert.equal(errs.length, 1, String(amount));
+  }
+  const ok = seed(); ok.subscriptions[0].price = { amount: 0, currency: 'USD' }; ok.subscriptions[0].price2 = { amount: null, currency: 'USD' };
+  assert.equal(core.validate(ok).errors.filter((e) => e.code === 'bad_amount').length, 0);
+});
+
+test('tzOffsetMin must be a whole number of minutes from -720 to 840', () => {
+  const bad = (v) => { const db = seed(); db.settings.tzOffsetMin = v; return core.validate(db).errors.filter((e) => e.code === 'bad_tz_offset').length; };
+  for (const v of [99999, -721, 841, 420.5, '420', NaN]) assert.equal(bad(v), 1, String(v));
+  for (const v of [-720, 0, 420, 840, 345]) assert.equal(bad(v), 0, String(v));
+  core.configure({ tzOffsetMin: 99999 }); assert.equal(core.configure({}).tzOffsetMin, 420); // a bad value never reaches the clock
+});
+
+test('new validation codes have sentences in both languages (CLI and UI)', async () => {
+  const { MESSAGES } = await import('../src/i18n/cli.js');
+  const ui = { en: (await import('../ui/i18n/en.js')), vi: (await import('../ui/i18n/vi.js')) };
+  for (const code of ['bad_amount', 'bad_tz_offset', 'bad_date']) {
+    assert.ok(core.ERROR_CODES.includes(code), code);
+    for (const l of ['en', 'vi']) assert.ok(MESSAGES[l]['err.' + code], 'cli ' + l + ' ' + code);
+    for (const l of ['en', 'vi']) assert.ok(JSON.stringify(ui[l]).includes('err.' + code), 'ui ' + l + ' ' + code);
+  }
+});
+
+const csvProfile = (extra) => Object.assign({ id: 'csv_dup', delimiter: ',', decimal: '.', dateFormat: 'DD/MM/YYYY', skipRows: 1, cols: { date: 0, merchant: 1, amount: 2 }, paymentMethodId: 'pm_visa' }, extra);
+
+test('CSV import: two identical rows on one day both import, and importing the file again adds nothing', () => {
+  const db = seed(), profile = csvProfile();
+  const csv = 'Date,Desc,Amount\n02/12/2026,COFFEE,4.5\n02/12/2026,COFFEE,4.5\n02/12/2026,COFFEE,4.5\n03/12/2026,BOOK,12\n';
+  const r1 = core.csvToOps(db, csv, profile, null);
+  assert.equal(r1.ops.length, 4);
+  assert.equal(new Set(r1.ops.map((o) => o.id)).size, 4, 'distinct ids');
+  assert.equal(new Set(r1.ops.map((o) => o.set.importKey)).size, 4, 'distinct import keys');
+  const db2 = core.applyOps(db, r1.ops, 'test', T('2026-12-07')).db;
+  assert.equal(core.validate(db2).ok, true);
+  assert.equal(core.csvToOps(db2, csv, profile, null).ops.length, 0, 'the same file again adds nothing');
+  // a later statement that shows the same charge twice, when one was imported before: only the second is new
+  const db3 = core.applyOps(db, core.csvToOps(db, 'Date,Desc,Amount\n02/12/2026,COFFEE,4.5\n', profile, null).ops, 'test', T('2026-12-07')).db;
+  assert.equal(core.csvToOps(db3, 'Date,Desc,Amount\n02/12/2026,COFFEE,4.5\n02/12/2026,COFFEE,4.5\n', profile, null).ops.length, 1);
+});
+
+test('CSV import: skipRows 0 keeps the first row, no skipRows still skips one header row', () => {
+  const db = seed(), body = '02/12/2026,COFFEE,4.5\n03/12/2026,BOOK,12\n03/12/2026,PEN,1\n';
+  assert.equal(core.csvToOps(db, body, csvProfile({ skipRows: 0 }), null).ops.length, 3);
+  const noKey = csvProfile(); delete noKey.skipRows;
+  assert.equal(core.csvToOps(db, 'Date,Desc,Amount\n' + body, noKey, null).ops.length, 3);
+  assert.equal(core.csvToOps(db, 'Date,Desc,Amount\n' + body, csvProfile({ skipRows: 1 }), null).ops.length, 3);
+  // a row that cannot be read is reported with its line number, counted from the first line of the file
+  const r = core.csvToOps(db, 'x,y,z\n02/12/2026,COFFEE,4.5\nbad,row,\n', csvProfile({ skipRows: 0 }), null);
+  assert.deepEqual(r.skipped, [1, 3]);
+});

@@ -194,6 +194,8 @@ export default {
   'err.bad_day_of_month': '{field} phải là số nguyên từ 1 đến 31 ({value})',
   'err.bad_exp_month': 'expMonth phải là số nguyên từ 1 đến 12 ({value})',
   'err.bad_exp_year': 'expYear phải là năm 4 chữ số, ví dụ 2028 ({value})',
+  'err.bad_amount': '{field}: số tiền {value} phải là một con số',
+  'err.bad_tz_offset': 'tzOffsetMin phải là số phút nguyên từ -720 đến 840 ({value})',
   'err.bad_setting': '{value} không hợp lệ ({allowed})',
   'err.secret_key': 'BÍ MẬT: tên trường bị cấm',
   'err.secret_value': 'BÍ MẬT: {what}',

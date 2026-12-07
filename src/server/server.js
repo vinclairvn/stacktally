@@ -18,7 +18,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const STATIC = { '/': 'ui/index.html', '/index.html': 'ui/index.html', '/app.js': 'ui/app.js', '/boot.js': 'ui/boot.js', '/app.css': 'ui/app.css', '/core.js': 'src/core/index.js', '/manifest.webmanifest': 'ui/manifest.webmanifest' };
 // UI modules: ui/<name>.js, ui/lib/<name>.js, ui/views/<name>.js, ui/i18n/<name>.js. The name pattern allows no dot and no extra slash, so no path can leave ui/.
 const UI_MODULE = /^\/(?:(?:lib|views|i18n)\/)?[a-z0-9-]+\.js$/;
-const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+export const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 export function serverFile(dir) { return path.join(paths(dir).state, 'server.json'); }
 
@@ -28,7 +28,7 @@ export async function findRunning(dir) {
   try {
     const r = await fetch(`http://127.0.0.1:${info.port}/api/health`, { signal: AbortSignal.timeout(1500) });
     const j = await r.json();
-    if (j.name === 'stacktally' && path.resolve(j.dataDir) === path.resolve(dir)) return info;
+    if (j.name === 'stacktally' && path.resolve(j.dataDir) === path.resolve(dir)) return Object.assign({}, info, { version: j.version || null });
   } catch { }
   return null;
 }
@@ -39,11 +39,14 @@ function send(res, code, body, headers) {
   res.end(isStr ? body : JSON.stringify(body));
 }
 
-function readBody(req, t, limit = 5 * 1024 * 1024) {
+// Past the limit the body is no longer kept, but it is still read to the end (and thrown away) before the 413 goes out: a server that answers and
+// closes while the client is still sending makes the client see a reset instead of the answer. Beyond DRAIN_MAX the connection is cut.
+const BODY_LIMIT = 5 * 1024 * 1024, DRAIN_MAX = 64 * 1024 * 1024;
+function readBody(req, t, limit = BODY_LIMIT) {
   return new Promise((resolve, reject) => {
-    let n = 0; const chunks = [];
-    req.on('data', (c) => { n += c.length; if (n > limit) { reject(new StoreError('too_big', t('srvTooBig'))); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    let n = 0, over = false; const chunks = [];
+    req.on('data', (c) => { n += c.length; if (n > limit) { over = true; chunks.length = 0; } else chunks.push(c); if (n > DRAIN_MAX) { reject(new StoreError('too_big', t('srvTooBig'))); req.destroy(); } });
+    req.on('end', () => (over ? reject(new StoreError('too_big', t('srvTooBig'))) : resolve(Buffer.concat(chunks).toString('utf8'))));
     req.on('error', reject);
   });
 }
@@ -65,18 +68,21 @@ export function createServer(dir, opts = {}) {
       if (!okOrigin(req.headers.origin)) return send(res, 403, { error: t('srvOrigin') });
       const url = new URL(req.url, `http://127.0.0.1:${port}`), p = url.pathname;
       if (p.startsWith('/api/')) {
-        const write = req.method !== 'GET';
-        if (write) {
-          if (req.headers['x-stacktally'] !== '1') return send(res, 403, { error: t('srvHeader') });
-          if (!same(cookieToken(req), token) && !same(req.headers['x-stacktally-token'], token)) return send(res, 401, { error: t('srvSession') });
-        }
+        // The health check is the one open route (the CLI uses it to find the server). Every other route, reads included, needs the session token.
         if (p === '/api/health' && req.method === 'GET') return send(res, 200, { name: 'stacktally', version: VERSION, pid: process.pid, dataDir: dir });
+        if (!same(cookieToken(req), token) && !same(req.headers['x-stacktally-token'], token)) return send(res, 401, { error: t('srvSession') });
+        if (req.method !== 'GET' && req.headers['x-stacktally'] !== '1') return send(res, 403, { error: t('srvHeader') });
         if (p === '/api/info' && req.method === 'GET') return send(res, 200, Object.assign({ name: 'stacktally', version: VERSION }, workspaceInfo(dir)));
         if (p === '/api/rev' && req.method === 'GET') { try { return send(res, 200, { rev: core.migrate(JSON.parse(readText(dir))).meta.revision }); } catch { return send(res, 500, { error: t('srvDataBroken') }); } }
         if (p === '/api/db' && req.method === 'GET') { const r = readDb(dir); return send(res, 200, { text: readText(dir), rev: r.db.meta.revision, ok: r.ok, errors: r.errors.slice(0, 20) }); }
         if (p === '/api/ops' && req.method === 'POST') {
           if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: t('srvNeedJson') });
-          let body; try { body = JSON.parse(await readBody(req, t)); } catch { return send(res, 400, { error: t('srvBadJson') }); }
+          let body;
+          try { body = JSON.parse(await readBody(req, t)); }
+          catch (e) {
+            if (e instanceof StoreError && e.code === 'too_big') return send(res, 413, { error: e.message }, { connection: 'close' });
+            return send(res, 400, { error: t('srvBadJson') });
+          }
           if (!Array.isArray(body.ops)) return send(res, 400, { error: t('srvNeedOps') });
           if (!Number.isInteger(body.baseRev) || body.baseRev < 0) return send(res, 422, { error: t('srvNeedRev') });
           try {
