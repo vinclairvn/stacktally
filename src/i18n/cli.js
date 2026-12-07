@@ -3,6 +3,8 @@
 // The web UI has its own tables (ui/i18n/en.js, ui/i18n/vi.js); the validation texts and the status labels exist in both, and test/i18n.test.js keeps them equal.
 // A message is a string with {name} placeholders. A missing vi key falls back to en, a missing en key shows the key.
 
+import { core } from '../core/index.js';
+
 const en = {
   help: `stacktally — Know what renews.
 
@@ -237,7 +239,7 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   'why.merchant': 'merchant name',
   'why.same_card': 'same card',
   'why.orig_amount': 'same original amount',
-  'why.vnd_close': 'VND amount within 6%',
+  'why.amount_close': 'converted amount within 6%',
   'why.amount_off': 'amount differs',
   'why.renewal_date': 'renewal date within 3 days',
   'err.meta_revision_missing': 'missing',
@@ -273,8 +275,8 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   'csv.card': 'Card',
   'csv.original': 'Original amount',
   'csv.currency': 'Currency',
-  'csv.vnd': 'VND',
-  'csv.vnd_estimated': 'VND estimated at the exchange rate',
+  'csv.amount': '{cur}',
+  'csv.amount_estimated': '{cur} estimated at the exchange rate',
   'csv.source': 'Source',
   'csv.invoice_no': 'Invoice number',
   'csv.recon': 'Reconciliation',
@@ -284,7 +286,7 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   'csv.cycle': 'Cycle',
   'csv.renewal': 'Renewal',
   'csv.price': 'Price',
-  'csv.vnd_month': 'VND per month',
+  'csv.amount_month': '{cur} per month',
   'csv.decision': 'Renewal decision',
   'csv.data': 'Data status',
   'csv.domain': 'Domain',
@@ -530,7 +532,7 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   'why.merchant': 'tên merchant',
   'why.same_card': 'cùng thẻ',
   'why.orig_amount': 'đúng số tiền gốc',
-  'why.vnd_close': 'số VND lệch ≤6%',
+  'why.amount_close': 'số tiền quy đổi lệch ≤6%',
   'why.amount_off': 'lệch số tiền',
   'why.renewal_date': 'đúng ngày gia hạn ±3 ngày',
   'err.meta_revision_missing': 'thiếu',
@@ -566,8 +568,8 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   'csv.card': 'Thẻ',
   'csv.original': 'Số gốc',
   'csv.currency': 'Tiền tệ',
-  'csv.vnd': 'VND',
-  'csv.vnd_estimated': 'VND ước theo tỷ giá',
+  'csv.amount': '{cur}',
+  'csv.amount_estimated': '{cur} ước theo tỷ giá',
   'csv.source': 'Nguồn',
   'csv.invoice_no': 'Số hóa đơn',
   'csv.recon': 'Đối soát',
@@ -577,7 +579,7 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   'csv.cycle': 'Chu kỳ',
   'csv.renewal': 'Gia hạn',
   'csv.price': 'Giá',
-  'csv.vnd_month': 'VND/tháng',
+  'csv.amount_month': '{cur}/tháng',
   'csv.decision': 'Quyết định gia hạn',
   'csv.data': 'Dữ liệu',
   'csv.domain': 'Domain',
@@ -621,11 +623,10 @@ export function translator(lang) {
   return (key, params) => fill(table[key] != null ? table[key] : en[key] != null ? en[key] : key, params);
 }
 
-// One place for money in CLI output. The core keeps every amount in VND; the style follows the language.
-export function fmtVND(lang, n) {
+// One place for money in CLI output: the same formatter as the web UI (core.formatMoney). The locale follows the language; cur = report currency.
+export function fmtMoney(lang, n, cur) {
   if (n == null || Number.isNaN(n)) return '—';
-  const r = Math.round(n);
-  return lang === 'vi' ? r.toLocaleString('vi-VN') + 'đ' : r.toLocaleString('en-US') + ' VND';
+  return core.formatMoney(n, cur, { locale: lang === 'vi' ? 'vi-VN' : 'en-US' });
 }
 
 // One validation issue {code, at, params} from core.validate() -> one line of text. t = translator(lang).

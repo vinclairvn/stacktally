@@ -1,13 +1,15 @@
 import { h, ic } from './dom.js';
-import { cap, fmtD, fmtMoney, fmtVND, now } from './format.js';
+import { cap, fmtD, fmtMoney, fmtRep, now, reportCurrency } from './format.js';
 import { t } from './i18n.js';
 import { L, S } from '../state.js';
 
+// money converted to the report currency: {amount, estimated, ...}; amount null = no rate
+export function rep(m, atMs) { return core.toReport(S.db, m, atMs == null ? null : atMs, reportCurrency()); }
 export function moneyCell(m, atMs) {
   if (!m || m.amount == null) return '<span class="muted">—</span>';
-  if (m.currency === 'VND' || !m.currency) return '<b class="num">' + fmtVND(m.amount) + '</b>';
-  var v = core.toVND(S.db, m, atMs);
-  return '<b class="num">' + h(fmtMoney(m)) + '</b><small class="num">' + (v.vnd == null ? t('rec.no_rate') : '≈ ' + fmtVND(v.vnd)) + '</small>';
+  if (!m.currency || m.currency === reportCurrency() || !m.amount) return '<b class="num">' + h(fmtMoney(m)) + '</b>';
+  var v = rep(m, atMs);
+  return '<b class="num">' + h(fmtMoney(m)) + '</b><small class="num">' + (v.amount == null ? t('rec.no_rate') : '≈ ' + fmtRep(v.amount)) + '</small>';
 }
 function ix() { return S._ix || (S._ix = core.index(S.db)); }
 export function get(c, id) { return id ? ix()[c][id] : null; }

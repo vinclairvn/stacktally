@@ -1,8 +1,8 @@
 import { newId, readForm } from './editor.js';
 import { commit, decideOps, exportFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
 import { copyText } from './lib/dom.js';
-import { now, slug } from './lib/format.js';
-import { t, tn } from './lib/i18n.js';
+import { now, reportCurrency, slug } from './lib/format.js';
+import { getLang, t, tn } from './lib/i18n.js';
 import { get, label, nextDateOf } from './lib/records.js';
 import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/table.js';
 import { render, route } from './render.js';
@@ -65,7 +65,7 @@ $app.addEventListener('click', function (e) {
     commit(pops, tn('ev.proj_made', ws.length));
   }
   else if (act === 'notif') { Notification.requestPermission().then(render); }
-  else if (act === 'fx-add') { var cur = (prompt(t('ev.fx_cur'), 'USD') || '').trim().toUpperCase(); if (!/^[A-Z]{3}$/.test(cur)) return; var r2 = prompt(t('ev.fx_rate', { cur: cur })); var rate = r2 && +r2.replace(/[^\d]/g, ''); if (rate > 0) { var fxe = { date: core.isoVN(now()).slice(0, 10), source: t('ev.fx_source') }; fxe[cur + '_VND'] = rate; commit([{ op: 'setting', key: 'fx', value: (S.db.settings.fx || []).concat([fxe]) }], t('ev.fx_added', { cur: cur })); } }
+  else if (act === 'fx-add') { var pair = (prompt(t('ev.fx_pair'), 'USD_' + reportCurrency()) || '').trim().toUpperCase().replace(/[\s/-]+/g, '_'); if (!/^[A-Z]{3}_[A-Z]{3}$/.test(pair) || pair.slice(0, 3) === pair.slice(4)) return; var rate = core.parseRate(prompt(t('ev.fx_rate', { from: pair.slice(0, 3), to: pair.slice(4) })), getLang()); if (rate) { var fxe = { date: core.isoVN(now()).slice(0, 10), source: t('ev.fx_source') }; fxe[pair] = rate; commit([{ op: 'setting', key: 'fx', value: (S.db.settings.fx || []).concat([fxe]) }], t('ev.fx_added', { pair: pair.replace('_', '→') })); } }
   else if (act === 'budget-add') { S.modal = { kind: 'budget' }; budgetPrompt(); }
   else if (act === 'budget-del') { var bs = (S.db.settings.budgets || []).slice(); bs.splice(+v, 1); commit([{ op: 'setting', key: 'budgets', value: bs }], t('ev.budget_deleted')); }
 });
@@ -89,6 +89,7 @@ $app.addEventListener('change', function (e) {
   if (el.dataset.tsel) { var ps = el.dataset.tsel.split('.'); tbState(ps[0])[ps[1]] = el.value; tbSave(); render(); }
   if (el.dataset.bulk) { var pb = el.dataset.bulk.split('.'); if (el.value) bulkSet(pb[0], pb[1], el.value); el.value = ''; }
   if (el.dataset.filt) { var p = el.dataset.filt.split('.'); S.filt[p[0]][p[1]] = el.value; render(); }
+  if (el.dataset.settingCur) { if (/^[A-Z]{3}$/.test(el.value)) commit([{ op: 'setting', key: el.dataset.settingCur, value: el.value }], t('ev.cur_saved', { cur: el.value })); return; }
   if (el.dataset.setting) { var n = +el.value; if (n > 0) commit([{ op: 'setting', key: el.dataset.setting, value: n }], t('ev.threshold_saved')); }
   if (el.id === 'csvfile' && el.files[0]) {
     var prof = (S.db.settings.csvProfiles || []).find(function (p) { return p.id === document.getElementById('csvprof').value; });

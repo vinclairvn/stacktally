@@ -1,7 +1,7 @@
 import { autoChip, dueChip, fieldChip, metaChip } from './lib/chips.js';
 import { claudeCard } from './lib/claude.js';
 import { copyable, extBtn, h, ic, sectionHead } from './lib/dom.js';
-import { d2, fmtD, fmtDT, fmtDate, fmtMoney, fmtVND, isEmpty, now } from './lib/format.js';
+import { d2, fmtD, fmtDT, fmtDate, fmtMoney, fmtRep, isEmpty, now, reportCurrency } from './lib/format.js';
 import { has, t, tn } from './lib/i18n.js';
 import { logoOf, pmLogo, provTile } from './lib/logos.js';
 import { RES_IC, get, label, link, subUrl, whyText } from './lib/records.js';
@@ -29,12 +29,12 @@ function showVal(c, f, r) {
   if (ty === 'ref') return link(f[2], v);
   if (ty === 'refs') return v.map(function (x) { return link(f[2], x); }).join(', ');
   if (ty === 'enum') return h(L[f[2]][v] || v);
-  if (ty === 'money') return h(fmtMoney(v)) + (v.currency && v.currency !== 'VND' ? ' <span class="muted">≈ ' + fmtVND(core.toVND(S.db, v).vnd) + '</span>' : '');
+  if (ty === 'money') return h(fmtMoney(v)) + (v.amount && v.currency && v.currency !== reportCurrency() ? ' <span class="muted">≈ ' + fmtRep(core.toReport(S.db, v, null, reportCurrency()).amount) + '</span>' : '');
   if (ty === 'date') return fmtD(v);
   if (ty === 'datetime') return fmtDT(core.parseT(v));
   if (ty === 'bool') return v ? t('yes') : t('no');
   if (ty === 'list') return h(v.join(', '));
-  if (f[0] === 'chargedVND' || f[0] === 'fees') return fmtVND(v);
+  if (f[0] === 'chargedVND' || f[0] === 'fees') return h(fmtMoney({ amount: v, currency: 'VND' }));
   if ((f[0] === 'billingUrl' || f[0] === 'profileUrl' || f[0] === 'url') && core.safeUrl(v)) return '<a href="' + h(core.safeUrl(v)) + '" target="_blank" rel="noopener" data-act="ext">' + h(v) + '</a>';
   if (ty === 'text' && typeof v === 'string' && ['address', 'handle', 'name', 'last4', 'merchant'].indexOf(f[0]) >= 0) return copyable(v);
   return h(v);
@@ -62,10 +62,10 @@ function drawerHead(c, r) {
   var logo = ['subscriptions', 'domains', 'accounts', 'hostings', 'providers', 'invoices'].indexOf(c) >= 0 && (c === 'domains' ? r.registrarId : r.providerId) ? logoOf(c, r) : c === 'paymentMethods' ? '<span class="logo">' + pmLogo(r) + '</span>' : c === 'accounts' && r.platform ? provTile(r.providerId, r.platform) : '<span class="tile" style="background:var(--navy)">' + ic(RES_IC[c] || 'list') + '</span>';
   var sl = L[STATUS_L[c]], stc = r.status && sl ? '<span class="chip ' + (['active', 'paid', 'on'].indexOf(r.status) >= 0 ? 'green' : ['canceling', 'unknown'].indexOf(r.status) >= 0 ? 'amber' : ['restricted', 'suspended', 'expired'].indexOf(r.status) >= 0 ? 'red' : '') + '">' + h(sl[r.status] || r.status) + '</span>' : '';
   var price = '';
-  if (c === 'subscriptions') { var m = r.expectedRenewal || r.price, nr = core.parseT(r.nextRenewalAt), v = m && m.currency && m.currency !== 'VND' ? core.toVND(S.db, m, null).vnd : null;
-    price = (m ? '<b class="num">' + h(fmtMoney(m)) + '</b><small>' + (r.cycle ? '/ ' + h(r.cycle === 'term' ? tn('fmt.months', r.termMonths) : L.cycle[r.cycle] || r.cycle) : '') + (v != null ? ' ≈ ' + fmtVND(v) : '') + '</small>' : '') + (nr ? '<span class="chip teal">' + t('dr.renews', { date: fmtDate(nr) }) + '</span>' + dueChip(nr) : ''); }
+  if (c === 'subscriptions') { var m = r.expectedRenewal || r.price, nr = core.parseT(r.nextRenewalAt), v = m && m.amount && m.currency && m.currency !== reportCurrency() ? core.toReport(S.db, m, null, reportCurrency()).amount : null;
+    price = (m ? '<b class="num">' + h(fmtMoney(m)) + '</b><small>' + (r.cycle ? '/ ' + h(r.cycle === 'term' ? tn('fmt.months', r.termMonths) : L.cycle[r.cycle] || r.cycle) : '') + (v != null ? ' ≈ ' + fmtRep(v) : '') + '</small>' : '') + (nr ? '<span class="chip teal">' + t('dr.renews', { date: fmtDate(nr) }) + '</span>' + dueChip(nr) : ''); }
   if (c === 'domains') { var e = core.parseT(r.expiresAt); price = (r.renewalPrice ? '<b class="num">' + h(fmtMoney(r.renewalPrice)) + '</b><small>' + t('dr.per_year') + '</small>' : '<small>' + t('dr.no_price') + '</small>') + (e ? '<span class="chip teal">' + t('dr.expires', { date: fmtDate(e) }) + '</span>' + dueChip(e) : '') + autoChip(r); }
-  if (c === 'transactions') price = (r.original ? '<b class="num">' + h(fmtMoney(r.original)) + '</b>' : '') + (r.chargedVND != null ? '<small>' + t('dr.bank_charged', { v: fmtVND(r.chargedVND) }) + '</small>' : '');
+  if (c === 'transactions') price = (r.original ? '<b class="num">' + h(fmtMoney(r.original)) + '</b>' : '') + (r.chargedVND != null ? '<small>' + t('dr.bank_charged', { v: h(fmtMoney({ amount: r.chargedVND, currency: 'VND' })) }) + '</small>' : '');
   if (c === 'invoices') price = r.total ? '<b class="num">' + h(fmtMoney(r.total)) + '</b>' : '';
   if (c === 'paymentMethods') price = r.expMonth ? '<small>' + t('dr.card_expires', { date: d2(r.expMonth) + '/' + r.expYear }) + '</small>' : '';
   return '<div class="dh">' + logo + '<div class="kind">' + h(COLL_NAME[c]) + '</div><h2>' + h(label(c, r)) + stc + '</h2></div>' + (price ? '<div class="dprice">' + price + '</div>' : '');

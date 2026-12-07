@@ -18,7 +18,10 @@ The database is one JSON file, `data/stacktally.json` (named `data/acc.json` bef
 - `meta.revision` goes up by one on every write that changes something. It is the optimistic-lock value.
 - `meta.schemaVersion` is the schema version. `migrate` upgrades older files step by step when they are loaded.
 - Dates are ISO strings. A date without a time (`2026-03-01`) is read as midnight in the workspace time zone (`settings.tzOffsetMin`, minutes east of UTC).
-- Money is `{ "amount": 12.5, "currency": "USD" }`. VND is the reporting currency. Other currencies are converted with `settings.fx` (a list of dated rates such as `{ "date": "2026-01-01", "USD_VND": 25000 }`); a missing rate gives `null`, never a guess.
+- Money is `{ "amount": 12.5, "currency": "USD" }`, always in the currency the provider charges. Totals are shown in one **report currency**: `settings.reportCurrency` (an ISO 4217 code such as `USD`, `EUR`, `VND`). Unset, it is `VND` when the data has anything in VND, else the currency most amounts use, else `USD`.
+- `settings.fx` is a list of dated rates. Each entry holds one or more pairs `"AAA_BBB": n` (one AAA buys n BBB), for example `{ "date": "2026-01-01", "USD_VND": 25000, "EUR_USD": 1.08 }`. A conversion uses the pair, else its inverse, else a cross through one shared currency (EUR → USD → VND). The rate in force on a date is the latest one dated on or before it; with none, the earliest later rate stands in and the result is marked as estimated. A missing rate gives `null`, never a guess.
+- `settings.budgets` items are `{ id, scope, key, monthly, currency }` (schema 2; schema 1 files with `monthlyVND` are migrated on load, the number kept in VND).
+- `transactions[].chargedVND` is what a Vietnamese bank actually took, in VND. It wins over the converted original when the report currency is VND.
 
 ## Collections
 

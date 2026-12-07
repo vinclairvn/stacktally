@@ -65,7 +65,7 @@ test('renewals: monthly repeat, overdue not rolled forward, cancel stops charges
   const now = T('2026-12-06T09:00:00+07:00');
   const r = core.renewals(db, now, now + 60 * core.DAY).filter((e) => e.sub);
   assert.equal(JSON.stringify(r.map((e) => core.isoVN(e.at).slice(0, 10))), JSON.stringify(['2026-12-17', '2027-01-17']));
-  assert.equal(r[0].vnd, 2600000);
+  assert.equal(r[0].amount, 2600000);
   assert.equal(r[0].estimated, true);
   const late = core.renewals(db, T('2026-12-20'), T('2027-01-01')).filter((e) => e.sub);
   assert.equal(late[0].kind, 'overdue');
@@ -86,20 +86,20 @@ test('actual spend, forecast and annualized stay separate', () => {
     { op: 'upsert', c: 'transactions', id: 'txn_2', set: { type: 'refund', postedAt: '2026-12-03', merchant: 'X', chargedVND: 200000, recon: 'unmatched' } },
   ], 't', T('2026-12-06')).db;
   const m = core.monthRange(2026, 12);
-  assert.equal(core.spend(db, m.from, m.to).vnd, 2500000);
+  assert.equal(core.spend(db, m.from, m.to).total, 2500000);
   const f = core.forecastMonth(db, 2026, 12, T('2026-12-06T09:00:00+07:00'));
-  assert.equal(f.actualVND, 2500000);
-  assert.equal(f.upcomingVND, 2600000);
-  assert.equal(f.totalVND, 5100000);
+  assert.equal(f.actual, 2500000);
+  assert.equal(f.rest, 2600000);
+  assert.equal(f.total, 5100000);
   const r = core.recurring(db);
-  assert.equal(r.monthlyVND, 2600000);
-  assert.equal(r.annualVND, 31200000);
+  assert.equal(r.monthly, 2600000);
+  assert.equal(r.annual, 31200000);
 });
 
 test('project costs split equally', () => {
   const pc = core.projectCosts(seed());
-  assert.equal(pc.proj_a.monthlyVND, 1300000);
-  assert.equal(pc.proj_b.monthlyVND, 1300000);
+  assert.equal(pc.proj_a.monthly, 1300000);
+  assert.equal(pc.proj_b.monthly, 1300000);
 });
 
 test('match candidates rank by merchant, card, amount, date — never auto-confirm', () => {
@@ -149,11 +149,11 @@ test('paid invoice without a bank transaction counts as spend, once', () => {
   ], 't').db;
   const m = core.monthRange(2026, 12);
   let s = core.spend(db, m.from, m.to);
-  assert.equal(s.vnd, 2600000);
+  assert.equal(s.total, 2600000);
   assert.equal(s.fromInvoice, 1);
   db = core.applyOps(db, [{ op: 'upsert', c: 'transactions', id: 'txn_b', set: { type: 'charge', postedAt: '2026-12-03', chargedVND: 2710000, invoiceId: 'inv_1', recon: 'matched' } }], 't').db;
   s = core.spend(db, m.from, m.to);
-  assert.equal(s.vnd, 2710000);
+  assert.equal(s.total, 2710000);
   assert.equal(s.fromInvoice, 0);
 });
 
@@ -188,7 +188,7 @@ test('prepaid term plans repeat every termMonths and spread cost per month', () 
   db = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_vps', set: { providerId: 'prov_anthropic', name: 'VPS 24m', status: 'active', cycle: 'term', termMonths: 24, price: { amount: 600, currency: 'USD' }, nextRenewalAt: '2027-01-16' } }], 't').db;
   const r = core.renewals(db, T('2026-12-06'), T('2029-12-31')).filter((e) => e.sub && e.sub.id === 'sub_vps');
   assert.equal(JSON.stringify(r.map((e) => core.isoVN(e.at).slice(0, 10))), JSON.stringify(['2027-01-16', '2029-01-16']));
-  assert.equal(core.monthlyVND(db, db.subscriptions.find((s) => s.id === 'sub_vps')).vnd, 600 * 26000 / 24);
+  assert.equal(core.monthlyCost(db, db.subscriptions.find((s) => s.id === 'sub_vps')).amount, 600 * 26000 / 24);
 });
 
 test('a domain with its own priced plan is charged once, through the plan', () => {
@@ -215,7 +215,7 @@ test('ledger carries provider, category and card; card falls back to the plan; t
   assert.equal(L[0].src.id, 'txn_1'); // newest first
   const inv = L.find((p) => p.fromInvoice);
   assert.equal(inv.providerId, 'prov_anthropic'); assert.equal(inv.category, 'ai'); assert.equal(inv.paymentMethodId, 'pm_visa'); assert.equal(inv.pmFromPlan, true);
-  assert.equal(L.reduce((s, p) => s + p.vnd, 0), core.spend(db, r.from, r.to).vnd);
+  assert.equal(L.reduce((s, p) => s + p.amount, 0), core.spend(db, r.from, r.to).total);
 });
 
 test('toCSV writes a BOM, quotes commas and quotes, and neutralises formulas', () => {
@@ -276,8 +276,8 @@ test('domains on a shared registrar fee plan (no price) still count in recurring
     { op: 'upsert', c: 'subscriptions', id: 'sub_cf', set: { providerId: 'prov_anthropic', name: 'Phí domain', status: 'active', category: 'domain' } },
     { op: 'upsert', c: 'domains', id: 'dom_cf', set: { name: 'a.com', status: 'active', autoRenew: true, subscriptionId: 'sub_cf', projectId: 'proj_a', renewalPrice: { amount: 12, currency: 'USD' } } },
   ], 't').db;
-  const before = core.recurring(seed()).monthlyVND;
-  assert.equal(core.recurring(db).monthlyVND - before, 12 * 26000 / 12);
+  const before = core.recurring(seed()).monthly;
+  assert.equal(core.recurring(db).monthly - before, 12 * 26000 / 12);
   assert.ok(core.projectCosts(db).proj_a.items.some((i) => i.domain && i.domain.id === 'dom_cf'));
 });
 
@@ -296,7 +296,7 @@ test('spendByMonth: each month equals spend for that month, groups add up to the
   ], 't').db;
   const from = core.monthRange(2026, 9).from, to = core.monthRange(2026, 11).to, r = core.spendByMonth(db, from, to, 'category');
   assert.equal(JSON.stringify(r.map((b) => b.ym)), JSON.stringify(['2026-09', '2026-10', '2026-11']));
-  r.forEach((b) => { const mr = core.monthRange(+b.ym.slice(0, 4), +b.ym.slice(5)); assert.equal(b.totalVND, core.spend(db, mr.from, mr.to).vnd); assert.equal(Object.values(b.by).reduce((s, v) => s + v, 0), b.totalVND); });
+  r.forEach((b) => { const mr = core.monthRange(+b.ym.slice(0, 4), +b.ym.slice(5)); assert.equal(b.total, core.spend(db, mr.from, mr.to).total); assert.equal(Object.values(b.by).reduce((s, v) => s + v, 0), b.total); });
   assert.equal(r[2].by.ai, 2600000); assert.equal(r[2].by.none, 500000);
 });
 
@@ -307,7 +307,7 @@ test('spendByMonth filter keeps only matching ledger rows', () => {
     { op: 'upsert', c: 'transactions', id: 'txn_x', set: { type: 'charge', postedAt: '2026-11-03', merchant: 'X', chargedVND: 500000 } },
   ], 't').db;
   const r = core.spendByMonth(db, core.monthRange(2026, 11).from, core.monthRange(2026, 11).to, 'category', (p) => p.category === 'ai');
-  assert.equal(r[0].totalVND, 2600000);
+  assert.equal(r[0].total, 2600000);
 });
 
 test('addCycle goes back across a year boundary correctly (January minus one month is December of the year before)', () => {

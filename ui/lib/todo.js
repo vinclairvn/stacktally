@@ -1,6 +1,6 @@
 import { dueChip } from './chips.js';
 import { extBtn, h } from './dom.js';
-import { d2, fmtDate, fmtMoney, fmtShortVND, now } from './format.js';
+import { d2, fmtDate, fmtMoney, fmtShort, now } from './format.js';
 import { t as tr, tn } from './i18n.js';
 import { logoOf, pmLogo } from './logos.js';
 import { decisionOf, get, riskRows, subUrl } from './records.js';
@@ -11,8 +11,8 @@ export function todoGroups() {
   var t = now(), dec = core.renewalDecisions(S.db, t), out = [];
   function row(logo, what, sub, acts, open) { return '<div class="trow"' + (open ? ' data-open="' + h(open) + '"' : '') + '>' + logo + '<div class="tw"><b>' + what + '</b><small title="' + h(String(sub).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()) + '">' + sub + '</small></div><span class="acts">' + acts + '</span></div>'; }
   var decide = dec.pending.map(function (x) {
-    var mon = x.c === 'subscriptions' ? core.monthlyVND(S.db, x.rec).vnd : x.vnd ? x.vnd / 12 : null;
-    return row(logoOf(x.c, x.rec), h(x.rec.name), fmtDate(x.at) + ' · ' + (x.money ? h(fmtMoney(x.money)) : '—') + (mon ? ' ' + tr('todo.mon', { v: fmtShortVND(mon) }) : '') + ' · ' + dueChip(x.at),
+    var mon = x.c === 'subscriptions' ? core.monthlyCost(S.db, x.rec).amount : x.amount ? x.amount / 12 : null;
+    return row(logoOf(x.c, x.rec), h(x.rec.name), fmtDate(x.at) + ' · ' + (x.money ? h(fmtMoney(x.money)) : '—') + (mon ? ' ' + tr('todo.mon', { v: fmtShort(mon) }) : '') + ' · ' + dueChip(x.at),
       '<button class="btn sm keep" data-act="decide" data-ref="' + x.c + ':' + h(x.rec.id) + '" data-v="keep" data-for="' + x.when + '">' + tr('seg.keep') + '</button><button class="btn sm dropb" data-act="decide" data-ref="' + x.c + ':' + h(x.rec.id) + '" data-v="drop" data-for="' + x.when + '">' + tr('seg.drop') + '</button>', x.c + ':' + x.rec.id);
   });
   out.push({ k: 'decide', title: tr('todo.g.decide'), icon: 'cal', tone: 'amber', items: decide });

@@ -36,7 +36,8 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
   const now = Date.now(), day = core.DAY, iso = (ms) => core.isoVN(ms).slice(0, 10), inDays = (n) => iso(now + n * day);
   const ev = 'ev_demo';
   const ops = [
-    { op: 'setting', key: 'fx', value: [{ date: iso(now - 30 * day), USD_VND: 26000, EUR_VND: 28000, source: 'demo' }] },
+    { op: 'setting', key: 'fx', value: [{ date: iso(now - 30 * day), EUR_USD: 1.08, GBP_USD: 1.27, source: 'demo' }] },
+    { op: 'setting', key: 'reportCurrency', value: 'USD' },
     { op: 'upsert', c: 'evidence', id: ev, set: { type: 'manual', ref: t('demoRef'), capturedAt: iso(now) } },
     // providers
     ...[['prov_openai', 'OpenAI', 'ai', 'openai'], ['prov_anthropic', 'Anthropic', 'ai', 'anthropic'], ['prov_elevenlabs', 'ElevenLabs', 'ai', 'elevenlabs'], ['prov_ideogram', 'Ideogram', 'ai', 'ideogram'],
@@ -56,7 +57,7 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
       ['sub_claude', 'Claude Pro', 'prov_anthropic', 'acct_claude', 'ai', 'monthly', 20, 'USD', 11, 'pm_visa'],
       ['sub_eleven', 'ElevenLabs Creator', 'prov_elevenlabs', 'acct_eleven', 'ai', 'monthly', 22, 'USD', 6, 'pm_mc'],
       ['sub_ideo', 'Ideogram Plus', 'prov_ideogram', 'acct_ideo', 'ai', 'yearly', 168, 'USD', 24, 'pm_mc'],
-      ['sub_host', 'Hostinger Business', 'prov_hostinger', 'acct_host', 'hosting', 'yearly', 3590000, 'VND', 48, 'pm_mc'],
+      ['sub_host', 'Hostinger Business', 'prov_hostinger', 'acct_host', 'hosting', 'yearly', 139.88, 'USD', 48, 'pm_mc'],
       ['sub_rocket', 'WP Rocket Single', 'prov_wp_rocket', null, 'wp-license', 'yearly', 59, 'USD', 19, 'pm_mc'],
       ['sub_buffer', 'Buffer Essentials', 'prov_buffer', 'acct_buffer', 'social', 'monthly', 6, 'USD', 15, 'pm_visa']]
       .map(([id, name, prov, acct, cat, cycle, amount, currency, due, pm]) => ({ op: 'upsert', c: 'subscriptions', id, set: { name, providerId: prov, accountId: acct, category: cat, scope: 'business', status: 'active', cycle, price: { amount, currency }, autoRenew: true, nextRenewalAt: inDays(due), paymentMethodId: pm }, ev, status: 'verified' })),
@@ -73,7 +74,7 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
   // six months of invoices so the chart has history
   const monthly = [['sub_chatgpt', 20], ['sub_claude', 20], ['sub_eleven', 22], ['sub_buffer', 6]];
   for (let m = 1; m <= 6; m++) monthly.forEach(([sub, amt]) => ops.push({ op: 'upsert', c: 'invoices', id: `inv_${sub}_${m}`, set: { subscriptionId: sub, date: inDays(-30 * m + 3), total: { amount: amt, currency: 'USD' }, status: 'paid' }, ev, status: 'verified' }));
-  ops.push({ op: 'upsert', c: 'transactions', id: 'txn_demo_1', set: { type: 'charge', txnAt: inDays(-2), merchant: 'OPENAI *CHATGPT SUBSCR', original: { amount: 20, currency: 'USD' }, chargedVND: 527000, paymentMethodId: 'pm_mc', recon: 'unmatched' }, ev, status: 'verified' });
+  ops.push({ op: 'upsert', c: 'transactions', id: 'txn_demo_1', set: { type: 'charge', txnAt: inDays(-2), merchant: 'OPENAI *CHATGPT SUBSCR', original: { amount: 20, currency: 'USD' }, paymentMethodId: 'pm_mc', recon: 'unmatched' }, ev, status: 'verified' });
   const res = core.applyOps(core.emptyDb(), ops, 'demo');
   const v = core.validate(res.db);
   if (!v.ok) throw new DemoError(v.errors.map((e) => fmtError(t, e)).join('; '));

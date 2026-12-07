@@ -1,6 +1,6 @@
 import { commit, dataName } from '../lib/api.js';
 import { blk, g3, h, ic, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
-import { fmtD, fmtDT, fmtVND } from '../lib/format.js';
+import { fmtD, fmtDT, fmtMoney, fmtRate, reportCurrency } from '../lib/format.js';
 import { getLang, t as tr } from '../lib/i18n.js';
 import { budgetName, riskRows } from '../lib/records.js';
 import { COLL_NAME, L, S } from '../state.js';
@@ -10,10 +10,10 @@ export function vSettings() {
   var aud = S.db.audit.slice(-80).reverse(), theme = document.documentElement.dataset.theme;
   var html = pageHead(tr('nav.settings'), null);
   var data = sectionHead('folder', tr('set.data'), null, '') + '<ul class="mini"><li>' + tr('set.data_dir') + ' <code title="' + h((S.info || {}).dataDir || '') + '">' + h(dataName()) + '</code><small>' + tr('set.revision', { n: S.baseRev }) + '</small></li><li>' + tr('set.backup_each') + ' <code>backups/</code><small>' + tr('set.keep30') + '</small></li><li>' + tr('set.same_drive') + '</li></ul><div class="row" style="margin-top:12px"><button class="btn sm" data-act="export">' + ic('download') + tr('set.export') + '</button></div>';
-  var rates = sectionHead('wallet', tr('set.rates'), null, '', '<button class="btn sm" data-act="fx-add">' + ic('plus') + tr('set.add') + '</button>') + (fx.length ? fx.slice(0, 5).map(function (f) { return lrow('<span class="tile" style="background:var(--teal-soft);color:var(--teal)">' + ic('wallet') + '</span>', Object.keys(f).filter(function (k) { return /_VND$/.test(k); }).map(function (k) { return '1 ' + k.slice(0, 3) + ' = ' + fmtVND(f[k]); }).join(' · '), h(fmtD(f.date) + (f.source ? ' · ' + f.source : '')), '', null); }).join('') : okLine(tr('set.no_rates')));
+  var rates = sectionHead('wallet', tr('set.rates'), null, '', '<button class="btn sm" data-act="fx-add">' + ic('plus') + tr('set.add') + '</button>') + (fx.length ? fx.slice(0, 5).map(function (f) { return lrow('<span class="tile" style="background:var(--teal-soft);color:var(--teal)">' + ic('wallet') + '</span>', Object.keys(f).filter(function (k) { return /^[A-Z]{3}_[A-Z]{3}$/.test(k); }).map(function (k) { return h(fmtRate(k, f[k])); }).join(' · '), h(fmtD(f.date) + (f.source ? ' · ' + f.source : '')), '', null); }).join('') : okLine(tr('set.no_rates'))) + '<label class="setcur">' + tr('set.report_cur') + ' <select data-setting-cur="reportCurrency">' + curOptions() + '</select></label>';
   var look = sectionHead('sun', tr('set.look'), null, '') + '<div class="viewsw"><button data-act="theme" data-v="light" class="' + (theme !== 'dark' ? 'on' : '') + '">' + tr('theme.light') + '</button><button data-act="theme" data-v="dark" class="' + (theme === 'dark' ? 'on' : '') + '">' + tr('theme.dark') + '</button></div><p class="muted" style="font-weight:700;margin:12px 0 6px">' + tr('set.language') + '</p><div class="viewsw">' + ['en', 'vi'].map(function (l) { return '<button data-act="lang" data-v="' + l + '" class="' + (getLang() === l ? 'on' : '') + '">' + tr('lang.' + l) + '</button>'; }).join('') + '</div><p class="muted" style="font-weight:700;margin:12px 0 0">' + tr('set.font') + '</p>';
   html += g3(blk(1, data) + blk(1, rates) + blk(1, look));
-  var bud = sectionHead('trend', tr('set.budgets'), (st.budgets || []).length || null, '', '<button class="btn sm" data-act="budget-add">' + ic('plus') + tr('set.add') + '</button>') + ((st.budgets || []).length ? st.budgets.map(function (b, i) { return lrow('<span class="tile" style="background:var(--teal-soft);color:var(--teal)">' + ic('wallet') + '</span>', h(budgetName(b)), tr('set.by_' + b.scope), fmtVND(b.monthlyVND) + '<small><button class="btn sm ghost danger" data-act="budget-del" data-v="' + i + '">' + tr('tb.delete') + '</button></small>', null); }).join('') : okLine(tr('set.no_budgets')));
+  var bud = sectionHead('trend', tr('set.budgets'), (st.budgets || []).length || null, '', '<button class="btn sm" data-act="budget-add">' + ic('plus') + tr('set.add') + '</button>') + ((st.budgets || []).length ? st.budgets.map(function (b, i) { return lrow('<span class="tile" style="background:var(--teal-soft);color:var(--teal)">' + ic('wallet') + '</span>', h(budgetName(b)), tr('set.by_' + b.scope), h(fmtMoney({ amount: b.monthly != null ? b.monthly : b.monthlyVND, currency: b.monthly != null ? b.currency || reportCurrency() : 'VND' })) + '<small><button class="btn sm ghost danger" data-act="budget-del" data-v="' + i + '">' + tr('tb.delete') + '</button></small>', null); }).join('') : okLine(tr('set.no_budgets')));
   var about = sectionHead('check', tr('set.about'), null, '', null, null, 'data') + '<div class="about"><div class="lock"><img src="assets/brand/stacktally.svg" alt=""><b>stack<em>tally</em></b></div><p class="muted" style="margin:0;font-weight:700">' + tr('set.about_text') + '</p><div class="by"><img src="assets/brand/vinclair.png" alt="">' + tr('brand.by') + ' <b>VINCLAIR</b></div><small class="muted" style="font-weight:700">' + tr('set.license', { v: S.db.meta.schemaVersion }) + '</small></div>';
   html += g3(blk(2, bud) + blk(1, about));
   var np = window.Notification ? Notification.permission : 'unsupported';
@@ -29,6 +29,11 @@ export function vSettings() {
   }).join('') + '</tbody></table></div></details>');
   return html;
 }
+// the report currency choices: the current one, the currencies in the rate table, and a few common ones
+function curOptions() {
+  var cur = reportCurrency(), list = [cur].concat(core.fxCurrencies(S.db), ['USD', 'EUR', 'GBP', 'VND', 'JPY']).filter(function (c, i, a) { return a.indexOf(c) === i; }).sort();
+  return list.map(function (c) { return '<option value="' + c + '"' + (c === cur ? ' selected' : '') + '>' + c + '</option>'; }).join('');
+}
 export function budgetPrompt() {
   S.modal = null;
   var kind = prompt(tr('set.p_kind'), '1'); if (!kind) return;
@@ -37,6 +42,6 @@ export function budgetPrompt() {
   else if (kind === '2') { if (!S.db.projects.length) { alert(tr('set.p_no_proj')); return; } var j2 = prompt(tr('set.p_proj') + '\n' + S.db.projects.map(function (p, j) { return (j + 1) + ' = ' + p.name; }).join('\n'), '1'); key = (S.db.projects[+j2 - 1] || {}).id; scope = 'project'; }
   else { key = prompt(tr('set.p_scope'), '1') === '2' ? 'personal' : 'business'; scope = 'scope'; }
   if (!key) return;
-  var amt = prompt(tr('set.p_amount')); amt = amt && +amt.replace(/[^\d]/g, ''); if (!amt) return;
-  commit([{ op: 'setting', key: 'budgets', value: (S.db.settings.budgets || []).concat([{ id: 'b_' + scope + '_' + key, scope: scope, key: key, monthlyVND: amt }]) }], tr('set.budget_added'));
+  var cur = reportCurrency(), amt = core.parseRate(prompt(tr('set.p_amount', { cur: cur })), getLang()); if (!amt) return;
+  commit([{ op: 'setting', key: 'budgets', value: (S.db.settings.budgets || []).concat([{ id: 'b_' + scope + '_' + key, scope: scope, key: key, monthly: amt, currency: cur }]) }], tr('set.budget_added'));
 }

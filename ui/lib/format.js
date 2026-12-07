@@ -3,28 +3,25 @@ import { getLang, locale, t, tn } from './i18n.js';
 // ---------- numbers, money, dates: every number and date shown goes through here, in the language chosen in Settings ----------
 export function wdName(i) { return t('l.wd.' + i); }
 export function now() { return Date.now(); }
-function fmtN(n) { return n == null ? '—' : Math.round(n).toLocaleString(locale()); }
-// The one place that writes an amount in the reporting currency (VND today). A later multi-currency change starts here.
-export function fmtVND(n) { return n == null ? '—' : t('fmt.vnd', { n: fmtN(n) }); }
-// compact = the shortest form (chart axes, small tiles)
-export function fmtShortVND(n, compact) {
-  if (n == null) return '—'; var a = Math.abs(n);
-  if (a >= 1e9) return t('fmt.bn', { n: (n / 1e9).toLocaleString(locale(), { maximumFractionDigits: 2 }) });
-  if (a >= 1e6) return t(compact ? 'fmt.mnc' : 'fmt.mn', { n: (n / 1e6).toLocaleString(locale(), { maximumFractionDigits: 1 }) });
-  return fmtVND(n);
-}
-export function fmtAxis(v) {
-  if (v == null) return '—'; var a = Math.abs(v);
-  if (a >= 1e6) return t('fmt.mnc', { n: (v / 1e6).toLocaleString(locale(), { maximumFractionDigits: 1 }) });
-  if (a >= 1e3) return t('fmt.k', { n: Math.round(v / 1e3) });
-  return t('fmt.d', { n: Math.round(v) });
-}
-export function fmtMoney(m) {
-  if (!m || m.amount == null) return '—';
-  if (m.currency === 'VND' || !m.currency) return fmtVND(m.amount);
-  var sym = m.currency === 'USD' ? '$' : m.currency === 'EUR' ? '€' : m.currency + ' ';
-  return sym + Number(m.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
+// ---------- money: one formatter (core.formatMoney, Intl) for every amount; the language picks the locale and the unit words ----------
+// The report currency is set once per data load (setReportCurrency); an amount in it is fmtRep(n), its short form fmtShort(n).
+var repCur = 'USD';
+export function setReportCurrency(c) { repCur = c || 'USD'; }
+export function reportCurrency() { return repCur; }
+function unitWords() { return { k: t('fmt.u.k'), m: t('fmt.u.m'), b: t('fmt.u.b') }; }
+function money(n, cur, o) { return n == null ? '—' : core.formatMoney(n, cur || repCur, { locale: locale(), units: unitWords(), compact: o && o.compact, bare: o && o.bare, min: o && o.min }); }
+// number in the report currency, in full: $1,234.50 / 25.990 ₫
+export function fmtRep(n, o) { return money(n, repCur, o); }
+// the short form: $25.7K / 25,7 tr ₫ (amounts under 1M for VND, 10K for USD stay in full)
+export function fmtShort(n, o) { return money(n, repCur, Object.assign({ compact: true }, o)); }
+// chart axis: the short form without the currency (the chart says which currency it is in), from 1k
+export function fmtAxis(v) { return money(v, repCur, { compact: true, bare: true, min: 1000 }); }
+// {amount, currency} in its own currency; no currency = the report currency
+export function fmtMoney(m, o) { return !m || m.amount == null ? '—' : money(m.amount, m.currency, o); }
+// the mark in front of a converted figure: "≥ " when some items had no rate or price, "≈ " when a rate was used, else nothing
+export function approx(r) { return r && r.unknown ? '≥ ' : r && r.estimated ? '≈ ' : ''; }
+// "1 USD = 25,990 VND" from the pair key; the rate keeps up to 6 decimals
+export function fmtRate(key, rate) { return '1 ' + key.slice(0, 3) + ' = ' + Number(rate).toLocaleString(locale(), { maximumFractionDigits: 6 }) + ' ' + key.slice(4); }
 export function d2(n) { return (n < 10 ? '0' : '') + n; }
 function intl(opts, y, m, d) { return new Intl.DateTimeFormat(locale(), Object.assign({ timeZone: 'UTC' }, opts)).format(Date.UTC(y, m - 1, d)); }
 // vi: 07/12/2026 (07/12 without the year; Intl writes a dash there, so that case is built by hand); en: Dec 7, 2026 (Dec 7)
