@@ -109,3 +109,19 @@ test('UI modules in lib/, views/ and i18n/ are served as JavaScript; paths that 
     }
   } finally { await close(s); }
 });
+
+test('page metadata: head tags, web manifest as application/manifest+json, icons served, CSP lets the canvas favicon load', async () => {
+  const dir = tmpDir(), { s, url } = await boot(dir);
+  try {
+    const r = await fetch(url + '/'), html = await r.text(), csp = r.headers.get('content-security-policy');
+    for (const re of [/<meta name="robots" content="noindex, nofollow">/, /<meta name="color-scheme" content="light dark">/, /<meta name="theme-color" content="#FFFAF2" media="\(prefers-color-scheme: light\)">/, /<meta name="theme-color" content="#0E1526" media="\(prefers-color-scheme: dark\)">/, /<link rel="manifest" href="manifest\.webmanifest">/, /<link rel="apple-touch-icon" href="assets\/brand\/apple-touch-icon\.png">/, /<meta name="description" content="[^"]+">/]) assert.match(html, re);
+    assert.match(/img-src ([^;]*)/.exec(csp)[1], /'self' data:/);
+    const m = await fetch(url + '/manifest.webmanifest');
+    assert.equal(m.status, 200); assert.match(m.headers.get('content-type'), /^application\/manifest\+json/);
+    const man = await m.json();
+    assert.equal(man.name, 'stacktally'); assert.equal(man.display, 'standalone'); assert.equal(man.start_url, '/'); assert.equal(man.description, 'Know what renews.');
+    assert.ok(man.icons.some((i) => i.sizes === '180x180') && man.icons.some((i) => i.sizes === '512x512') && man.icons.some((i) => i.sizes === 'any'));
+    for (const i of man.icons) { const ir = await fetch(url + '/' + i.src); assert.equal(ir.status, 200, i.src); assert.equal(ir.headers.get('content-type').split(';')[0], i.type); }
+    assert.equal((await fetch(url + '/assets/brand/favicon-32.png')).status, 200);
+  } finally { await close(s); }
+});

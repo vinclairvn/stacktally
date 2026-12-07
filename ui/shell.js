@@ -10,12 +10,14 @@ import { COLL_NAME, S } from './state.js';
 // ---------- shell: sidebar, banners, search, first-run welcome ----------
 var NAV = [['today', 'nav.today'], ['ai', 'nav.ai'], ['subs', 'nav.subs'], ['domains', 'nav.domains'], ['accounts', 'nav.accounts'], ['ledger', 'nav.ledger'], ['projects', 'nav.projects'], ['settings', 'nav.settings']];
 var NAV_OF = { verify: 'today', cards: 'ledger', txns: 'ledger' };
-function tasksNow(c) { return todoGroups().reduce(function (s, g) { return s + g.items.length; }, 0) + (c.verify ? 1 : 0) + (c.unmatched ? 1 : 0); }
+function tasksNow(c, groups) { return (groups || todoGroups()).reduce(function (s, g) { return s + g.items.length; }, 0) + (c.verify ? 1 : 0) + (c.unmatched ? 1 : 0); }
+// For the browser tab: how many to-dos are open, and whether one is red (a red to-do group or a red concentration risk).
+export function tabState() { if (!S.db) return { n: 0, red: false }; var g = todoGroups(); return { n: tasksNow(counts(), g), red: g.some(function (x) { return x.tone === 'red' && x.items.length > 0; }) }; }
 export function shell(inner) {
   var c = S.db ? counts() : null, theme = document.documentElement.dataset.theme, onNav = NAV_OF[S.view] || S.view;
   var nav = NAV.map(function (n) {
     var nT = c && n[0] === 'today' ? tasksNow(c) : 0, b = nT ? '<span class="badge">' + nT + '</span>' : c && n[0] === 'ledger' && c.unmatched ? '<span class="badge">' + c.unmatched + '</span>' : '';
-    return '<a href="#/' + n[0] + '" title="' + h(t(n[1])) + '" class="' + (onNav === n[0] ? 'on' : '') + '">' + ic(n[0]) + '<span>' + h(t(n[1])) + '</span>' + b + '</a>';
+    return '<a href="#/' + n[0] + '" title="' + h(t(n[1])) + '" class="' + (onNav === n[0] ? 'on' : '') + '"' + (onNav === n[0] ? ' aria-current="page"' : '') + '>' + ic(n[0]) + '<span>' + h(t(n[1])) + '</span>' + b + '</a>';
   }).join('');
   var conn = S.mode === 'rw' ? '<span class="dot ok" title="' + h(t('shell.running_title')) + '"></span><span class="lbl">' + h(t('shell.running', { name: dataName() })) + '</span>' : S.mode === 'ro' ? '<span class="dot warn" title="' + h(t('shell.ro_title')) + '"></span><span class="lbl">' + h(t('shell.ro')) + '</span>' : '<span class="dot bad" title="' + h(t('shell.off_title')) + '"></span><span class="lbl">' + h(t('shell.off')) + '</span>';
   var saveState = !S.db ? '' : S.saving ? '<span class="muted">' + t('shell.saving') + '</span>' : S.pending.length ? (S.mode === 'rw' ? '<span class="chip amber">' + tn('shell.pending', S.pending.length) + '</span><button class="btn sm pri" data-act="save">' + t('shell.save') + '</button>' : '<span class="chip amber">' + tn('shell.unwritten', S.pending.length) + '</span><button class="btn sm pri" data-act="export">' + ic('download') + t('shell.export') + '</button>') : '<span class="chip green"><span class="dot ok"></span>' + t('shell.saved') + '</span>';

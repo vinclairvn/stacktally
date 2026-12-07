@@ -14,8 +14,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 export const DEFAULT_PORT = 4747;
 // An SVG shown as a document by itself still runs no script and loads nothing.
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ttf': 'font/ttf', '.json': 'application/json; charset=utf-8', '.ico': 'image/x-icon' };
-const STATIC = { '/': 'ui/index.html', '/index.html': 'ui/index.html', '/app.js': 'ui/app.js', '/boot.js': 'ui/boot.js', '/app.css': 'ui/app.css', '/core.js': 'src/core/index.js' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ttf': 'font/ttf', '.json': 'application/json; charset=utf-8', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json; charset=utf-8' };
+const STATIC = { '/': 'ui/index.html', '/index.html': 'ui/index.html', '/app.js': 'ui/app.js', '/boot.js': 'ui/boot.js', '/app.css': 'ui/app.css', '/core.js': 'src/core/index.js', '/manifest.webmanifest': 'ui/manifest.webmanifest' };
 // UI modules: ui/<name>.js, ui/lib/<name>.js, ui/views/<name>.js, ui/i18n/<name>.js. The name pattern allows no dot and no extra slash, so no path can leave ui/.
 const UI_MODULE = /^\/(?:(?:lib|views|i18n)\/)?[a-z0-9-]+\.js$/;
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;

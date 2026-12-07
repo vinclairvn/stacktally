@@ -1,0 +1,15 @@
+{
+  "name": "stacktally",
+  "short_name": "stacktally",
+  "description": "Know what renews.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFAF2",
+  "theme_color": "#FFFAF2",
+  "icons": [
+    { "src": "assets/brand/stacktally-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "assets/brand/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "assets/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -14,7 +14,6 @@ export function setLang(l) {
   lang = TABLES[l] ? l : 'en';
   if (typeof document === 'undefined') return; // the tests load this file without a page
   document.documentElement.lang = lang;
-  document.title = 'stacktally';
   var meta = document.querySelector('meta[name="description"]'); if (meta) meta.setAttribute('content', t('app.description'));
 }
 export function has(key) { return TABLES[lang][key] != null || en[key] != null; }

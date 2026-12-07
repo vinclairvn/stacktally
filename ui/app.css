@@ -600,3 +600,7 @@ code{white-space:nowrap}
 .dsec dl.kv{grid-template-columns:160px 1fr}.dsec dl.kv dt{padding-right:10px}
 a.btn{text-decoration:none}
 .conn .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+
+/* keyboard focus: a visible ring on every control (mouse clicks do not show it) */
+a:focus-visible,button:focus-visible,summary:focus-visible,[data-open]:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.side a:focus-visible,.side button:focus-visible{outline-color:#fff}
