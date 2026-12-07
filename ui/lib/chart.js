@@ -28,7 +28,7 @@ export function spendChart(f, keep, catName) {
   }
   var cols = past.concat(fut), sel = f.m || core.isoVN(t).slice(0, 7);
   var mx = Math.max.apply(null, cols.map(function (b) { return b.total; }).concat([1])), step = niceStep(mx / 3); mx = Math.max(mx, step * Math.ceil(mx / step));
-  var W = 600, H = 230, top = 26, bot = 36, ch = H - top - bot, x0 = 40, n = cols.length, gap = 8, bw = Math.min(46, (W - x0 - gap * (n - 1)) / n);
+  var W = 600, H = 244, top = 26, bot = 50, ch = H - top - bot, x0 = 40, n = cols.length, gap = 8, bw = Math.min(46, (W - x0 - gap * (n - 1)) / n);
   var Y = function (v) { return top + ch - v / mx * ch; };
   var pi0 = past.findIndex(function (b) { return b.ym === sel; }), avgFirst = null;
   if (pi0 >= 1) { var q3 = past.slice(Math.max(0, pi0 - 3), pi0); avgFirst = q3.reduce(function (s, b) { return s + b.total; }, 0) / q3.length; }
@@ -42,8 +42,9 @@ export function spendChart(f, keep, catName) {
     return '<g class="bg' + (b.future ? ' fut' : '') + (on ? ' on' : '') + '"' + (b.future ? '' : ' data-act="lf" data-k="m" data-v="' + b.ym + '"') + '><title>' + h(tip) + '</title>' +
       '<rect x="' + x + '" y="' + top + '" width="' + bw + '" height="' + ch + '" class="hit"/>' + (hg ? '<rect x="' + x + '" y="' + yy + '" width="' + bw + '" height="' + hg + '" rx="3" class="b"/>' : '') +
       (b.total ? '<text x="' + (x + bw / 2) + '" y="' + (avg != null && Math.abs(yy - 6 - Y(avg)) < 12 ? Math.min(yy - 6, Y(avg) - 9) : yy - 6) + '" text-anchor="middle" class="v">' + (b.future ? '≈' : '') + shortTr(b.total) + '</text>' : '') +
-      '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 15) + '" text-anchor="middle" class="ax' + (on ? ' sel' : '') + '">' + ymShort(b.ym) + '</text>' +
-      (b.future ? '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 28) + '" text-anchor="middle" class="ax f">' + tr('chart.fc') + '</text>' : '') + '</g>';
+      '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 15) + '" text-anchor="middle" class="ax' + (on ? ' sel' : '') + '">' + ymShort(b.ym)[0] + '</text>' +
+      (ymShort(b.ym)[1] ? '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 27) + '" text-anchor="middle" class="ax y' + (on ? ' sel' : '') + '">' + ymShort(b.ym)[1] + '</text>' : '') +
+      (b.future ? '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 40) + '" text-anchor="middle" class="ax f">' + tr('chart.fc') + '</text>' : '') + '</g>';
   }).join('');
   var avgLine = avg != null ? '<line x1="' + x0 + '" x2="' + W + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '" class="avg"/><text x="' + (x0 - 6) + '" y="' + (Y(avg) + 4) + '" text-anchor="end" class="avg-t">' + tr('chart.avg') + '</text>' : '';
   var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chart" role="img" aria-label="' + h(tr('chart.aria')) + '">' + grid + bars + avgLine + '</svg>';

@@ -43,8 +43,8 @@ export function whenText(ms) { var d = dayDiff(ms); return d < 0 ? tn('when.over
 export function groupBy(arr, f) { var m = {}, o = []; arr.forEach(function (x) { var k = f(x); if (!m[k]) { m[k] = []; o.push(k); } m[k].push(x); }); return o.map(function (k) { return [k, m[k]]; }); }
 // "2026-12" -> vi 12/2026, en Dec 2026; no key -> "All months"
 export function ymLabel(k) { if (!k) return t('fmt.allMonths'); if (getLang() === 'vi') return +k.slice(5) + '/' + k.slice(0, 4); return intl({ month: 'short', year: 'numeric' }, +k.slice(0, 4), +k.slice(5), 1); }
-// "2026-12" -> vi 12/26, en Dec 26 (chart axis)
-export function ymShort(k) { if (getLang() === 'vi') return (+k.slice(5)) + '/' + k.slice(2, 4); return intl({ month: 'short' }, +k.slice(0, 4), +k.slice(5), 1) + ' ' + k.slice(2, 4); }
+// "2026-12" -> axis label as [line 1, line 2]: vi ["12/26", ""], en ["Dec", "2026"]
+export function ymShort(k) { if (getLang() === 'vi') return [(+k.slice(5)) + '/' + k.slice(2, 4), '']; return [intl({ month: 'short' }, +k.slice(0, 4), +k.slice(5), 1), k.slice(0, 4)]; }
 // "Month 12" text: vi uses the number, en the month name
 export function monName(m) { return getLang() === 'vi' ? String(m) : intl({ month: 'long' }, 2000, m, 1); }
 export function monthText(ym) { return t('fmt.month', { m: ymLabel(ym) }); }

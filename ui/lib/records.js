@@ -27,7 +27,7 @@ export function label(c, r) {
   }
   return r.id;
 }
-export function link(c, id, text) { if (!id) return '<span class="muted">—</span>'; var r = get(c, id); return '<a href="#" data-open="' + c + ':' + h(id) + '">' + h(text || label(c, r) || id) + '</a>'; }
+export function link(c, id, text) { if (!id) return '<span class="muted">—</span>'; var r = get(c, id); var tx = text || label(c, r) || id; return '<a href="#" data-open="' + c + ':' + h(id) + '" title="' + h(tx) + '">' + h(tx) + '</a>'; }
 export function subUrl(s) { if (!s) return null; if (s.billingUrl) return s.billingUrl; var p = get('providers', s.providerId); return p && p.billingUrl || null; }
 // rows for the concentration risks (Today to-do group and Settings)
 // today = only what needs action now (red/amber, not the standing backup reminder); Settings shows all

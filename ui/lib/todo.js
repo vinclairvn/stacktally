@@ -12,7 +12,7 @@ export function todoGroups() {
   function row(logo, what, sub, acts, open) { return '<div class="trow"' + (open ? ' data-open="' + h(open) + '"' : '') + '>' + logo + '<div class="tw"><b>' + what + '</b><small title="' + h(String(sub).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()) + '">' + sub + '</small></div><span class="acts">' + acts + '</span></div>'; }
   var decide = dec.pending.map(function (x) {
     var mon = x.c === 'subscriptions' ? core.monthlyCost(S.db, x.rec).amount : x.amount ? x.amount / 12 : null;
-    return row(logoOf(x.c, x.rec), h(x.rec.name), fmtDate(x.at) + ' · ' + (x.money ? h(fmtMoney(x.money)) : '—') + (mon ? ' ' + tr('todo.mon', { v: fmtShort(mon) }) : '') + ' · ' + dueChip(x.at),
+    return row(logoOf(x.c, x.rec), h(x.rec.name), fmtDate(x.at) + (x.money ? ' · ' + h(fmtMoney(x.money)) : '') + (mon ? ' ' + tr('todo.mon', { v: fmtShort(mon) }) : '') + ' · ' + dueChip(x.at),
       '<button class="btn sm keep" data-act="decide" data-ref="' + x.c + ':' + h(x.rec.id) + '" data-v="keep" data-for="' + x.when + '">' + tr('seg.keep') + '</button><button class="btn sm dropb" data-act="decide" data-ref="' + x.c + ':' + h(x.rec.id) + '" data-v="drop" data-for="' + x.when + '">' + tr('seg.drop') + '</button>', x.c + ':' + x.rec.id);
   });
   out.push({ k: 'decide', title: tr('todo.g.decide'), icon: 'cal', tone: 'amber', items: decide });
