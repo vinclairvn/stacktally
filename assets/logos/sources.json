@@ -272,6 +272,276 @@
       "contrastOnWhite": 15.97,
       "url": "https://thesvg.org/icons/ideogram/mono.svg",
       "note": "license field on https://thesvg.org/icon/ideogram, checked 2026-12-07"
+    },
+    "netflix.svg": {
+      "source": "simple-icons",
+      "slug": "netflix",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#E50914",
+      "fill": "#E50914",
+      "contrastOnWhite": 4.79,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/netflix.svg"
+    },
+    "spotify.svg": {
+      "source": "simple-icons",
+      "slug": "spotify",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#1ED760",
+      "fill": "#18AA4C",
+      "contrastOnWhite": 3.05,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/spotify.svg"
+    },
+    "icloud.svg": {
+      "source": "simple-icons",
+      "slug": "icloud",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#3693F3",
+      "fill": "#3693F3",
+      "contrastOnWhite": 3.17,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/icloud.svg"
+    },
+    "perplexity.svg": {
+      "source": "simple-icons",
+      "slug": "perplexity",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#1FB8CD",
+      "fill": "#1BA2B5",
+      "contrastOnWhite": 3.05,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/perplexity.svg"
+    },
+    "googlegemini.svg": {
+      "source": "simple-icons",
+      "slug": "googlegemini",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#8E75B2",
+      "fill": "#8E75B2",
+      "contrastOnWhite": 3.93,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/googlegemini.svg"
+    },
+    "notion.svg": {
+      "source": "simple-icons",
+      "slug": "notion",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#000000",
+      "fill": "#000000",
+      "contrastOnWhite": 21,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/notion.svg"
+    },
+    "dropbox.svg": {
+      "source": "simple-icons",
+      "slug": "dropbox",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#0061FF",
+      "fill": "#0061FF",
+      "contrastOnWhite": 5.06,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/dropbox.svg"
+    },
+    "figma.svg": {
+      "source": "simple-icons",
+      "slug": "figma",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#F24E1E",
+      "fill": "#F24E1E",
+      "contrastOnWhite": 3.57,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/figma.svg"
+    },
+    "github.svg": {
+      "source": "simple-icons",
+      "slug": "github",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#181717",
+      "fill": "#181717",
+      "contrastOnWhite": 17.89,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/github.svg"
+    },
+    "duolingo.svg": {
+      "source": "simple-icons",
+      "slug": "duolingo",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#58CC02",
+      "fill": "#49A902",
+      "contrastOnWhite": 3.02,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/duolingo.svg"
+    },
+    "applemusic.svg": {
+      "source": "simple-icons",
+      "slug": "applemusic",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#FA243C",
+      "fill": "#FA243C",
+      "contrastOnWhite": 3.9,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/applemusic.svg"
+    },
+    "appletv.svg": {
+      "source": "simple-icons",
+      "slug": "appletv",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#000000",
+      "fill": "#000000",
+      "contrastOnWhite": 21,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/appletv.svg"
+    },
+    "audible.svg": {
+      "source": "simple-icons",
+      "slug": "audible",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#F8991C",
+      "fill": "#D87D07",
+      "contrastOnWhite": 3.06,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/audible.svg"
+    },
+    "grammarly.svg": {
+      "source": "simple-icons",
+      "slug": "grammarly",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#027E6F",
+      "fill": "#027E6F",
+      "contrastOnWhite": 4.98,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/grammarly.svg"
+    },
+    "linear.svg": {
+      "source": "simple-icons",
+      "slug": "linear",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#5E6AD2",
+      "fill": "#5E6AD2",
+      "contrastOnWhite": 4.7,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/linear.svg"
+    },
+    "zoom.svg": {
+      "source": "simple-icons",
+      "slug": "zoom",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#0B5CFF",
+      "fill": "#0B5CFF",
+      "contrastOnWhite": 5.26,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/zoom.svg"
+    },
+    "1password.svg": {
+      "source": "simple-icons",
+      "slug": "1password",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#145FE4",
+      "fill": "#145FE4",
+      "contrastOnWhite": 5.55,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/1password.svg"
+    },
+    "bitwarden.svg": {
+      "source": "simple-icons",
+      "slug": "bitwarden",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#175DDC",
+      "fill": "#175DDC",
+      "contrastOnWhite": 5.78,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/bitwarden.svg"
+    },
+    "nordvpn.svg": {
+      "source": "simple-icons",
+      "slug": "nordvpn",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#4687FF",
+      "fill": "#4687FF",
+      "contrastOnWhite": 3.4,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/nordvpn.svg"
+    },
+    "expressvpn.svg": {
+      "source": "simple-icons",
+      "slug": "expressvpn",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#DA3940",
+      "fill": "#DA3940",
+      "contrastOnWhite": 4.53,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/expressvpn.svg"
+    },
+    "americanexpress.svg": {
+      "source": "simple-icons",
+      "slug": "americanexpress",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#2E77BC",
+      "fill": "#2E77BC",
+      "contrastOnWhite": 4.69,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/americanexpress.svg"
+    },
+    "discover.svg": {
+      "source": "simple-icons",
+      "slug": "discover",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#FF6000",
+      "fill": "#FF6000",
+      "contrastOnWhite": 3.03,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/discover.svg"
+    },
+    "jcb.svg": {
+      "source": "simple-icons",
+      "slug": "jcb",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#0B4EA2",
+      "fill": "#0B4EA2",
+      "contrastOnWhite": 8,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/jcb.svg"
+    },
+    "paypal.svg": {
+      "source": "simple-icons",
+      "slug": "paypal",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#002991",
+      "fill": "#002991",
+      "contrastOnWhite": 12.17,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/paypal.svg"
+    },
+    "googlepay.svg": {
+      "source": "simple-icons",
+      "slug": "googlepay",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#4285F4",
+      "fill": "#4285F4",
+      "contrastOnWhite": 3.56,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/googlepay.svg"
+    },
+    "applepay.svg": {
+      "source": "simple-icons",
+      "slug": "applepay",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#000000",
+      "fill": "#000000",
+      "contrastOnWhite": 21,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/applepay.svg"
+    },
+    "hbomax.svg": {
+      "source": "simple-icons",
+      "slug": "hbomax",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#000000",
+      "fill": "#000000",
+      "contrastOnWhite": 21,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/hbomax.svg"
     }
   }
 }
