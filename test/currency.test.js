@@ -66,6 +66,102 @@ test('schema 1 -> 2: a budget in monthlyVND becomes { monthly, currency: VND } a
   const db = core.migrate(old);
   assert.equal(db.meta.schemaVersion, 2);
   assert.deepEqual(db.settings.budgets[0], { id: 'b_category_ai', scope: 'category', key: 'ai', monthly: 5000000, currency: 'VND' });
+  assert.equal(core.reportCurrencyOf(db), 'VND');
+  assert.equal(core.budgetStatus(db, 2026, 12)[0].limit, 5000000);
+});
+
+test('migration preserves implicit VND on record money, including zero', () => {
+  const db = ws({}, [prov, plan('sub_a', 100000)]);
+  db.meta.schemaVersion = 1;
+  core.migrate(db);
+  assert.equal(core.reportCurrencyOf(db), 'VND');
+  assert.equal(db.subscriptions[0].price.currency, 'VND');
+  assert.equal(core.recurring(db).monthly, 100000);
+  assert.equal(core.toReport(db, db.subscriptions[0].price, null, 'USD').amount, null);
+
+  db.meta.schemaVersion = 1;
+  db.subscriptions[0].expectedRenewal = { amount: 0 };
+  db.domains.push({ renewalPrice: { amount: 1 } });
+  db.transactions.push({ original: { amount: 2 } });
+  db.invoices.push({ total: { amount: 3 } });
+  db.hostings.push({ price: { amount: 4 }, renewalPrice: { amount: 5, currency: 'EUR' } });
+  core.migrate(db);
+  for (const m of [db.subscriptions[0].expectedRenewal, db.domains[0].renewalPrice,
+    db.transactions[0].original, db.invoices[0].total, db.hostings[0].price]) assert.equal(m.currency, 'VND');
+  assert.equal(db.hostings[0].renewalPrice.currency, 'EUR');
+});
+
+test('CSV imports prefer row, then profile, then VND even with USD reports', () => {
+  const db = ws({ reportCurrency: 'USD' });
+  const profile = { id: 'demo', cols: { date: 0, amount: 1 } };
+  function row(currency = '') {
+    return core.csvToOps(db, 'date,amount,currency\n2026-01-01,123,' + currency, profile).ops[0].set;
+  }
+  assert.equal(row().original.currency, 'VND');
+  assert.equal(row().chargedVND, 123);
+  profile.currency = 'EUR';
+  assert.equal(row().original.currency, 'EUR');
+  assert.equal(row().chargedVND, null);
+  profile.cols.currency = 2;
+  assert.equal(row('VND').chargedVND, 123);
+  assert.equal(row(' ').original.currency, 'EUR');
+});
+
+test('future direct and inverse quotes compete by earliest date; cross dates follow leg order', () => {
+  const db = ws({ fx: [{ date: '2026-01-20', EUR_USD: 7, USD_CAD: 2 }, { date: '2026-01-05', USD_EUR: 0.5 }] });
+  const at = T('2026-01-01');
+  assert.equal(core.fxRate(db, 'EUR', 'USD', at), 2);
+  for (const day of [at, T('2026-01-10')]) {
+    const info = core.fxInfo(db, 'EUR', 'CAD', day);
+    assert.deepEqual(info.dates, ['2026-01-05', '2026-01-20']);
+    assert.equal(info.date, '2026-01-20');
+    assert.equal(info.after, true);
+    assert.deepEqual(core.toReport(db, { amount: 1, currency: 'EUR' }, day, 'CAD').fxDates, info.dates);
+  }
+});
+
+test('decimal currency ties round away from zero for conversion and display', () => {
+  const db = ws({ reportCurrency: 'USD' });
+  for (const sign of [1, -1]) {
+    assert.equal(core.toReport(db, { amount: sign * 1.005, currency: 'USD' }).amount, sign * 1.01);
+    assert.equal(core.formatMoney(sign * 1.005, 'USD'), sign < 0 ? '-$1.01' : '$1.01');
+  }
+});
+
+test('paid totals count matching unknowns and flag an unknown refund, including split budgets', () => {
+  const db = ws({ reportCurrency: 'USD', fx: [{ date: '2026-01-01', EUR_USD: 2 }] });
+  db.subscriptions.push({ id: 'sub_a', projectIds: ['proj_a', 'proj_b'] });
+  db.settings.budgets.push({ scope: 'project', key: 'proj_a', monthly: 100 });
+  const r = core.monthRange(2026, 1);
+  db.transactions.push({ type: 'charge', subscriptionId: 'sub_a', postedAt: '2026-01-01', original: { amount: 10, currency: 'EUR' } });
+  db.invoices.push({ status: 'paid', subscriptionId: 'sub_a', date: '2026-01-01' });
+  for (const partial of [false, true]) {
+    if (partial) db.transactions.push({ type: 'refund', subscriptionId: 'sub_a', postedAt: '2026-01-01', original: { amount: 9, currency: 'JPY' } });
+    const budget = core.budgetStatus(db, 2026, 1)[0];
+    assert.equal(budget.used, 10);
+    for (const item of [budget, core.spend(db, r.from, r.to), core.spendByMonth(db, r.from, r.to)[0],
+      core.forecastMonth(db, 2026, 1, r.to)]) {
+      assert.equal(item.unknown, partial ? 2 : 1);
+      assert.equal(item.partial, partial);
+      assert.equal(item.estimated, true);
+    }
+  }
+});
+
+test('variable prices mark both recurring and card totals as estimated', () => {
+  const db = ws({}, [prov, plan('sub_a', 10, 'USD')]);
+  db.paymentMethods.push({ id: 'pm_a' });
+  db.projects.push({ id: 'proj_a' });
+  Object.assign(db.subscriptions[0], { paymentMethodId: 'pm_a', projectIds: ['proj_a'], priceVaries: true });
+  assert.equal(core.recurring(db).estimated, true);
+  assert.equal(core.projectCosts(db).proj_a.estimated, true);
+  assert.equal(core.concentrationRisks(db, T('2026-01-01'), {}).find(r => r.kind === 'card_hub').estimated, true);
+});
+
+test('layout validation rejects inherited object names as block ids', () => {
+  for (const id of ['constructor', '__proto__', 'toString']) {
+    assert.equal(core.validate(ws({ ui: { layout: { today: [{ id }] } } })).ok, false);
+  }
 });
 
 test('budget limit in another currency is converted to the report currency', () => {

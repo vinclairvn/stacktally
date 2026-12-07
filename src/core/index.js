@@ -38,7 +38,9 @@ var core = (function () {
     return Object.keys(L).every(function (page) {
       var list = L[page];
       return PAGE_RE.test(page) && Array.isArray(list) && list.length <= 60 && list.every(function (b) {
-        return b && typeof b === 'object' && !Array.isArray(b) && typeof b.id === 'string' && ID_RE.test(b.id) && (b.w === undefined || b.w === 1 || b.w === 2 || b.w === 3) && (b.hidden === undefined || typeof b.hidden === 'boolean');
+        return b && typeof b === 'object' && !Array.isArray(b) && Object.prototype.hasOwnProperty.call(b, 'id') &&
+          typeof b.id === 'string' && ID_RE.test(b.id) && !Object.prototype.hasOwnProperty.call(Object.prototype, b.id) &&
+          (b.w === undefined || b.w === 1 || b.w === 2 || b.w === 3) && (b.hidden === undefined || typeof b.hidden === 'boolean');
       });
     });
   }
@@ -103,9 +105,22 @@ var core = (function () {
   }
 
   // ---------- migrations: index i migrates from version i to i+1 ----------
+  function eachRecordMoney(db, visit) {
+    COLLECTIONS.forEach(function (c) {
+      if (c === 'audit' || !Array.isArray(db[c])) return;
+      db[c].forEach(function (record) {
+        if (!record) return;
+        Object.keys(record).forEach(function (key) {
+          var money = record[key];
+          if (key !== '_meta' && money && typeof money === 'object' && money.amount != null) visit(money);
+        });
+      });
+    });
+  }
   // 1 -> 2: a budget limit is { monthly, currency } instead of monthlyVND; the number is kept as it is, with currency 'VND'.
   var MIGRATIONS = [null, function (db) {
     var st = db.settings;
+    eachRecordMoney(db, function (money) { if (!money.currency) money.currency = 'VND'; });
     if (st && Array.isArray(st.budgets)) st.budgets = st.budgets.map(function (b) {
       if (!b || b.monthlyVND === undefined) return b;
       var o = {};
@@ -167,7 +182,18 @@ var core = (function () {
     if (digitsCache[cur] == null) { try { digitsCache[cur] = new Intl.NumberFormat('en-US', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits; } catch (e) { digitsCache[cur] = 2; } }
     return digitsCache[cur];
   }
-  function roundTo(x, cur) { var p = Math.pow(10, currencyDigits(cur)); return Math.round(x * p) / p; }
+  function roundDecimal(x, places) {
+    if (!Number.isFinite(x)) return x;
+    var parts = Math.abs(x).toString().split('e'), mantissa = parts[0].split('.');
+    var digits = mantissa.join(''), cut = mantissa[0].length + Number(parts[1] || 0) + places;
+    if (cut >= digits.length) return x;
+    if (cut < 0) return 0;
+    // Shift the decimal point in the string and inspect the first discarded digit before converting back.
+    var units = BigInt(digits.slice(0, cut) || '0');
+    if (digits[cut] >= '5') units++;
+    return Math.sign(x) * Number(units + 'e-' + places);
+  }
+  function roundTo(x, cur) { return roundDecimal(Number(x), currencyDigits(cur)); }
   // The currency of the reports. Set: settings.reportCurrency. Unset (a workspace made before the setting existed, or a new one):
   // VND when the data has anything in VND (an fx key with VND, a price, an invoice or a charge in VND), else the currency used by most
   // money values, else USD (an empty new workspace). Pure: it reads the data, it writes nothing.
@@ -178,12 +204,9 @@ var core = (function () {
     for (i = 0; i < fx.length; i++) for (k in fx[i]) { var m = PAIR_RE.exec(k); if (m && (m[1] === 'VND' || m[2] === 'VND')) return 'VND'; }
     var count = {}, order = [];
     function see(c) { if (typeof c === 'string' && CURRENCY_RE.test(c)) { if (!count[c]) { count[c] = 0; order.push(c); } count[c]++; } }
-    var seen = [['subscriptions', ['price', 'expectedRenewal']], ['domains', ['renewalPrice']], ['transactions', ['original']], ['invoices', ['total']]];
-    for (i = 0; i < seen.length; i++) (Array.isArray(db[seen[i][0]]) ? db[seen[i][0]] : []).forEach(function (r) {
-      if (!r) return;
-      seen[i][1].forEach(function (f) { if (r[f] && r[f].amount != null) see(r[f].currency); });
-      if (seen[i][0] === 'transactions' && r.chargedVND != null) see('VND');
-    });
+    if (Array.isArray(db.transactions) && db.transactions.some(function (r) { return r && r.chargedVND != null; })) return 'VND';
+    eachRecordMoney(db, function (money) { see(money.currency); });
+    if (Array.isArray(st.budgets)) st.budgets.forEach(function (b) { if (b && b.monthly != null) see(b.currency); });
     if (count.VND) return 'VND';
     order.sort(function (a, b) { return count[b] - count[a] || (a < b ? -1 : 1); });
     return order[0] || 'USD';
@@ -205,7 +228,7 @@ var core = (function () {
   }
   function fxHop(db, from, to, atMs) {
     var c = [fxPick(db, from + '_' + to, false, atMs), fxPick(db, to + '_' + from, true, atMs)].filter(Boolean);
-    c.sort(function (a, b) { return (a.after - b.after) || (b.t - a.t); });
+    c.sort(function (a, b) { return (a.after - b.after) || (a.after ? a.t - b.t : b.t - a.t); });
     return c[0] || null;
   }
   function fxCurrencies(db) {
@@ -224,10 +247,10 @@ var core = (function () {
       if (c === from || c === to) return;
       var a = fxHop(db, from, c, atMs), b = a && fxHop(db, c, to, atMs);
       if (!b) return;
-      var cand = { rate: a.rate * b.rate, t: Math.min(a.t, b.t), date: a.t <= b.t ? a.date : b.date, after: a.after || b.after, via: c };
+      var cand = { rate: a.rate * b.rate, t: Math.min(a.t, b.t), date: a.t >= b.t ? a.date : b.date, dates: [a.date, b.date], after: a.after || b.after, via: c };
       if (!best || cand.after < best.after || (cand.after === best.after && cand.t > best.t)) best = cand;
     });
-    return best ? { rate: best.rate, date: best.date, after: best.after, via: best.via } : null;
+    return best ? { rate: best.rate, date: best.date, dates: best.dates, after: best.after, via: best.via } : null;
   }
   function fxRate(db, from, to, atMs) { var i = fxInfo(db, from, to, atMs); return i ? i.rate : null; }
   // money in `to` (default: the report currency). Money with no currency counts as already in `to`.
@@ -238,7 +261,9 @@ var core = (function () {
     if (from === to) return { amount: roundTo(money.amount, to), currency: to, estimated: false };
     var i = fxInfo(db, from, to, atMs);
     if (!i) return { amount: null, currency: to, estimated: true, missingFx: true };
-    return { amount: roundTo(money.amount * i.rate, to), currency: to, estimated: true, fxDate: i.date, fxAfter: i.after, fxVia: i.via };
+    var result = { amount: roundTo(money.amount * i.rate, to), currency: to, estimated: true, fxDate: i.date, fxAfter: i.after, fxVia: i.via };
+    if (i.dates) result.fxDates = i.dates;
+    return result;
   }
   function toReport(db, money, atMs, to) { return convert(db, money, atMs, to || reportCurrencyOf(db)); }
   // One converted money column of a table. entries[i] is a row: money {amount, currency} (no currency = already in `to`),
@@ -289,8 +314,9 @@ var core = (function () {
     var loc = o.locale || 'en-US', digits = currencyDigits(cur), a = Math.abs(n), u = o.units || UNITS_EN;
     var min = o.min != null ? o.min : (digits === 0 ? 1e6 : 1e4);
     var div = !o.compact || a < min ? 1 : a >= 1e9 ? 1e9 : a >= 1e6 ? 1e6 : 1e3;
-    if (div === 1) { var f = o.bare ? 0 : digits; return numberFormat(loc, cur, o.bare, f, f).format(n); }
-    var parts = numberFormat(loc, cur, o.bare, 0, div === 1e9 ? 2 : 1).formatToParts(n / div), at = -1;
+    if (div === 1) { var f = o.bare ? 0 : digits; return numberFormat(loc, cur, o.bare, f, f).format(roundDecimal(n, f)); }
+    var places = div === 1e9 ? 2 : 1;
+    var parts = numberFormat(loc, cur, o.bare, 0, places).formatToParts(roundDecimal(n / div, places)), at = -1;
     parts.forEach(function (p, i) { if (p.type === 'integer' || p.type === 'group' || p.type === 'decimal' || p.type === 'fraction') at = i; });
     return parts.map(function (p, i) { return p.value + (i === at ? (div === 1e9 ? u.b : div === 1e6 ? u.m : u.k) : ''); }).join('');
   }
@@ -565,17 +591,26 @@ var core = (function () {
   function ledger(db, fromMs, toMs) {
     return paidItems(db).filter(function (p) { return p.at != null && (fromMs == null || p.at >= fromMs) && (toMs == null || p.at < toMs); }).sort(function (a, b) { return b.at - a.at; });
   }
+  function includePaid(total, item) {
+    if (item.amount == null) {
+      total.unknown++;
+      if (!item.fromInvoice && item.src.type === 'refund') total.partial = true;
+      return false;
+    }
+    total.estimated = total.estimated || item.estimated;
+    return true;
+  }
   // Paid money per calendar month (VN time) in [fromMs, toMs), split by a ledger field:
   // by = 'category' | 'providerId' | 'paymentMethodId' | 'scope'. Missing key -> 'none'. filter(row) optional (the ledger page passes its facets). Rows with no amount (no fx rate) are skipped and counted in noRate.
   function spendByMonth(db, fromMs, toMs, by, filter) {
     var out = [], idx = {}, p = vn(fromMs), y = p.y, m = p.m;
-    while (fromVN(y, m, 1) < toMs) { var k = y + '-' + (m < 10 ? '0' : '') + m; idx[k] = out.length; out.push({ ym: k, from: fromVN(y, m, 1), total: 0, by: {}, count: 0, noRate: 0, estimated: false }); m++; if (m > 12) { m = 1; y++; } }
+    while (fromVN(y, m, 1) < toMs) { var k = y + '-' + (m < 10 ? '0' : '') + m; idx[k] = out.length; out.push({ ym: k, from: fromVN(y, m, 1), total: 0, by: {}, count: 0, noRate: 0, unknown: 0, partial: false, estimated: false }); m++; if (m > 12) { m = 1; y++; } }
     ledger(db, fromMs, toMs).forEach(function (r) {
       if (filter && !filter(r)) return;
       var q = vn(r.at), b = out[idx[q.y + '-' + (q.m < 10 ? '0' : '') + q.m]]; if (!b) return;
-      if (r.amount == null) { b.noRate++; return; }
+      if (!includePaid(b, r)) { b.noRate++; return; }
       var key = (by === 'providerId' ? r.providerId : by === 'paymentMethodId' ? r.paymentMethodId : by === 'scope' ? r.scope : r.category) || 'none';
-      b.total += r.amount; b.by[key] = (b.by[key] || 0) + r.amount; b.count++; b.estimated = b.estimated || r.estimated;
+      b.total += r.amount; b.by[key] = (b.by[key] || 0) + r.amount; b.count++;
     });
     return out;
   }
@@ -601,13 +636,23 @@ var core = (function () {
     var selfRec = db.accounts.filter(function (a) { return a.loginEmailId && a.recoveryEmailId === a.loginEmailId; });
     if (selfRec.length) out.push({ kind: 'self_recovery', level: 'amber', n: selfRec.length, accounts: selfRec });
     var perPm = {}, total = 0, cur = reportCurrencyOf(db);
-    db.subscriptions.filter(liveSub).forEach(function (s) { var v = monthlyCost(db, s, cur).amount || 0; total += v; if (!s.paymentMethodId) return; var p = perPm[s.paymentMethodId] || (perPm[s.paymentMethodId] = { n: 0, amount: 0 }); p.n++; p.amount += v; });
-    db.domains.filter(liveDom).forEach(function (d) { var v = d.renewalPrice ? (convert(db, d.renewalPrice, null, cur).amount || 0) / 12 : 0; total += v; if (!d.paymentMethodId) return; var p = perPm[d.paymentMethodId] || (perPm[d.paymentMethodId] = { n: 0, amount: 0 }); p.n++; p.amount += v; });
+    function addCardCost(id, amount, estimated) {
+      total += amount;
+      if (!id) return;
+      var p = perPm[id] || (perPm[id] = { n: 0, amount: 0, estimated: false });
+      p.n++; p.amount += amount; p.estimated = p.estimated || estimated;
+    }
+    db.subscriptions.filter(liveSub).forEach(function (s) {
+      var v = monthlyCost(db, s, cur); addCardCost(s.paymentMethodId, v.amount, v.estimated);
+    });
+    db.domains.filter(liveDom).forEach(function (d) {
+      var v = convert(db, d.renewalPrice, null, cur); addCardCost(d.paymentMethodId, (v.amount || 0) / 12, v.estimated);
+    });
     db.paymentMethods.forEach(function (pm) {
       var p = perPm[pm.id]; if (!p) return;
       var sh = total ? p.amount / total : 0; if (sh < share && p.n < minPlans) return;
       var days = pm.expYear && pm.expMonth ? Math.floor((monthRange(pm.expYear, pm.expMonth).to - atMs) / DAY) : null;
-      out.push({ kind: 'card_hub', level: days != null && days <= 90 ? 'red' : 'amber', pm: pm, n: p.n, share: sh, monthly: p.amount, expiresInDays: days });
+      out.push({ kind: 'card_hub', level: days != null && days <= 90 ? 'red' : 'amber', pm: pm, n: p.n, share: sh, monthly: p.amount, estimated: p.estimated, expiresInDays: days });
     });
     var byReg = {};
     db.domains.filter(liveDom).forEach(function (d) { var k = d.registrarAccountId || ('reg:' + (d.registrarId || '?')); (byReg[k] = byReg[k] || []).push(d); });
@@ -633,14 +678,14 @@ var core = (function () {
     return String.fromCharCode(0xFEFF) + lines.join('\r\n') + '\r\n';
   }
   function spend(db, fromMs, toMs, filter) {
-    var total = 0, est = false, n = 0, fromInv = 0, unknown = 0;
+    var total = { total: 0, estimated: false, count: 0, fromInvoice: 0, unknown: 0, partial: false };
     paidItems(db).forEach(function (p) {
       if (p.at == null || p.at < fromMs || p.at >= toMs) return;
       if (filter && !filter(p)) return;
-      if (p.amount == null) { unknown++; return; }
-      total += p.amount; est = est || p.estimated; n++; if (p.fromInvoice) fromInv++;
+      if (!includePaid(total, p)) return;
+      total.total += p.amount; total.count++; if (p.fromInvoice) total.fromInvoice++;
     });
-    return { total: total, estimated: est, count: n, fromInvoice: fromInv, unknown: unknown };
+    return total;
   }
   function statementPeriod(pm, atMs) {
     var cd = pm && pm.statementCloseDay; if (!cd) return null;
@@ -674,7 +719,8 @@ var core = (function () {
     var r = monthRange(y, mo), actual = spend(db, r.from, Math.min(r.to, nowMs + 1));
     var up = renewals(db, Math.max(r.from, nowMs), r.to).filter(function (e) { return e.kind === 'charge' || e.kind === 'domain_autorenew'; });
     var rest = up.reduce(function (s, e) { return s + (e.amount || 0); }, 0), unknown = up.filter(function (e) { return e.amount == null; }).length;
-    return { actual: actual.total, rest: rest, total: actual.total + rest, upcoming: up, estimated: up.some(function (e) { return e.estimated; }), unknown: unknown + actual.unknown };
+    return { actual: actual.total, actualUnknown: actual.unknown, rest: rest, total: actual.total + rest, upcoming: up,
+      estimated: actual.estimated || up.some(function (e) { return e.estimated; }), unknown: unknown + actual.unknown, partial: actual.partial };
   }
 
   // ---------- projects & budgets (equal split) ----------
@@ -684,15 +730,20 @@ var core = (function () {
   function projectCosts(db) {
     var res = {}, ix = index(db);
     var cur = reportCurrencyOf(db);
-    db.projects.forEach(function (p) { res[p.id] = { monthly: 0, items: [] }; });
+    db.projects.forEach(function (p) { res[p.id] = { monthly: 0, estimated: false, items: [] }; });
     db.subscriptions.forEach(function (s) {
       if (['active', 'trial'].indexOf(s.status) < 0 || !s.projectIds || !s.projectIds.length) return;
       var v = monthlyCost(db, s, cur), share = v.amount / s.projectIds.length;
-      s.projectIds.forEach(function (pid) { if (res[pid]) { res[pid].monthly += share; res[pid].items.push({ sub: s, share: share, of: s.projectIds.length }); } });
+      s.projectIds.forEach(function (pid) {
+        var project = res[pid]; if (!project) return;
+        project.monthly += share; project.estimated = project.estimated || v.estimated;
+        project.items.push({ sub: s, share: share, of: s.projectIds.length });
+      });
     });
     db.domains.forEach(function (d) {
       if (!d.projectId || !res[d.projectId] || !d.renewalPrice || d.autoRenew === false || billedByPlan(ix, d)) return;
-      var v = convert(db, d.renewalPrice, null, cur); if (v.amount) { res[d.projectId].monthly += v.amount / 12; res[d.projectId].items.push({ domain: d, share: v.amount / 12, of: 1 }); }
+      var v = convert(db, d.renewalPrice, null, cur), project = res[d.projectId];
+      if (v.amount) { project.monthly += v.amount / 12; project.estimated = project.estimated || v.estimated; project.items.push({ domain: d, share: v.amount / 12, of: 1 }); }
     });
     return res;
   }
@@ -702,15 +753,16 @@ var core = (function () {
     var r = monthRange(y, mo), items = ledger(db, r.from, r.to), cur = reportCurrencyOf(db);
     return (db.settings.budgets || []).map(function (b) {
       var used = 0, raw = b.monthly != null ? b.monthly : b.monthlyVND, bc = b.monthly != null ? b.currency : 'VND';
-      var limit = raw == null ? null : convert(db, { amount: raw, currency: bc || cur }, null, cur).amount;
+      var limit = convert(db, { amount: raw, currency: bc || cur }, null, cur);
+      var result = { budget: b, limit: limit.amount, estimated: limit.estimated, partial: false, unknown: 0 };
       items.forEach(function (p) {
-        if (p.amount == null) return;
-        var v = p.amount;
-        if (b.scope === 'category' && p.category === b.key) used += v;
-        if (b.scope === 'scope' && p.scope === b.key) used += v;
-        if (b.scope === 'project' && p.projectIds.indexOf(b.key) >= 0) used += v / p.projectIds.length;
+        var matches = (b.scope === 'category' && p.category === b.key) || (b.scope === 'scope' && p.scope === b.key) ||
+          (b.scope === 'project' && p.projectIds.indexOf(b.key) >= 0);
+        if (matches && includePaid(result, p)) used += p.amount / (b.scope === 'project' ? p.projectIds.length : 1);
       });
-      return { budget: b, used: roundTo(used, cur), limit: limit, pct: limit ? Math.round(used * 100 / limit) : null };
+      result.used = roundTo(used, cur);
+      result.pct = result.limit ? Math.round(used * 100 / result.limit) : null;
+      return result;
     });
   }
 
@@ -807,7 +859,7 @@ var core = (function () {
       if (!date || amt == null || amt === 0) { skipped.push(i + (profile.skipRows || 1) + 1); return; }
       var key = [profile.id, date, g('merchant'), amt, g('ref') || ''].join('|');
       if (existing[key]) return; existing[key] = 1;
-      var type = amt < 0 ? 'refund' : 'charge', cur = (g('currency') || reportCurrencyOf(db)).trim().toUpperCase();
+      var type = amt < 0 ? 'refund' : 'charge', cur = ((g('currency') || '').trim() || (profile.currency || '').trim() || 'VND').toUpperCase();
       var id = 'txn_' + date.replace(/-/g, '') + '_' + Math.abs(hash(key)).toString(36);
       var set = { type: type, txnAt: date, postedAt: posted, merchant: (g('merchant') || '').trim(), original: { amount: Math.abs(amt), currency: cur },
         chargedVND: cur === 'VND' ? Math.abs(amt) : null, paymentMethodId: profile.paymentMethodId || null, recon: 'unmatched', bankRef: g('ref') || null, importKey: key };

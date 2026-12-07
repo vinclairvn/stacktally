@@ -83,6 +83,7 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   sumDue: 'CHARGES IN THE NEXT 30 DAYS',
   sumMonth: 'Spent in month {m}: {spent} | forecast for the month: {forecast} | recurring per month: {rec}',
   sumUnknown: ' ({n} items without a price are not counted)',
+  sumPartial: '{amount} (partial)',
   sumVerify: 'To verify: {n} records · Concentration risks: {r}',
   // import / match / export / inbox / backups
   noProfile: 'There is no csvProfile "{id}" in settings.csvProfiles',
@@ -393,6 +394,7 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   sumDue: 'SẮP TRỪ TIỀN (30 ngày)',
   sumMonth: 'Đã chi tháng {m}: {spent} | dự báo cả tháng: {forecast} | định kỳ/tháng: {rec}',
   sumUnknown: ' (chưa tính {n} khoản chưa có giá)',
+  sumPartial: '{amount} (chưa đủ dữ liệu)',
   sumVerify: 'Cần xác minh: {n} bản ghi · Rủi ro dồn một chỗ: {r}',
   noProfile: 'Không có csvProfile {id} trong settings.csvProfiles',
   csvDry: '{n} giao dịch mới, bỏ qua dòng: {skipped}',
