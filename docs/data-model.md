@@ -1,0 +1,106 @@
+# Data model
+
+The database is one JSON file, `data/stacktally.json` (named `data/acc.json` before 0.1.0; the first run renames it and keeps a copy in `backups/`). The schema lives in one place: `SPEC` in [`src/core/index.js`](../src/core/index.js). This page describes it; the code is the source of truth.
+
+## File shape
+
+```json
+{
+  "meta": { "schemaVersion": 1, "revision": 12, "updatedAt": "...", "updatedBy": "ui" },
+  "settings": { "fx": [], "budgets": [], "csvProfiles": [], "alertDays": [7, 14, 30], "tzOffsetMin": 420 },
+  "providers": [], "projects": [], "emails": [], "accounts": [], "paymentMethods": [],
+  "subscriptions": [], "transactions": [], "invoices": [], "domains": [], "websites": [],
+  "hostings": [], "usageObs": [], "evidence": [], "audit": []
+}
+```
+
+- `settings` holds the workspace options. Fixed values: `lang` (`en` or `vi`, optional) picks the language of CLI and server messages (unset: the `STACKTALLY_LANG` variable, then `en`); `tzOffsetMin` is the time zone. The rest is free-form: `fx`, `budgets`, `csvProfiles`, `alertDays`, `staleDays` and so on.
+- `meta.revision` goes up by one on every write that changes something. It is the optimistic-lock value.
+- `meta.schemaVersion` is the schema version. `migrate` upgrades older files step by step when they are loaded.
+- Dates are ISO strings. A date without a time (`2026-03-01`) is read as midnight in the workspace time zone (`settings.tzOffsetMin`, minutes east of UTC).
+- Money is `{ "amount": 12.5, "currency": "USD" }`. VND is the reporting currency. Other currencies are converted with `settings.fx` (a list of dated rates such as `{ "date": "2026-01-01", "USD_VND": 25000 }`); a missing rate gives `null`, never a guess.
+
+## Collections
+
+Every record has an `id` that starts with the collection prefix and an underscore (`sub_…`). Required fields, references and enums are checked by `validate`.
+
+| Collection | Prefix | Required | What it is |
+|---|---|---|---|
+| `providers` | `prov` | `name`, `kind` | A company: AI vendor, registrar, host, bank, SaaS. `kind` is one of `ai social registrar hosting saas bank payment email affiliate ads analytics webmaster cms other`. Optional `logo`: a file name without `.svg` (`a-z`, `0-9`, `-`, up to 64 characters) in `<workspace>/logos/` or `assets/logos/`; `stacktally logo add` sets it. |
+| `projects` | `proj` | `name`, `status` | Something you run (a site, a product). Status `active building paused closed`; scope `business` or `personal`. |
+| `emails` | `em` | `address` | An email address you log in or recover with. Tracks `twoFA` (`on off unknown`) and status. |
+| `accounts` | `acct` | `providerId` | A login at a provider. Points to a provider, a login email, a recovery email and the projects that use it. |
+| `paymentMethods` | `pm` | `label` | A card or wallet. Holds only the last 4 digits (`last4`), expiry month and year, network, status. |
+| `subscriptions` | `sub` | `providerId`, `name`, `status` | A recurring plan: price, cycle, next renewal, card, account, projects. Status `active trial canceling canceled paused expired unknown`. |
+| `transactions` | `txn` | `type` | One bank or card movement (`charge refund fee`) with a reconciliation state (`matched unmatched possible amount_mismatch duplicate_suspected disputed partially_refunded refunded`). |
+| `invoices` | `inv` | `date` | An invoice, optionally linked to a subscription, transaction, card or domain. |
+| `domains` | `dom` | `name` | A domain: registrar account, expiry, auto-renew date, renewal price, project. |
+| `websites` | `web` | `name` | A website, linked to a domain, a hosting plan and a project. |
+| `hostings` | `host` | `providerId`, `name` | A hosting plan. |
+| `usageObs` | `uo` | `accountId`, `observedAt` | A reading of usage for an account (for example a quota percentage). |
+| `evidence` | `ev` | `type` | Where a fact came from: `screenshot invoice csv chat manual email`. |
+| `audit` | `au` | `at`, `op` | Written by `applyOps` only. One entry per change, with before and after. |
+
+References (`providerId`, `accountId`, `paymentMethodId`, `projectIds`, and so on) must point at an existing record. `validate` reports dangling ones.
+
+## Record metadata
+
+Every record except `evidence` and `audit` can carry `_meta`:
+
+```json
+{ "status": "verified", "sources": ["ev_x"], "capturedAt": "...", "verifiedAt": "...",
+  "fields": { "price": { "status": "unverified", "ev": "ev_x", "at": "..." } } }
+```
+
+Status is `verified`, `unverified`, `inferred` or `superseded`. The app lists records and fields that are not verified, or were last verified too long ago (`settings.staleDays`), as a verification queue. A value you cannot confirm is stored as `null` with an `unverified` field status, never invented.
+
+## Operations (the only write path)
+
+`applyOps(db, ops, by)` returns a new database and a list of changes. An operation is one of:
+
+```json
+{ "op": "upsert", "c": "subscriptions", "id": "sub_example",
+  "set": { "name": "Example plan", "providerId": "prov_example", "status": "active" },
+  "unset": ["oldField"], "status": "verified",
+  "fieldStatus": { "price": "unverified" }, "ev": "ev_x", "note": "why" }
+
+{ "op": "delete", "c": "subscriptions", "id": "sub_example", "note": "why" }
+
+{ "op": "setting", "key": "alertDays", "value": [7, 14, 30] }
+```
+
+An `ops.json` file for `stacktally apply` is either an array of these or `{ "ops": [...] }`. Operations that change nothing produce no change and no revision bump. Unknown collections, missing ids and bad enums are rejected before anything is written.
+
+## Validation
+
+`validate(db)` returns `{ ok, errors, warnings }`:
+
+- required fields, enums, id prefixes, duplicate ids, references and array references;
+- date fields parse as dates; `last4` is exactly 4 digits;
+- the **secret scan**: field names such as `password`, `token`, `apiKey`, `cookie`, `cvv`, `pin`, `recoveryCode`, `privateKey`, `cardNumber`, and values that look like a full card number, an API key, a token or a private key are errors.
+
+A write with any error is refused. Warnings (for example a record with no `_meta`) do not block.
+
+## Risk checks
+
+`concentrationRisks(db, now, workspaceInfo)` returns places where one failure breaks many things:
+
+| Kind | Meaning |
+|---|---|
+| `email_hub` | One email logs into many accounts (red when it has no 2FA) |
+| `self_recovery` | An account whose recovery email is its own login email |
+| `card_hub` | One card pays most of the recurring cost (red when it expires soon) |
+| `registrar_hub` | One registrar login holds many domains |
+| `secrets_with_data` | A `.env` file sits in the data folder (existence only; the file is never opened) |
+| `backup_one_place` | Backups exist only next to the data |
+
+## CSV
+
+Bank statements are imported with a CSV profile stored in `settings.csvProfiles` (delimiter, skipped rows, date format, decimal mark, column positions, target card). Rows already imported are skipped by a stable import key. Imported rows start as `unmatched`; `stacktally match` suggests which plan each belongs to, and you confirm.
+
+## Adding or changing a field
+
+1. Change `SPEC` (and the UI form if the field is editable).
+2. If existing files would break, raise `SCHEMA_VERSION` and add a step to `MIGRATIONS`.
+3. Add a test in `test/core.test.js`.
+4. Describe the change in `CHANGELOG.md`.

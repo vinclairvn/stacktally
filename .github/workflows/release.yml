@@ -1,0 +1,57 @@
+name: Release
+
+# Push a tag like v0.1.0 to publish a GitHub Release with stacktally-<version>.zip.
+# Nothing is published to npm. Only the built-in GITHUB_TOKEN is used.
+# Two jobs: `build` runs the project's code with read-only rights; `publish` has write rights and runs no project code.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test
+        run: npm test
+      - name: The tag matches package.json
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - name: Build the zip and the release notes
+        run: node scripts/build-release.js --out dist --notes dist/release-notes.md
+      - name: The unzipped release runs
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/check" && unzip -q dist/stacktally-*.zip -d "$RUNNER_TEMP/check"
+          node "$RUNNER_TEMP"/check/stacktally-*/bin/stacktally.js --help | grep -q "Usage: stacktally"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            dist/stacktally-*.zip
+            dist/release-notes.md
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/stacktally-*.zip --repo "$GITHUB_REPOSITORY" --title "stacktally $GITHUB_REF_NAME" --notes-file dist/release-notes.md --verify-tag

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node 22 on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test
+        run: npm test
+      - name: Release guard (no private data, no secrets)
+        run: npm run check:clean
+      - name: Smoke test the packed package
+        shell: bash
+        run: |
+          set -e
+          npm pack --silent
+          tarball="$(ls stacktally-*.tgz | head -n 1)"
+          work="$(mktemp -d)"
+          cp "$tarball" "$work/"
+          cd "$work"
+          npm init -y > /dev/null
+          npm install --silent "./$tarball"
+          npx --no-install stacktally --help | tee help.txt
+          grep -q "Usage: stacktally" help.txt
+      - name: Release zip builds and runs once unzipped
+        shell: bash
+        run: |
+          set -e
+          node scripts/build-release.js --out "$RUNNER_TEMP/zip" --notes "$RUNNER_TEMP/zip/notes.md"
+          cd "$RUNNER_TEMP/zip"
+          if command -v unzip > /dev/null; then unzip -q stacktally-*.zip; else tar -xf stacktally-*.zip; fi
+          cd stacktally-*/
+          node bin/stacktally.js --help | tee help.txt
+          grep -q "Usage: stacktally" help.txt

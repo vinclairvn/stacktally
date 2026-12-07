@@ -1,0 +1,277 @@
+{
+  "note": "Bundled brand icons. Simple Icons is CC0 (https://github.com/simple-icons/simple-icons). Logos are trademarks of their owners and are used only to identify the services. Colour rule: the brand colour, darkened (same hue and saturation) until it has at least 3:1 contrast on the white tile; white or grey brand colours use #14213D. Not bundled: openai (theSVG licence \"brand-use\"), link (Stripe Link; theSVG \"stripe-link\" is \"brand-use\"), distrokid (Simple Icons only has a thin wordmark that is unreadable at tile size). These show a letter tile.",
+  "files": {
+    "anthropic.svg": {
+      "source": "simple-icons",
+      "slug": "anthropic",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#191919",
+      "fill": "#191919",
+      "contrastOnWhite": 17.58,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/anthropic.svg"
+    },
+    "buffer.svg": {
+      "source": "simple-icons",
+      "slug": "buffer",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#231F20",
+      "fill": "#231F20",
+      "contrastOnWhite": 16.3,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/buffer.svg"
+    },
+    "claude.svg": {
+      "source": "simple-icons",
+      "slug": "claude",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#D97757",
+      "fill": "#D97757",
+      "contrastOnWhite": 3.12,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/claude.svg"
+    },
+    "cloudflare.svg": {
+      "source": "simple-icons",
+      "slug": "cloudflare",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#F38020",
+      "fill": "#EA710D",
+      "contrastOnWhite": 3.06,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/cloudflare.svg"
+    },
+    "elevenlabs.svg": {
+      "source": "simple-icons",
+      "slug": "elevenlabs",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#000000",
+      "fill": "#000000",
+      "contrastOnWhite": 21,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/elevenlabs.svg"
+    },
+    "expo.svg": {
+      "source": "simple-icons",
+      "slug": "expo",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#1C2024",
+      "fill": "#1C2024",
+      "contrastOnWhite": 16.39,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/expo.svg"
+    },
+    "facebook.svg": {
+      "source": "simple-icons",
+      "slug": "facebook",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#0866FF",
+      "fill": "#0866FF",
+      "contrastOnWhite": 4.82,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/facebook.svg"
+    },
+    "gmail.svg": {
+      "source": "simple-icons",
+      "slug": "gmail",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#EA4335",
+      "fill": "#EA4335",
+      "contrastOnWhite": 3.92,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/gmail.svg"
+    },
+    "google.svg": {
+      "source": "simple-icons",
+      "slug": "google",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#4285F4",
+      "fill": "#4285F4",
+      "contrastOnWhite": 3.56,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/google.svg"
+    },
+    "hostinger.svg": {
+      "source": "simple-icons",
+      "slug": "hostinger",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#673DE6",
+      "fill": "#673DE6",
+      "contrastOnWhite": 6.2,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/hostinger.svg"
+    },
+    "instagram.svg": {
+      "source": "simple-icons",
+      "slug": "instagram",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#FF0069",
+      "fill": "#FF0069",
+      "contrastOnWhite": 3.85,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/instagram.svg"
+    },
+    "mastercard.svg": {
+      "source": "simple-icons",
+      "slug": "mastercard",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#EB001B",
+      "fill": "#EB001B",
+      "contrastOnWhite": 4.62,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/mastercard.svg"
+    },
+    "namecheap.svg": {
+      "source": "simple-icons",
+      "slug": "namecheap",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#DE3723",
+      "fill": "#DE3723",
+      "contrastOnWhite": 4.49,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/namecheap.svg"
+    },
+    "namesilo.svg": {
+      "source": "simple-icons",
+      "slug": "namesilo",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#031B4E",
+      "fill": "#031B4E",
+      "contrastOnWhite": 16.53,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/namesilo.svg",
+      "note": "Simple Icons draws this mark inside a full-bleed rounded square; only the glyph is kept (container removed, viewBox cropped) so it sits on the white tile like the other logos."
+    },
+    "netcup.svg": {
+      "source": "simple-icons",
+      "slug": "netcup",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#056473",
+      "fill": "#056473",
+      "contrastOnWhite": 6.83,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/netcup.svg",
+      "note": "Simple Icons draws this mark inside a full-bleed rounded square; only the glyph is kept (container removed, viewBox cropped) so it sits on the white tile like the other logos."
+    },
+    "payoneer.svg": {
+      "source": "simple-icons",
+      "slug": "payoneer",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#FF4800",
+      "fill": "#FF4800",
+      "contrastOnWhite": 3.4,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/payoneer.svg"
+    },
+    "pinterest.svg": {
+      "source": "simple-icons",
+      "slug": "pinterest",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#BD081C",
+      "fill": "#BD081C",
+      "contrastOnWhite": 6.53,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/pinterest.svg"
+    },
+    "porkbun.svg": {
+      "source": "simple-icons",
+      "slug": "porkbun",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#EF7878",
+      "fill": "#ED6A6A",
+      "contrastOnWhite": 3.06,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/porkbun.svg"
+    },
+    "stripe.svg": {
+      "source": "simple-icons",
+      "slug": "stripe",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#635BFF",
+      "fill": "#635BFF",
+      "contrastOnWhite": 4.7,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/stripe.svg"
+    },
+    "threads.svg": {
+      "source": "simple-icons",
+      "slug": "threads",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#000000",
+      "fill": "#000000",
+      "contrastOnWhite": 21,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/threads.svg"
+    },
+    "tiktok.svg": {
+      "source": "simple-icons",
+      "slug": "tiktok",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#000000",
+      "fill": "#000000",
+      "contrastOnWhite": 21,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/tiktok.svg"
+    },
+    "visa.svg": {
+      "source": "simple-icons",
+      "slug": "visa",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#1A1F71",
+      "fill": "#1A1F71",
+      "contrastOnWhite": 14.2,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/visa.svg"
+    },
+    "wordpress.svg": {
+      "source": "simple-icons",
+      "slug": "wordpress",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#21759B",
+      "fill": "#21759B",
+      "contrastOnWhite": 5.14,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/wordpress.svg"
+    },
+    "wp-rocket.svg": {
+      "source": "simple-icons",
+      "slug": "wprocket",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#F56640",
+      "fill": "#F56640",
+      "contrastOnWhite": 3.06,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/wprocket.svg"
+    },
+    "xiaomi.svg": {
+      "source": "simple-icons",
+      "slug": "xiaomi",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#FF6900",
+      "fill": "#F76600",
+      "contrastOnWhite": 3.06,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/xiaomi.svg"
+    },
+    "youtube.svg": {
+      "source": "simple-icons",
+      "slug": "youtube",
+      "version": "16.40.0",
+      "license": "CC0-1.0",
+      "brandHex": "#FF0000",
+      "fill": "#FF0000",
+      "contrastOnWhite": 4,
+      "url": "https://cdn.jsdelivr.net/npm/simple-icons@16.40.0/icons/youtube.svg"
+    },
+    "ideogram.svg": {
+      "source": "thesvg",
+      "slug": "ideogram",
+      "license": "MIT",
+      "brandHex": "#fff",
+      "fill": "#14213D",
+      "contrastOnWhite": 15.97,
+      "url": "https://thesvg.org/icons/ideogram/mono.svg",
+      "note": "license field on https://thesvg.org/icon/ideogram, checked 2026-12-07"
+    }
+  }
+}
