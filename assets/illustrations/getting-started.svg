@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90" fill="none" stroke="var(--ill-navy, #14213D)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M6 82l30-40l22 30l12-14l26 24z" fill="var(--ill-navy, #14213D)" transform="translate(0 2)"/>
+<path d="M6 80l30-40l22 30z" fill="var(--ill-coral, #F28C6B)"/>
+<path d="M42 80l24-30l16 20l12 10z" fill="var(--ill-navy, #14213D)" transform="translate(0 0)"/>
+<path d="M44 80l22-30l16 20l14 10z" fill="var(--ill-teal, #005267)"/>
+<path d="M66 50V16" stroke-width="3"/>
+<path d="M66 16h22l-5 8l5 8H66z" fill="var(--ill-amber, #FFB640)"/>
+<path d="M44 20l-4-6M36 28l-7-3M38 12l-3-6" stroke="var(--ill-amber, #FFB640)" stroke-width="3"/>
+</svg>
