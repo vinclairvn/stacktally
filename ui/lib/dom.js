@@ -36,7 +36,7 @@ var ICONS = {
 var LOGO = '<img src="assets/brand/stacktally.svg" width="36" height="36" alt="stacktally" style="display:block">';
 export function copyBtn(text, title) { return text ? '<button class="ib" data-act="copy" data-v="' + h(text) + '" title="' + h(title || t('dom.copy')) + '" aria-label="' + h(title || t('dom.copy')) + '">' + ic('copy') + '</button>' : ''; }
 export function extBtn(url, title) { url = core.safeUrl(url); return url ? '<a class="ib" data-act="ext" href="' + h(url) + '" target="_blank" rel="noopener" title="' + h(title || t('dom.open')) + '" aria-label="' + h(title || t('dom.open')) + '">' + ic('ext') + '</a>' : ''; }
-export function copyable(text) { return '<span class="copyable"><span>' + h(text) + '</span>' + copyBtn(text, t('dom.copy_x', { text: text })) + '</span>'; } // muted, each at least 6:1 on white
+export function copyable(text) { return '<span class="copyable"><span title="' + h(text) + '">' + h(text) + '</span>' + copyBtn(text, t('dom.copy_x', { text: text })) + '</span>'; } // muted, each at least 6:1 on white
 export function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
 // ---------- glance building blocks ----------
 // Section header: icon tile + title + count pill (colour = meaning) + hairline + action. One anatomy on every page.

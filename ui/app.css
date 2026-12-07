@@ -34,7 +34,7 @@ a{color:var(--teal)}
 .side{background:var(--side);color:var(--side-ink);display:flex;flex-direction:column;padding:18px 12px;position:sticky;top:0;height:100vh;border-right:1px solid rgba(255,255,255,.06)}
 .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
 .brand b{display:block;color:#fff;font-weight:900;font-size:18px;letter-spacing:.02em}
-.brand small{display:block;font-size:12px;color:var(--side-ink);font-weight:700}
+.brand small{display:block;white-space:nowrap;font-size:11.5px;color:var(--side-ink);font-weight:700}
 .nav{display:flex;flex-direction:column;gap:2px;flex:1;overflow:auto}
 .nav a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:var(--r-sm);color:var(--side-ink);text-decoration:none;font-weight:800;font-size:var(--fs)}
 .nav a:hover{background:rgba(255,255,255,.06);color:#fff}
@@ -113,6 +113,7 @@ h3{font-size:var(--fs-md);font-weight:900;margin:0}
 .cl .who{display:flex;align-items:center;gap:8px;min-width:0}
 .cl .who .em{min-width:0}
 .copyable{display:inline-flex;align-items:center;gap:6px;max-width:100%}
+.copyable>span,.copyable>a{display:block;min-width:0;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .copyable .ib{width:22px;height:22px;border-width:1px}
 .copyable .ib .ic{width:12px;height:12px}
 /* hero: Claude cards */
@@ -280,7 +281,9 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(-
 .btn.keep{border-color:var(--teal);color:var(--teal);box-shadow:none;background:var(--card)}
 .dropb{color:var(--muted)}
 /* table toolbar, sort, pick, bulk */
-.tb{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.tb{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.tb-l{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 0;min-width:0}
+.tb-r{display:flex;align-items:center;gap:10px;flex:none;margin-left:auto;min-height:34px;white-space:nowrap}
 .tq{display:flex;align-items:center;gap:6px;height:34px;border:1.5px solid var(--line-2);border-radius:var(--r-sm);padding:0 10px;background:var(--card);color:var(--muted)}
 .tq input{border:0;outline:0;background:transparent;font-weight:700;width:170px;color:var(--text)}
 .fchip{height:32px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line-2);background:var(--card);font-weight:800;font-size:var(--fs-sm);cursor:pointer;color:var(--text-2);white-space:nowrap}
@@ -404,9 +407,9 @@ body,.main,.top{background:var(--page)}
 .nav a.on .ic{color:var(--teal)}
 .nav a.on .badge{background:#14213D;color:#fff}
 [data-theme=dark] .nav a.on{background:#1E4A52;color:#fff}[data-theme=dark] .nav a.on .ic{color:#6FD3E0}
-.vin{display:flex;align-items:center;gap:8px;color:var(--side-ink);font-weight:800;font-size:12px;line-height:1.25;padding-top:4px}
+.vin{display:flex;align-items:center;gap:8px;color:var(--side-ink);font-weight:800;font-size:11.5px;line-height:1.25;padding-top:4px}
 .vin img{width:26px;height:26px;border-radius:6px;flex:none;background:#fff}
-.vin b{color:#fff;font-weight:900;letter-spacing:.04em}
+.vin b{color:#fff;font-weight:900;letter-spacing:.02em}
 /* page head */
 .ph{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:4px}
 .ph h1{font-size:30px;line-height:1.1}
@@ -522,7 +525,7 @@ body,.main,.top{background:var(--page)}
 .about .lock{display:flex;align-items:center;gap:10px}
 .about .lock img{width:44px;height:44px}
 .about .lock b{font-size:24px;font-weight:900;letter-spacing:-.01em}.about .lock b em{font-style:normal;color:var(--teal)}
-.about .by{display:flex;align-items:center;gap:8px;font-weight:800;color:var(--text-2)}
+.about .by{display:flex;align-items:center;gap:8px;font-weight:800;color:var(--text-2)}.about .by span,.vin .lbl{white-space:nowrap}
 .about .by img{width:30px;height:30px;border-radius:7px}
 details.blk>summary{list-style:none;cursor:pointer}
 details.blk>summary::-webkit-details-marker{display:none}
@@ -578,6 +581,9 @@ details.blk>summary .sh,.dsec>summary .sh{margin:0}
 details.blk[open]>summary .sh{margin-bottom:12px}
 details.dsec[open]>summary .sh{margin-bottom:8px}
 details.blk:not([open]){padding-bottom:18px}
+details.blk.flat>summary{padding:14px 18px 0}
+details.blk.flat:not([open]){padding-bottom:14px}
+.lr.wrapsub .tw small{white-space:normal;overflow:visible;text-overflow:clip}
 .cl.pick{box-shadow:inset 0 -6px 0 var(--navy)}
 [data-theme=dark] .cl.pick{box-shadow:inset 0 -6px 0 #C9D1E3}
 .regtabs button,.regtabs .rt-b{height:34px;padding:0 10px 0 4px;border:2px solid var(--navy);box-shadow:inset 0 -2px 0 var(--lip)}
