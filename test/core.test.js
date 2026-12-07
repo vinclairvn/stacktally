@@ -523,3 +523,59 @@ test('CSV import: skipRows 0 keeps the first row, no skipRows still skips one he
   const r = core.csvToOps(db, 'x,y,z\n02/12/2026,COFFEE,4.5\nbad,row,\n', csvProfile({ skipRows: 0 }), null);
   assert.deepEqual(r.skipped, [1, 3]);
 });
+
+test('forecastWindow counts every renewal in a window that starts in the future (a monthly $10 plan over 3 months is $30)', () => {
+  const now = T('2026-12-06T09:00:00+07:00');
+  let db = core.applyOps(core.emptyDb(), [
+    { op: 'setting', key: 'reportCurrency', value: 'USD' },
+    { op: 'upsert', c: 'providers', id: 'prov_x', set: { name: 'X', kind: 'saas' } },
+    { op: 'upsert', c: 'subscriptions', id: 'sub_x', set: { providerId: 'prov_x', name: 'X plan', status: 'active', cycle: 'monthly', price: { amount: 10, currency: 'USD' }, nextRenewalAt: '2026-12-17' } },
+  ], 'test', now).db;
+  const win = (i) => { const p = core.vn(now), y = p.y + Math.floor((p.m - 1 + i) / 12), m = (p.m - 1 + i) % 12 + 1; return core.monthRange(y, m); };
+  const total = (from, to) => core.forecastWindow(db, from, to, now).reduce((s, e) => s + (e.amount || 0), 0);
+  assert.equal(total(win(1).from, win(3).to), 30, 'Jan, Feb and Mar: one charge each');
+  assert.equal(total(win(1).from, win(1).to), 10);
+  // the old call counted nothing here: a plan that renews before the window was read as overdue
+  assert.equal(core.renewals(db, win(1).from, win(1).to).filter((e) => e.kind === 'charge').length, 0);
+  // a plan whose date is already past stays overdue (not rolled forward), as in renewals()
+  db = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_x', set: { nextRenewalAt: '2026-12-01' } }], 'test', now).db;
+  assert.equal(total(win(1).from, win(3).to), 0);
+  // a plan that cancels stops charging
+  db = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_x', set: { nextRenewalAt: '2026-12-17', cancelsAt: '2027-03-10' } }], 'test', now).db;
+  assert.equal(total(win(1).from, win(3).to), 20);
+});
+
+const usProfile = (extra) => Object.assign({ id: 'csv_us', delimiter: ',', decimal: '.', dateFormat: 'MM/DD/YYYY', skipRows: 1, currency: 'USD', cols: { date: 0, merchant: 1, amount: 2 }, paymentMethodId: 'pm_visa' }, extra);
+const US_CSV = 'Date,Description,Amount\n12/01/2026,NETFLIX,-15.49\n12/02/2026,SPOTIFY,-10.99\n12/03/2026,PAYROLL ACME,2400.00\n12/04/2026,KROGER,-83.20\n12/05/2026,REFUND AMAZON,12.00\n';
+
+test('CSV import, US bank (debits negative): auto detects the sign, charges import, payroll is skipped as income', () => {
+  const db = seed(), r = core.csvToOps(db, US_CSV, usProfile(), null);
+  assert.equal(r.sign, 'debit-negative');
+  assert.equal(r.ops.length, 3);
+  assert.deepEqual(r.ops.map((o) => [o.set.type, o.set.merchant, o.set.original.amount]), [['charge', 'NETFLIX', 15.49], ['charge', 'SPOTIFY', 10.99], ['charge', 'KROGER', 83.2]]);
+  assert.deepEqual(r.skipped, [4, 6]);
+  assert.deepEqual(r.skippedReasons, [{ line: 4, reason: 'income' }, { line: 6, reason: 'income' }]);
+  const out = core.applyOps(db, r.ops, 'test', T('2026-12-07')).db;
+  assert.equal(core.validate(out).ok, true);
+  assert.equal(core.csvToOps(out, US_CSV, usProfile(), null).ops.length, 0, 'the same file again adds nothing');
+  // explicit settings override detection
+  assert.equal(core.csvToOps(db, US_CSV, usProfile({ sign: 'debit-negative' }), null).ops.length, 3);
+  const flipped = core.csvToOps(db, US_CSV, usProfile({ sign: 'debit-positive' }), null);
+  assert.equal(flipped.ops.length, 5);
+  assert.equal(flipped.ops.filter((o) => o.set.type === 'refund').length, 3);
+});
+
+test('CSV import, VN bank (debits positive): auto keeps the old behaviour, a negative row is a refund', () => {
+  const db = seed(), csv = 'Ngay,Mo ta,So tien\n02/12/2026,CLAUDE.AI,2700000\n03/12/2026,GRAB,85000\n04/12/2026,HOAN TIEN,-200000\n05/12/2026,SHOPEE,150000\n';
+  const p = { id: 'csv_vn', delimiter: ',', decimal: '.', dateFormat: 'DD/MM/YYYY', skipRows: 1, cols: { date: 0, merchant: 1, amount: 2 }, paymentMethodId: 'pm_visa' };
+  const r = core.csvToOps(db, csv, p, null);
+  assert.equal(r.sign, 'debit-positive');
+  assert.equal(r.ops.length, 4);
+  assert.deepEqual(r.ops.map((o) => o.set.type), ['charge', 'charge', 'refund', 'charge']);
+  assert.deepEqual(r.skipped, []);
+  // a lone negative row is not enough to flip the sign
+  assert.equal(core.csvToOps(db, 'x,y,z\n02/12/2026,A,-5\n', Object.assign({}, p, { skipRows: 1 }), null).sign, 'debit-positive');
+  // debit and credit columns do not use the sign
+  const dc = core.csvToOps(db, 'a,b,c,d\n02/12/2026,X,5,\n', { id: 'dc', delimiter: ',', decimal: '.', dateFormat: 'DD/MM/YYYY', skipRows: 1, cols: { date: 0, merchant: 1, debit: 2, credit: 3 } }, null);
+  assert.equal(dc.sign, null);
+});

@@ -569,14 +569,16 @@ var core = (function () {
   }
 
   // ---------- renewals (computed, never stored) ----------
-  function renewals(db, fromMs, toMs) {
+  // nowMs (optional) is where "overdue" starts; it defaults to fromMs. A window that starts in the future must pass the real now, or every
+  // plan renewing before the window is reported overdue and none of its repeats are counted (see forecastWindow).
+  function renewals(db, fromMs, toMs, nowMs) {
     var out = [], ix = index(db);
     db.subscriptions.forEach(function (s) {
       if (['active', 'trial', 'canceling'].indexOf(s.status) < 0) return;
       var t = parseT(s.nextRenewalAt); if (t == null) return;
       var stop = parseT(s.cancelsAt), money = s.expectedRenewal || s.price || null;
       // A renewal date in the past is not rolled forward silently: it shows as "overdue" until a screenshot/transaction confirms it.
-      var p0 = vn(fromMs), dayStart = fromVN(p0.y, p0.m, p0.d);
+      var p0 = vn(nowMs == null ? fromMs : nowMs), dayStart = fromVN(p0.y, p0.m, p0.d);
       // due earlier today still counts as today's charge; earlier days are overdue until confirmed
       if (t < dayStart) { if (stop == null || t < stop) out.push({ kind: 'overdue', sub: s, at: t, money: money, varies: s.priceVaries === true }); return; }
       var t0 = t;
@@ -774,6 +776,13 @@ var core = (function () {
     });
     return { monthly: roundTo(m, cur), annual: roundTo(m * 12, cur), currency: cur, estimated: est, unknown: unknown };
   }
+  // Every charge and domain auto-renewal that falls inside [fromMs, toMs), repeats included, for a window that may lie in the future.
+  // Overdue plans are not rolled forward (same rule as renewals()). nowMs defaults to the clock.
+  function forecastWindow(db, fromMs, toMs, nowMs) {
+    return renewals(db, fromMs, toMs, nowMs == null ? Date.now() : nowMs).filter(function (e) {
+      return (e.kind === 'charge' || e.kind === 'domain_autorenew') && e.at >= fromMs && e.at < toMs;
+    });
+  }
   function forecastMonth(db, y, mo, nowMs) {
     var r = monthRange(y, mo), actual = spend(db, r.from, Math.min(r.to, nowMs + 1));
     var up = renewals(db, Math.max(r.from, nowMs), r.to).filter(function (e) { return e.kind === 'charge' || e.kind === 'domain_autorenew'; });
@@ -907,17 +916,33 @@ var core = (function () {
     if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return m[0];
     return null;
   }
-  // profile: {id, bank, delimiter, decimal, dateFormat, skipRows, cols:{date, posted, merchant, amount, debit, credit, currency, ref}, paymentMethodId}
+  // profile: {id, bank, delimiter, decimal, dateFormat, skipRows, sign, cols:{date, posted, merchant, amount, debit, credit, currency, ref}, paymentMethodId}
+  // sign (only for a single `amount` column): 'debit-positive' (a charge is +, a negative row is a refund), 'debit-negative' (a charge is -,
+  // a positive row is money coming in, so it is skipped), or 'auto' (the default): debit-negative when negative rows outnumber positive ones
+  // (at least two of them), else debit-positive. With separate debit and credit columns the sign is not used.
+  // Returns { ops, skipped (line numbers, as before), skippedReasons: [{line, reason: 'unreadable' | 'income'}], sign (the one used, or null) }.
+  function csvSign(profile, amts) {
+    var want = profile.sign || 'auto';
+    if (want === 'debit-negative' || want === 'debit-positive') return want;
+    var neg = 0, pos = 0; amts.forEach(function (a) { if (a < 0) neg++; else if (a > 0) pos++; });
+    return neg >= 2 && neg > pos ? 'debit-negative' : 'debit-positive';
+  }
   function csvToOps(db, text, profile, evId) {
     var skip = profile.skipRows ?? 1; // 0 = a file without a header row
-    var rows = parseCSV(text, profile.delimiter).slice(skip), ops = [], col = profile.cols, skipped = [];
+    var rows = parseCSV(text, profile.delimiter).slice(skip), ops = [], col = profile.cols, skipped = [], reasons = [];
     var existing = {}, seen = {}; db.transactions.forEach(function (t) { if (t.importKey) existing[t.importKey] = 1; });
+    var single = col.amount != null;
+    function line(r, k) { return col[k] == null ? null : r[col[k]]; }
+    function amountOf(r) { return single ? num(line(r, 'amount'), profile.decimal) : (num(line(r, 'debit'), profile.decimal) || -(num(line(r, 'credit'), profile.decimal) || 0)); }
+    var sign = single ? csvSign(profile, rows.filter(function (r) { return csvDate(line(r, 'date'), profile.dateFormat); }).map(amountOf).filter(function (a) { return a != null; })) : null;
     rows.forEach(function (r, i) {
-      function g(k) { return col[k] == null ? null : r[col[k]]; }
+      function g(k) { return line(r, k); }
       var date = csvDate(g('date'), profile.dateFormat), posted = csvDate(g('posted'), profile.dateFormat) || date;
-      var amt = col.amount != null ? num(g('amount'), profile.decimal) : (num(g('debit'), profile.decimal) || -(num(g('credit'), profile.decimal) || 0));
-      if (!date || amt == null || amt === 0) { skipped.push(i + skip + 1); return; }
-      var key = [profile.id, date, g('merchant'), amt, g('ref') || ''].join('|');
+      var raw = amountOf(r);
+      if (!date || raw == null || raw === 0) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: 'unreadable' }); return; }
+      if (sign === 'debit-negative' && raw > 0) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: 'income' }); return; }
+      var amt = sign === 'debit-negative' ? -raw : raw; // from here on: positive = charge, negative = refund
+      var key = [profile.id, date, g('merchant'), raw, g('ref') || ''].join('|');
       // Two identical rows in one file are two real charges: the second, third... get an occurrence number in their key. Importing the same file again
       // finds every key and adds nothing; the first row keeps the key it always had.
       seen[key] = (seen[key] || 0) + 1;
@@ -929,7 +954,7 @@ var core = (function () {
         chargedVND: cur === 'VND' ? Math.abs(amt) : null, paymentMethodId: profile.paymentMethodId || null, recon: 'unmatched', bankRef: g('ref') || null, importKey: key };
       ops.push({ op: 'upsert', c: 'transactions', id: id, set: set, status: 'verified', ev: evId ? [evId] : [], note: 'import CSV ' + profile.id });
     });
-    return { ops: ops, skipped: skipped };
+    return { ops: ops, skipped: skipped, skippedReasons: reasons, sign: sign };
   }
   function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; } return h; }
 
@@ -1067,7 +1092,7 @@ var core = (function () {
   return { SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
-    statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
+    statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
     ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();

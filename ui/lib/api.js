@@ -34,14 +34,16 @@ export function loadFromServer() {
   }).catch(function () { S.offline = true; S.err = t('api.offline'); render(); });
 }
 var saveTimer = null;
-export function commit(ops, msg) {
+// opt.now: save at once, not after the 900 ms pause (a dialog that closes for good). opt.quiet: no native alert; the issues stay in S.lastErrors for the caller to show.
+export function commit(ops, msg, opt) {
   var trial = core.applyOps(S.db, ops, 'ui');
   var v = core.validate(trial.db);
-  if (!v.ok) { alert(t('api.cannot_save') + '\n' + v.errors.slice(0, 8).map(errText).join('\n')); return false; }
+  S.lastErrors = v.ok ? null : v.errors;
+  if (!v.ok) { if (!(opt && opt.quiet)) alert(t('api.cannot_save') + '\n' + v.errors.slice(0, 8).map(errText).join('\n')); return false; }
   if (!trial.changes.length) return true;
   S.pending = S.pending.concat(ops); recompute(); render();
   if (msg) toast(msg);
-  if (S.mode === 'rw') { clearTimeout(saveTimer); saveTimer = setTimeout(save, 900); }
+  if (S.mode === 'rw') { clearTimeout(saveTimer); if (opt && opt.now) save(); else saveTimer = setTimeout(save, 900); }
   return true;
 }
 export async function save(resolved) {

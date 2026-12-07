@@ -19,6 +19,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - "+ New provider…" in the plan form, so a first plan can be added on an empty workspace.
 - `core.convertColumn(db, entries, to)` converts one table column and returns rows and a total that add up exactly.
 
+- Brand logos: 27 more bundled logos (Canva, Adobe, Slack, Disney+, Microsoft and others, MIT or CC0 only) and the Visa, Mastercard and American Express logos. Setup template tiles and card pickers show them; a provider made in setup or with "+ New provider…" keeps its template's logo.
+- Type to add a service: setup step 4 has a search box over a catalog of about 80 common services (logo, group, typical price); Enter adds anything not listed under its own name.
+- Common currencies first: currency lists start with USD, EUR, GBP, JPY, CAD, AUD, CHF, SGD and VND. A time zone like `Etc/GMT-7` is shown as UTC+07:00.
+- `stacktally restore <backup-file|latest> [--dry]`, and `backups` shows date, revision and size (`--json`: `{ file, date, revision, bytes }`).
+- CSV profiles take `sign` (`debit-positive`, `debit-negative`, `auto`; default `auto`) for a single `amount` column. A US-style statement (debits negative) now imports as charges, and incoming money such as pay is skipped instead of counted as spending. `import-csv --json` returns `skippedReasons` and `sign`. See [docs/cli.md](docs/cli.md#csv-import-and-the-sign-of-amounts).
+- `core.forecastWindow(db, fromMs, toMs, nowMs)`: every charge and domain auto-renewal inside a window, repeats included.
+
 ### Changed
 - Schema version 2. On load, `settings.budgets` items with `monthlyVND` become `{ monthly, currency }`, keeping the number in VND, and amounts saved without a currency are stamped VND (their meaning in 0.1). Older files migrate on their own; a file saved by 0.2.0 has schema 2.
 - Report currency default: with no `settings.reportCurrency`, a workspace with any VND data stays in VND, a new one follows the currency most amounts use, else USD. Totals on a real VND workspace are unchanged (checked on 303 totals over 25 months).
@@ -31,6 +38,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Cards keep their content height outside Today's first row. The NameSilo logo is cropped to its mark so it matches the other logos.
 
 ### Fixed
+- The Ledger forecast "Expected charges in the next 3 months" counted each plan once (or not at all) instead of every renewal, so 1.4M a month showed as about 300k. `core.renewals` treated the start of a future window as "now" and called every plan that renews before it overdue, so none of its repeats were counted. The window now counts each renewal (`forecastWindow`); the dates of overdue plans are still not rolled forward. Month totals on Today (`forecastMonth`) were not affected.
+- Bank CSV: a statement where debits are negative no longer turns every debit into a refund and every payroll row into spending (see `sign` above).
+- Card-number scan needs a Luhn-valid run and skips id and reference fields, so a bank reference no longer blocks every save.
+- A data file from a newer stacktally opens read-only and is never written; top-level keys this version does not know survive a save.
+- Backups rotate by time (newest 30, one a day for 14 days, one a week for 8 weeks) instead of by count.
+- `validate` rejects impossible dates, non-numeric amounts and a time zone offset out of range.
+- CSV import keeps identical same-day charges (each gets an occurrence number in its key), and `skipRows: 0` stays 0.
+- Every `/api` route except `/api/health` needs the session token, reads included; requests over the size limit get 413.
+- The CLI and the launchers check for Node 22, and for an older server already running on the workspace.
+- Setup: records typed in setup count as verified (source "typed by you in setup"), so they no longer fill the verify queue; verify chips are grouped by name.
+- Money uses the narrow currency symbol (`$` instead of `US$` in Vietnamese).
+- Card chips fit without cutting, selected card networks and reminder days use an outline and a check, typed rows get a price placeholder, and a hero with no prices shows "—".
 - Bank CSV rows without a currency column use the profile currency, then VND; they no longer take the report currency.
 - Editing a record in a currency outside the short list (for example GBP) no longer rewrites its price as USD; untouched money fields are not saved again.
 - Stored values are escaped wherever they reach the page (usage percentages, card expiry, audit fields, sidebar links).

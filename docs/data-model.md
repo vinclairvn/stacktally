@@ -110,7 +110,7 @@ A write with any error is refused. Warnings (for example a record with no `_meta
 
 ## CSV
 
-Bank statements are imported with a CSV profile stored in `settings.csvProfiles` (delimiter, skipped rows, date format, decimal mark, column positions, target card). Rows already imported are skipped by a stable import key. The first row with a given key keeps it; a second identical row in the same file (the same card, day, merchant, amount and reference: two real charges) gets the occurrence number added to its key (`...|#2`), so both import and importing the same file again adds nothing. `skipRows` is the number of header rows to skip; `0` means the file has none (left out, it is 1). Imported rows start as `unmatched`; `stacktally match` suggests which plan each belongs to, and you confirm.
+Bank statements are imported with a CSV profile stored in `settings.csvProfiles` (delimiter, skipped rows, date format, decimal mark, column positions, target card). Rows already imported are skipped by a stable import key. The first row with a given key keeps it; a second identical row in the same file (the same card, day, merchant, amount and reference: two real charges) gets the occurrence number added to its key (`...|#2`), so both import and importing the same file again adds nothing. `sign` (`debit-positive`, `debit-negative` or `auto`) says whether a charge is written as a plus or a minus in a single `amount` column; money coming in is skipped (see [cli.md](cli.md#csv-import-and-the-sign-of-amounts)). `skipRows` is the number of header rows to skip; `0` means the file has none (left out, it is 1). Imported rows start as `unmatched`; `stacktally match` suggests which plan each belongs to, and you confirm.
 
 ## Adding or changing a field
 

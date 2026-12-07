@@ -39,7 +39,7 @@ export function vLedger() {
   }).join('');
   B.push({ id: 'unmatched', w: 3, html: blk(3, um, unm.length ? 'amber' : '') }, { id: 'bycard', w: 3, html: blk(3, sectionHead('cards', tr('led.by_card'), null, '', null, null, 'acct') + '<div class="rail rail-row">' + cardsRail + '</div>') });
   // row 3: the ledger with plain filters
-  var opt = function (k, ph, list) { return '<select class="lsel" data-lsel="' + k + '"><option value="">' + h(ph) + '</option>' + list.map(function (o) { return '<option value="' + h(o[0]) + '"' + (f[k] === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select>'; };
+  var opt = function (k, ph, list) { return '<select class="lsel" data-lsel="' + k + '" aria-label="' + h(ph) + '"><option value="">' + h(ph) + '</option>' + list.map(function (o) { return '<option value="' + h(o[0]) + '"' + (f[k] === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select>'; };
   var uniq = function (getK) { var m = {}; all.forEach(function (r) { var k = getK(r); if (k) m[k] = 1; }); return Object.keys(m); };
   var months = core.spendByMonth(S.db, from12, to, 'category').reverse().map(function (b) { return [b.ym, monthText(b.ym)]; });
   var filters = opt('m', tr('fmt.allMonths'), months) + opt('cat', tr('subs.any_cat'), uniq(function (r) { return r.category || 'none'; }).map(function (k) { return [k, catName(k)]; })) +
@@ -67,7 +67,7 @@ export function vLedger() {
     empty: S.db.transactions.length || S.db.invoices.length ? 'led.empty_filter' : 'led.empty' });
   B.push({ id: 'ledger', w: 3, html: blk(3, sectionHead('ledger', tr('led.paid'), rows.length, '', '<span class="sh-a" style="color:var(--text)">' + (f.m ? monthText(f.m) : tr('fmt.allMonths')) + ': <b class="num">' + h(totalText(ledgerColumn(rows).total)) + '</b>' + (ledgerColumn(rows).total.partial ? ' <small>' + h(partialNote(ledgerColumn(rows).total)) + '</small>' : '') + '</span>', null, 'money') + '<div class="tb" style="padding:0 18px">' + filters + '</div>' + toolbar('ledger', [], 'tb.u.item') + table, 'flat') });
   var profiles = S.db.settings.csvProfiles || [];
-  B.push({ id: 'import', w: 3, html: '<details class="blk s3" id="csv-import"><summary>' + sectionHead('download', tr('led.import'), profiles.length || null, '') + '</summary>' + (profiles.length ? '<div class="filters" style="margin:8px 0 0"><select id="csvprof">' + profiles.map(function (p) { return '<option value="' + h(p.id) + '">' + h(p.bank || p.id) + '</option>'; }).join('') + '</select><label class="btn sm" style="cursor:pointer">' + tr('led.pick_csv') + '<input type="file" accept=".csv,.txt" id="csvfile" hidden></label><span class="muted">' + tr('led.import_again') + '</span></div>' :
+  B.push({ id: 'import', w: 3, html: '<details class="blk s3" id="csv-import"><summary>' + sectionHead('download', tr('led.import'), profiles.length || null, '') + '</summary>' + (profiles.length ? '<div class="filters" style="margin:8px 0 0"><select id="csvprof" aria-label="' + h(tr('led.import')) + '">' + profiles.map(function (p) { return '<option value="' + h(p.id) + '">' + h(p.bank || p.id) + '</option>'; }).join('') + '</select><label class="btn sm" style="cursor:pointer">' + tr('led.pick_csv') + '<input type="file" accept=".csv,.txt" id="csvfile" hidden></label><span class="muted">' + tr('led.import_again') + '</span></div>' :
     '<p class="muted" style="margin:8px 0 0">' + tr('led.no_profile') + '</p>') + '</details>' });
   return html + arrange('ledger', B);
 }

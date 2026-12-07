@@ -172,13 +172,13 @@ export function wizard() {
   }).join('') + '</ol>' + ill(STEP_ILL[s - 1]) + '</nav>';
   var go = '<button type="button" class="btn go" data-act="wz-next" data-fid="next">' + h(t(s === 1 ? 'wz.get_started' : last ? 'wz.finish' : 'wz.continue')) + ic(last ? 'check' : 'arrow') + '</button>';
   return '<div class="scrim wz-scrim"></div><div class="wiz' + (s <= 3 ? ' short' : '') + '" role="dialog" aria-modal="true" aria-labelledby="wz-h"><div class="wz-body">' + rail + '<div class="wz-main">' + BODY[s]() + '</div></div>' +
-    '<div class="wz-foot"><div class="wz-sum" id="wz-sum" aria-live="polite">' + sumText() + '</div><div class="wz-prog"><span>' + h(t('wz.step_of', { n: s, total: STEPS })) + '</span><div class="bar" role="progressbar" aria-valuemin="1" aria-valuemax="' + STEPS + '" aria-valuenow="' + s + '"><i style="width:' + Math.round(s * 100 / STEPS) + '%"></i></div></div>' +
+    '<div class="wz-foot"><div class="wz-sum" id="wz-sum" aria-live="polite">' + sumText() + '</div><div class="wz-prog"><span>' + h(t('wz.step_of', { n: s, total: STEPS })) + '</span><div class="bar" role="progressbar" aria-label="' + h(t('wz.progress')) + '" aria-valuetext="' + h(t('wz.step_of', { n: s, total: STEPS })) + '" aria-valuemin="1" aria-valuemax="' + STEPS + '" aria-valuenow="' + s + '"><i style="width:' + Math.round(s * 100 / STEPS) + '%"></i></div></div>' +
     '<button type="button" class="linkbtn wz-skip" data-act="wz-skip" data-fid="skip">' + h(t('wz.skip')) + '</button>' + go + '</div></div>';
 }
 // ---------- finishing ----------
 function finish(to) {
   var d = S.setup, ops = buildSetupOps(d, ctx());
-  if (!commit(ops, t('wz.done'))) return false;
+  if (!commit(ops, t('wz.done'), { now: true })) return false; // saved at once: a reload right after Skip or Finish must not bring the dialog back
   S.setup = null; if (to) location.hash = '#/' + to; else if (S.view !== 'today') location.hash = '#/today'; render();
   return true;
 }

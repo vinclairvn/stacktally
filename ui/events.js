@@ -1,5 +1,5 @@
 import { arrangeAct } from './arrange.js';
-import { NEW_PROV, newId, newProviders, readForm } from './editor.js';
+import { NEW_PROV, clearError, issueErrors, missingFields, missingProviderNames, newId, newProviders, readForm, showErrors } from './editor.js';
 import { commit, decideOps, exportFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
 import { copyText } from './lib/dom.js';
 import { now, reportCurrency, slug } from './lib/format.js';
@@ -9,7 +9,7 @@ import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/
 import { render, route } from './render.js';
 import { setupAct, setupField, setupKey } from './wizard.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
-import { budgetPrompt, trackAct } from './views/settings.js';
+import { budgetPrompt, fxField, fxOpen, fxSubmit, trackAct } from './views/settings.js';
 
 // ---------- events ----------
 $app.addEventListener('click', function (e) {
@@ -72,29 +72,38 @@ $app.addEventListener('click', function (e) {
     commit(pops, tn('ev.proj_made', ws.length));
   }
   else if (act === 'notif') { Notification.requestPermission().then(render); }
-  else if (act === 'fx-add') { var pair = (prompt(t('ev.fx_pair'), 'USD_' + reportCurrency()) || '').trim().toUpperCase().replace(/[\s/-]+/g, '_'); if (!/^[A-Z]{3}_[A-Z]{3}$/.test(pair) || pair.slice(0, 3) === pair.slice(4)) return; var rate = core.parseRate(prompt(t('ev.fx_rate', { from: pair.slice(0, 3), to: pair.slice(4) })), getLang()); if (rate) { var fxe = { date: core.isoVN(now()).slice(0, 10), source: t('ev.fx_source') }; fxe[pair] = rate; commit([{ op: 'setting', key: 'fx', value: (S.db.settings.fx || []).concat([fxe]) }], t('ev.fx_added', { pair: pair.replace('_', '→') })); } }
+  else if (act === 'fx-add') { fxOpen(); render(); var fr = document.getElementById('fx-rate'); if (fr) fr.focus(); }
+  else if (act === 'fx-cancel') { S.fxForm = null; render(); }
   else if (act === 'budget-add') { S.modal = { kind: 'budget' }; budgetPrompt(); }
   else if (act === 'budget-del') { var bs = (S.db.settings.budgets || []).slice(); bs.splice(+v, 1); commit([{ op: 'setting', key: 'budgets', value: bs }], t('ev.budget_deleted')); }
 });
 $app.addEventListener('submit', function (e) {
   e.preventDefault();
   if (e.target.id === 'cfform') { var fd = new FormData(e.target), ch = S.modal.conflicts.map(function (_, i) { return fd.get('c' + i); }); resolveConflicts(ch); return; }
-  var m = S.modal, c = m.c, old = m.id ? get(c, m.id) : null, set = readForm(e.target, c, old);
-  if (!old && c === 'usageObs' && (!set.accountId || set.resetWeekday == null)) { alert(t('ev.need_obs')); return; }
-  if (!Object.keys(set).length) { S.modal = null; render(); return; }
-  var np = newProviders(set, new FormData(e.target), t('ev.note_add')), made = np.ops; // "+ New provider…": one batch, the provider first, then the record that points to it
-  if (np.bad) { alert(t('ed.need_prov')); return; }
+  if (e.target.id === 'fxform') { fxSubmit(); return; }
+  var m = S.modal, c = m.c, old = m.id ? get(c, m.id) : null, set = readForm(e.target, c, old), fd0 = new FormData(e.target);
+  if (old && !Object.keys(set).length) { S.modal = null; render(); return; }
+  // every problem is shown at once, under its field; nothing here uses a native alert
+  var errs = missingFields(c, set, old).concat(missingProviderNames(set, fd0));
+  if (errs.length) { showErrors(e.target, errs); return; }
+  var np = newProviders(set, fd0, t('ev.note_add')), made = np.ops; // "+ New provider…": one batch, the provider first, then the record that points to it
   var id = m.id || newId(c, set), fs = {}; Object.keys(set).forEach(function (k) { fs[k] = 'verified'; });
-  var ok = commit(uiEvidence().concat(made, [{ op: 'upsert', c: c, id: id, set: set, ev: 'ev_ui_manual', fieldStatus: c === 'evidence' ? undefined : fs, status: old ? undefined : 'verified', note: t(old ? 'ev.note_edit' : 'ev.note_add') }]), t(old ? 'ev.edited' : 'ev.added'));
-  if (ok) { S.modal = null; if (!old && c !== 'usageObs') S.drawer = { c: c, id: id }; render(); }
+  var ok = commit(uiEvidence().concat(made, [{ op: 'upsert', c: c, id: id, set: set, ev: 'ev_ui_manual', fieldStatus: c === 'evidence' ? undefined : fs, status: old ? undefined : 'verified', note: t(old ? 'ev.note_edit' : 'ev.note_add') }]), t(old ? 'ev.edited' : 'ev.added'), { quiet: true });
+  if (!ok) { showErrors(e.target, issueErrors(S.lastErrors)); return; }
+  // a new domain closes the form and opens nothing: the drawer would cover the next "Add" button
+  S.modal = null; if (!old && c !== 'usageObs' && c !== 'domains') S.drawer = { c: c, id: id }; render();
 });
 $app.addEventListener('input', function (e) {
+  clearError(e.target);
   if (setupField(e)) return;
+  if (fxField(e)) return;
   if (e.target.id === 'q') { S.q = e.target.value; S.qSel = 0; render(); }
   if (e.target.dataset.tq) { tbState(e.target.dataset.tq).q = e.target.value; tbSave(); render(); }
 });
 $app.addEventListener('change', function (e) {
+  clearError(e.target);
   if (setupField(e)) return;
+  if (fxField(e)) return;
   var el = e.target;
   if (el.dataset.newprov) { var nb = el.form && el.form.querySelector('[data-newprov-box="' + el.name + '"]'); if (nb) nb.style.display = el.value === NEW_PROV ? 'grid' : 'none'; return; }
   if (el.dataset.lsel) { var lf0 = lfState(); lf0[el.dataset.lsel] = el.value; localStorage.setItem('stacktally:lf', JSON.stringify(lf0)); S.picked.ledger = {}; render(); }
