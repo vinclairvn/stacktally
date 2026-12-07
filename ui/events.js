@@ -1,5 +1,5 @@
 import { arrangeAct } from './arrange.js';
-import { newId, readForm } from './editor.js';
+import { NEW_PROV, newId, newProviders, readForm } from './editor.js';
 import { commit, decideOps, exportFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
 import { copyText } from './lib/dom.js';
 import { now, reportCurrency, slug } from './lib/format.js';
@@ -82,8 +82,10 @@ $app.addEventListener('submit', function (e) {
   var m = S.modal, c = m.c, old = m.id ? get(c, m.id) : null, set = readForm(e.target, c, old);
   if (!old && c === 'usageObs' && (!set.accountId || set.resetWeekday == null)) { alert(t('ev.need_obs')); return; }
   if (!Object.keys(set).length) { S.modal = null; render(); return; }
+  var np = newProviders(set, new FormData(e.target), t('ev.note_add')), made = np.ops; // "+ New provider…": one batch, the provider first, then the record that points to it
+  if (np.bad) { alert(t('ed.need_prov')); return; }
   var id = m.id || newId(c, set), fs = {}; Object.keys(set).forEach(function (k) { fs[k] = 'verified'; });
-  var ok = commit(uiEvidence().concat([{ op: 'upsert', c: c, id: id, set: set, ev: 'ev_ui_manual', fieldStatus: c === 'evidence' ? undefined : fs, status: old ? undefined : 'verified', note: t(old ? 'ev.note_edit' : 'ev.note_add') }]), t(old ? 'ev.edited' : 'ev.added'));
+  var ok = commit(uiEvidence().concat(made, [{ op: 'upsert', c: c, id: id, set: set, ev: 'ev_ui_manual', fieldStatus: c === 'evidence' ? undefined : fs, status: old ? undefined : 'verified', note: t(old ? 'ev.note_edit' : 'ev.note_add') }]), t(old ? 'ev.edited' : 'ev.added'));
   if (ok) { S.modal = null; if (!old && c !== 'usageObs') S.drawer = { c: c, id: id }; render(); }
 });
 $app.addEventListener('input', function (e) {
@@ -94,6 +96,7 @@ $app.addEventListener('input', function (e) {
 $app.addEventListener('change', function (e) {
   if (setupField(e)) return;
   var el = e.target;
+  if (el.dataset.newprov) { var nb = el.form && el.form.querySelector('[data-newprov-box="' + el.name + '"]'); if (nb) nb.style.display = el.value === NEW_PROV ? 'grid' : 'none'; return; }
   if (el.dataset.lsel) { var lf0 = lfState(); lf0[el.dataset.lsel] = el.value; localStorage.setItem('stacktally:lf', JSON.stringify(lf0)); S.picked.ledger = {}; render(); }
   if (el.dataset.tsel) { var ps = el.dataset.tsel.split('.'); tbState(ps[0])[ps[1]] = el.value; tbSave(); render(); }
   if (el.dataset.bulk) { var pb = el.dataset.bulk.split('.'); if (el.value) bulkSet(pb[0], pb[1], el.value); el.value = ''; }

@@ -2,14 +2,17 @@
 // A layout is an ordered list [{ id, w, hidden }]: w = 1, 2 or 3 columns, hidden = block not shown.
 // The page itself lists its blocks as defaults [{ id, w }] (what the code builds); a saved layout only re-orders, resizes or hides them.
 var COLS = 3;
+// A saved id is data: it is looked up only as an own key, so "constructor", "toString" and "__proto__" are ids like any other (and unknown ones).
+function own(o, k) { return o != null && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); }
+function idMap() { return Object.create(null); }
 export function clampWidth(w, fallback) { return w === 1 || w === 2 || w === 3 ? w : (fallback === 1 || fallback === 2 || fallback === 3 ? fallback : COLS); }
 // The saved list made safe against the blocks the page has now: unknown ids are dropped, repeats are dropped, a bad width or flag falls back
 // to the default, and a block the saved list does not know yet is appended in its default place. Anything that is not a list = the default.
 export function normalizeLayout(saved, defs) {
-  var byId = {}, out = [];
+  var byId = idMap(), out = [];
   defs.forEach(function (d) { byId[d.id] = d; });
   if (Array.isArray(saved)) saved.forEach(function (s) {
-    if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !byId[s.id] || out.some(function (o) { return o.id === s.id; })) return;
+    if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !own(byId, s.id) || out.some(function (o) { return o.id === s.id; })) return;
     out.push({ id: s.id, w: clampWidth(s.w, byId[s.id].w), hidden: s.hidden === true });
   });
   defs.forEach(function (d) { if (!out.some(function (o) { return o.id === d.id; })) out.push({ id: d.id, w: clampWidth(d.w, COLS), hidden: d.hidden === true }); });
@@ -64,10 +67,10 @@ export function setHidden(layout, id, hidden) { return copy(layout).map(function
 // but it is not forgotten): each one goes back right after the entry that preceded it in the saved list (at the start when none did).
 export function keepUnknown(saved, list) {
   if (!Array.isArray(saved)) return list;
-  var have = {}; list.forEach(function (b) { have[b.id] = true; });
-  var out = list.map(function (b) { return b; }), seen = {};
+  var have = idMap(); list.forEach(function (b) { have[b.id] = true; });
+  var out = list.map(function (b) { return b; }), seen = idMap();
   saved.forEach(function (s, i) {
-    if (!s || typeof s !== 'object' || typeof s.id !== 'string' || have[s.id] || seen[s.id]) return;
+    if (!s || typeof s !== 'object' || typeof s.id !== 'string' || own(have, s.id) || own(seen, s.id)) return;
     seen[s.id] = true;
     var at = 0;
     for (var j = i - 1; j >= 0; j--) { var p = saved[j], k = p && out.findIndex(function (b) { return b.id === p.id; }); if (k >= 0) { at = k + 1; break; } }
@@ -76,7 +79,7 @@ export function keepUnknown(saved, list) {
   return out;
 }
 // The saved list of one page from settings.ui (anything else = none).
-export function savedFor(ui, page) { var l = ui && typeof ui === 'object' && ui.layout && typeof ui.layout === 'object' ? ui.layout[page] : null; return Array.isArray(l) ? l : null; }
+export function savedFor(ui, page) { var l = ui && typeof ui === 'object' && ui.layout && typeof ui.layout === 'object' && own(ui.layout, page) ? ui.layout[page] : null; return Array.isArray(l) ? l : null; }
 // settings.ui with one page's layout replaced (list = null: back to the default). The other pages and keys are kept.
 export function uiWith(ui, page, list) {
   var out = ui && typeof ui === 'object' && !Array.isArray(ui) ? JSON.parse(JSON.stringify(ui)) : {};

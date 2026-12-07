@@ -16,7 +16,7 @@ function withWidth(html, w) { return html.replace(/s[123]/, 's' + w); }
 function layoutOf(page, defs) { return normalizeLayout(savedFor(S.db.settings && S.db.settings.ui, page), defs.map(function (d) { return { id: d.id, w: d.w, hidden: d.hidden }; })); }
 export function arrange(page, defs) {
   remember(page, defs);
-  var layout = layoutOf(page, defs), by = {}, edit = S.arrange === page;
+  var layout = layoutOf(page, defs), by = Object.create(null), edit = S.arrange === page;
   defs.forEach(function (d) { by[d.id] = d; });
   var visible = layout.filter(function (b) { return !b.hidden; }).map(function (b) { return { id: b.id, w: b.w, stack: by[b.id].stack === true }; });
   var rows = packRows(stackGroups(visible)).map(function (row, i, all) {

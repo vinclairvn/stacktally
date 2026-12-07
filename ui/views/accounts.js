@@ -1,10 +1,10 @@
 import { arrange } from '../arrange.js';
 import { twoFAChip, unvDot } from '../lib/chips.js';
 import { blk, copyBtn, copyable, extBtn, h, ic, kpi, lrow, pageHead, sectionHead } from '../lib/dom.js';
-import { cap, d2, now } from '../lib/format.js';
+import { cap, now } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoImg, pmLogo, provTile } from '../lib/logos.js';
-import { get, inQueue, label, link } from '../lib/records.js';
+import { cardExp, get, inQueue, label, link } from '../lib/records.js';
 import { applyChips, bulkCommon, bulkDelete, bulkSelect, tbl, toolbar } from '../lib/table.js';
 import { L, S } from '../state.js';
 
@@ -24,7 +24,7 @@ export function vAccounts() {
   var cards = sectionHead('cards', tr('acc.k_cards'), S.db.paymentMethods.length, '') + S.db.paymentMethods.map(function (pm) {
     var n = S.db.subscriptions.filter(function (s) { return s.paymentMethodId === pm.id && ['active', 'trial', 'canceling'].indexOf(s.status) >= 0; }).length + S.db.domains.filter(function (d) { return d.paymentMethodId === pm.id && ['closed', 'expired'].indexOf(d.status) < 0; }).length;
     var rk = risks.find(function (r) { return r.pm.id === pm.id; });
-    return lrow('<span class="logo">' + pmLogo(pm) + '</span>', h(pm.label), (pm.expMonth ? tr('dr.card_expires', { date: d2(pm.expMonth) + '/' + pm.expYear }) : tr('acc.no_expiry')) + (rk ? ' · <span class="chip red">' + tr('acc.will_fail') + '</span>' : ''), n + '<small>' + tr('acc.plans_domains') + '</small>', 'paymentMethods:' + pm.id);
+    return lrow('<span class="logo">' + pmLogo(pm) + '</span>', h(pm.label), h(cardExp(pm) ? tr('dr.card_expires', { date: cardExp(pm) }) : tr('acc.no_expiry')) + (rk ? ' · <span class="chip red">' + tr('acc.will_fail') + '</span>' : ''), n + '<small>' + tr('acc.plans_domains') + '</small>', 'paymentMethods:' + pm.id);
   }).join('');
   B.push({ id: 'emails', w: 2, html: blk(2, sectionHead('accounts', tr('acc.emails_accounts'), S.db.emails.length, '', null, null, 'acct') + toolbar('emails', [], 'tb.u.email') + et, 'flat') }, { id: 'cards', w: 1, html: blk(1, cards, nRisk ? 'red' : '') });
   var CH = [{ k: '2fa', label: tr('acc.c_2fa'), tone: 'red', f: function (a) { return a.twoFA !== 'on'; } },

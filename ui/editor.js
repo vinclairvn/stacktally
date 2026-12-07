@@ -1,20 +1,31 @@
 import { FIELDS, fieldOf, flabel, groupsOf, restOf } from './drawer.js';
 import { h, sectionHead } from './lib/dom.js';
 import { L, coll1, lcodes, t } from './lib/i18n.js';
-import { slug } from './lib/format.js';
+import { reportCurrency, slug } from './lib/format.js';
 import { get, label } from './lib/records.js';
 import { tracking } from './lib/tracking.js';
 import { COLL_NAME, S } from './state.js';
 
 // ---------- editor modal ----------
+export var NEW_PROV = '+new';
+// the currency list of a money field: the stored one first, then the report currency, the rate table, and the common ones; no repeats
+export function currencyList(stored) {
+  var out = [];
+  [stored, reportCurrency()].concat(core.fxCurrencies(S.db), ['USD', 'EUR', 'GBP', 'VND', 'JPY']).forEach(function (cu) { if (typeof cu === 'string' && cu && out.indexOf(cu) < 0) out.push(cu); });
+  return out;
+}
 function inputOf(c, f, r) {
   var k = f[0], v = r[k], ty = f[1], full = ty === 'textarea' || ty === 'refs' || ty === 'list' ? ' full' : '', inp;
   if (ty === 'enum') inp = '<select name="' + k + '"><option value="">—</option>' + lcodes(f[2]).map(function (x) { return '<option value="' + h(x) + '"' + (String(v) === x ? ' selected' : '') + '>' + h(L[f[2]][x]) + '</option>'; }).join('') + '</select>';
-  else if (ty === 'ref') inp = '<select name="' + k + '"><option value="">—</option>' + S.db[f[2]].map(function (x) { return '<option value="' + h(x.id) + '"' + (v === x.id ? ' selected' : '') + '>' + h(label(f[2], x)) + '</option>'; }).join('') + '</select>';
+  else if (ty === 'ref') {
+    var isProv = f[2] === 'providers', noProv = isProv && !v && !S.db.providers.length;
+    inp = '<select name="' + k + '"' + (isProv ? ' data-newprov="1"' : '') + '><option value="">—</option>' + S.db[f[2]].map(function (x) { return '<option value="' + h(x.id) + '"' + (v === x.id ? ' selected' : '') + '>' + h(label(f[2], x)) + '</option>'; }).join('') + (isProv ? '<option value="' + NEW_PROV + '"' + (noProv ? ' selected' : '') + '>' + h(t('ed.new_provider')) + '</option>' : '') + '</select>';
+    if (isProv) return '<label class="' + full + '">' + h(flabel(c, k)) + inp + '</label><div class="fg" data-newprov-box="' + k + '" style="grid-column:1/-1;display:' + (noProv ? 'grid' : 'none') + '"><label>' + h(t('ed.prov_name')) + '<input name="' + k + '.newname"></label><label>' + h(t('ed.prov_kind')) + '<select name="' + k + '.newkind">' + lcodes('kind').map(function (x) { return '<option value="' + h(x) + '"' + (x === 'other' ? ' selected' : '') + '>' + h(L.kind[x]) + '</option>'; }).join('') + '</select></label></div>';
+  }
   else if (ty === 'refs') inp = '<div class="checks">' + (S.db[f[2]].length ? S.db[f[2]].map(function (x) { return '<span><input type="checkbox" name="' + k + '" value="' + h(x.id) + '"' + ((v || []).indexOf(x.id) >= 0 ? ' checked' : '') + '>' + h(label(f[2], x)) + '</span>'; }).join('') : '<span class="muted">' + h(t('ed.none_yet', { what: COLL_NAME[f[2]].toLowerCase() })) + '</span>') + '</div>';
   else if (ty === 'cgroup') inp = '<select name="' + k + '"><option value="">—</option>' + tracking().custom.map(function (x) { return '<option value="' + h(x.id) + '"' + (v === x.id ? ' selected' : '') + '>' + h(x.name) + '</option>'; }).join('') + '</select>';
   else if (ty === 'check') return '<label class="chk full"><input type="checkbox" name="' + k + '" value="1"' + (v === true ? ' checked' : '') + '><span>' + h(flabel(c, k)) + '<small>' + h(t('ed.varies_hint')) + '</small></span></label>';
-  else if (ty === 'money') inp = '<div class="money"><input name="' + k + '.amount" type="number" step="0.01" value="' + h(v ? v.amount : '') + '"><select name="' + k + '.currency">' + ['USD', 'VND', 'EUR'].map(function (cu) { return '<option' + ((v ? v.currency : 'USD') === cu ? ' selected' : '') + '>' + cu + '</option>'; }).join('') + '</select></div>';
+  else if (ty === 'money') inp = '<div class="money"><input name="' + k + '.amount" type="number" step="0.01" value="' + h(v ? v.amount : '') + '"><select name="' + k + '.currency">' + currencyList(v && v.currency).map(function (cu) { return '<option' + ((v && v.currency ? v.currency : reportCurrency()) === cu ? ' selected' : '') + '>' + h(cu) + '</option>'; }).join('') + '</select></div>';
   else if (ty === 'textarea') inp = '<textarea name="' + k + '">' + h(v) + '</textarea>';
   else if (ty === 'bool') inp = '<select name="' + k + '"><option value="">—</option><option value="1"' + (v === true ? ' selected' : '') + '>' + t('yes') + '</option><option value="0"' + (v === false ? ' selected' : '') + '>' + t('no') + '</option></select>';
   else if (ty === 'date') inp = '<input type="date" name="' + k + '" value="' + h(v ? core.isoVN(core.parseT(v)).slice(0, 10) : '') + '">';
@@ -47,9 +58,25 @@ export function readForm(form, c, old) {
     else { v = fd.get(k); v = v === '' ? null : v; }
     if (k === 'last4' && v != null) v = String(v);
     var ov = old ? old[k] : undefined;
-    if (JSON.stringify(ov === undefined ? null : ov) !== JSON.stringify(v)) set[k] = v;
+    if (ty === 'money' && ov && v && Number(ov.amount) === v.amount && ov.currency === v.currency) return; // untouched: leave it out of the upsert
+    var nil = function (x) { return x === undefined || (Array.isArray(x) && !x.length) ? null : x; }; // nothing stored and an empty list are the same
+    if (JSON.stringify(nil(ov)) !== JSON.stringify(nil(v))) set[k] = v;
   });
   return set;
+}
+// "+ New provider…" chosen in a provider select: the upsert of that provider (new id, unique) goes in front, and the field of `set` points to it.
+// fd = the form data; a chosen "new" with no name is `bad`. Returns { ops, bad }.
+export function newProviders(set, fd, note) {
+  var ops = [], bad = false;
+  Object.keys(set).forEach(function (k) {
+    if (set[k] !== NEW_PROV) return;
+    var nm = String(fd.get(k + '.newname') || '').trim(); if (!nm) { bad = true; return; }
+    var pset = { name: nm, kind: fd.get(k + '.newkind') || 'other' }, pid = newId('providers', pset), base = pid, n = 2;
+    while (ops.some(function (o) { return o.id === pid; })) pid = base + '_' + n++;
+    ops.push({ op: 'upsert', c: 'providers', id: pid, set: pset, ev: 'ev_ui_manual', fieldStatus: { name: 'verified', kind: 'verified' }, status: 'verified', note: note });
+    set[k] = pid;
+  });
+  return { ops: ops, bad: bad };
 }
 export function newId(c, set) { var base = core.SPEC[c].prefix + '_' + slug(set.name || set.address || set.handle || set.label || set.merchant || set.date || (set.accountId ? set.accountId.replace(/^acct_/, '') + '_' + String(set.observedAt || '').slice(0, 10) : '')), id = base, n = 2; while (get(c, id)) id = base + '_' + n++; return id; }
 // a conflict on a whole record carries codes (field '(delete)' / '(record)'; theirs 'edited' / 'deleted'; mine 'edit' / 'delete')

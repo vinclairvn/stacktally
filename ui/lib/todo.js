@@ -1,9 +1,9 @@
 import { dueChip } from './chips.js';
 import { extBtn, h } from './dom.js';
-import { d2, fmtDate, fmtMoney, fmtShort, now } from './format.js';
+import { fmtDate, fmtMoney, fmtShort, now } from './format.js';
 import { t as tr, tn } from './i18n.js';
 import { logoOf, pmLogo } from './logos.js';
-import { decisionOf, get, riskRows, subUrl } from './records.js';
+import { cardExp, decisionOf, get, riskRows, subUrl } from './records.js';
 import { S } from '../state.js';
 
 // What you need to do: red groups first, each row = logo + what + when/amount + one action
@@ -25,7 +25,7 @@ export function todoGroups() {
   core.cardRisks(S.db, t).forEach(function (r) {
     r.providers.forEach(function (g) {
       var pv = get('providers', g.providerId), first = g.firstAt;
-      cards.push(row('<span class="logo">' + pmLogo(r.pm) + '</span>', h(tr('todo.card_expires', { label: r.pm.label, date: d2(r.pm.expMonth) + '/' + r.pm.expYear, site: pv ? pv.name : '?' })),
+      cards.push(row('<span class="logo">' + pmLogo(r.pm) + '</span>', h(tr('todo.card_expires', { label: r.pm.label, date: cardExp(r.pm), site: pv ? pv.name : '?' })),
         tn('todo.n_charges', g.items.length) + (first ? ' · ' + tr('todo.first_charge', { date: fmtDate(first) }) : '') + ': ' + h(g.items.map(function (i) { return i.rec.name; }).slice(0, 2).join(', ')) + (g.items.length > 2 ? '…' : ''), extBtn(pv && pv.billingUrl, tr('todo.open_billing', { name: pv ? pv.name : '' })), 'providers:' + (g.providerId || '')));
     });
   });

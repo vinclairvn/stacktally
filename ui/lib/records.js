@@ -1,8 +1,10 @@
 import { h, ic } from './dom.js';
-import { approx, cap, fmtD, fmtMoney, fmtRep, now, reportCurrency } from './format.js';
+import { approx, cap, d2, fmtD, fmtMoney, fmtRep, now, reportCurrency } from './format.js';
 import { t } from './i18n.js';
 import { L, S } from '../state.js';
 
+// the expiry of a card as MM/YYYY; only numbers are shown, a stored value of any other kind gives ''
+export function cardExp(p) { var m = Number(p.expMonth), y = Number(p.expYear); return p.expMonth && p.expYear && isFinite(m) && isFinite(y) ? d2(m) + '/' + y : ''; }
 // money converted to the report currency: {amount, estimated, ...}; amount null = no rate
 export function rep(m, atMs) { return core.toReport(S.db, m, atMs == null ? null : atMs, reportCurrency()); }
 export function moneyCell(m, atMs) {
