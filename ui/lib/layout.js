@@ -60,6 +60,21 @@ export function moveTo(layout, id, beforeId) {
 }
 export function setWidth(layout, id, w) { return copy(layout).map(function (b) { return b.id === id ? { id: b.id, w: clampWidth(w, b.w), hidden: b.hidden } : b; }); }
 export function setHidden(layout, id, hidden) { return copy(layout).map(function (b) { return b.id === id ? { id: b.id, w: b.w, hidden: hidden === true } : b; }); }
+// A saved list written by the page keeps the entries of blocks the page did not build this time (a block of a group that is switched off is not rendered,
+// but it is not forgotten): each one goes back right after the entry that preceded it in the saved list (at the start when none did).
+export function keepUnknown(saved, list) {
+  if (!Array.isArray(saved)) return list;
+  var have = {}; list.forEach(function (b) { have[b.id] = true; });
+  var out = list.map(function (b) { return b; }), seen = {};
+  saved.forEach(function (s, i) {
+    if (!s || typeof s !== 'object' || typeof s.id !== 'string' || have[s.id] || seen[s.id]) return;
+    seen[s.id] = true;
+    var at = 0;
+    for (var j = i - 1; j >= 0; j--) { var p = saved[j], k = p && out.findIndex(function (b) { return b.id === p.id; }); if (k >= 0) { at = k + 1; break; } }
+    out.splice(at, 0, { id: s.id, w: s.w, hidden: s.hidden === true });
+  });
+  return out;
+}
 // The saved list of one page from settings.ui (anything else = none).
 export function savedFor(ui, page) { var l = ui && typeof ui === 'object' && ui.layout && typeof ui.layout === 'object' ? ui.layout[page] : null; return Array.isArray(l) ? l : null; }
 // settings.ui with one page's layout replaced (list = null: back to the default). The other pages and keys are kept.

@@ -8,7 +8,7 @@ import { get, label, nextDateOf } from './lib/records.js';
 import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/table.js';
 import { render, route } from './render.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
-import { budgetPrompt } from './views/settings.js';
+import { budgetPrompt, trackAct } from './views/settings.js';
 
 // ---------- events ----------
 $app.addEventListener('click', function (e) {
@@ -20,6 +20,8 @@ $app.addEventListener('click', function (e) {
   if (act === 'ext') { e.stopPropagation(); return; }
   if (act === 'copy') { e.preventDefault(); e.stopPropagation(); copyText(v); return; }
   if (arrangeAct(act, a)) return;
+  if (act === 'subgrp') { location.hash = '#/subs/' + v; return; }
+  if (trackAct(act, a)) return;
   if (act === 'save') save();
   else if (act === 'export') exportFile();
   else if (act === 'dismiss-err') { S.err = null; render(); }
@@ -112,6 +114,7 @@ document.addEventListener('keydown', function (e) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   if (e.key === 'Escape') { if (S.modal && S.modal.kind !== 'conflict') S.modal = null; else if (S.q) S.q = ''; else S.drawer = null; render(); }
   if (e.target.id === 'q' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); var n = document.querySelectorAll('.results button').length; if (n) { S.qSel = ((S.qSel || 0) + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; render(); } }
+  if (e.key === 'Enter' && e.target.id === 'trk-new') { e.preventDefault(); trackAct('trk-add'); return; }
   if (e.key === 'Enter' && e.target.id === 'q') { var b = document.querySelector('.results button.on') || document.querySelector('.results button'); if (b) b.click(); }
 });
 window.addEventListener('hashchange', route);

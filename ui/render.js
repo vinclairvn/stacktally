@@ -31,4 +31,12 @@ export function render() {
 var balanceTimer = null;
 window.addEventListener('resize', function () { clearTimeout(balanceTimer); balanceTimer = setTimeout(balanceToday, 120); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { balanceToday(); });
-export function route() { var v = (location.hash.match(/^#\/(\w+)/) || [])[1]; if (v === 'txns') { lfState().unm = true; } if (v === 'cards') { lfState(); } v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today'; localStorage.setItem(LS.view, S.view); S.drawer = null; S.arrange = null; render(); window.scrollTo(0, 0); }
+// #/<page> or #/<page>/<part>: for Plans the part is a group ('all' = every group); for Settings 'track' scrolls to "What you track"
+export function route() {
+  var m = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = m[1], part = m[2];
+  if (v === 'txns') { lfState().unm = true; } if (v === 'cards') { lfState(); } v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today'; localStorage.setItem(LS.view, S.view); S.drawer = null; S.arrange = null;
+  if (S.view === 'subs' && part) S.subsGroup = part === 'all' ? '' : part;
+  if (S.view !== 'settings') S.trk = null;
+  render(); window.scrollTo(0, 0);
+  if (S.view === 'settings' && part === 'track') { var el = document.getElementById('trk'); if (el) el.scrollIntoView(); }
+}

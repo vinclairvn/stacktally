@@ -5,6 +5,7 @@ import { t as tr } from './i18n.js';
 import { logoImg, logoOf, pmLogo, provTile } from './logos.js';
 import { get } from './records.js';
 import { fitCount } from './layout.js';
+import { groupOn } from './tracking.js';
 import { L, S } from '../state.js';
 
 // ---------- the right-hand column of Today: AI quota; with no usage readings, the next block that has data ----------
@@ -64,7 +65,8 @@ function domainsBlock() {
 // The blocks for the right-hand column of Today, those that have data: AI quota, payment cards, domains expiring. Each is a normal block on the page
 // (it can be moved, resized and hidden); the page puts the first two in the column under/next to the hero, and the last one in the column stretches to the hero's height.
 export function railBlocks() {
-  var out = [], q = quotaBlock(), c = cardsBlock(), d = domainsBlock();
+  // a block of a group that is switched off (AI quota = ai, domains expiring = domains) is not built at all; its saved place in the layout stays
+  var out = [], q = groupOn('ai') ? quotaBlock() : null, c = cardsBlock(), d = groupOn('domains') ? domainsBlock() : null;
   if (q) out.push({ id: 'aiquota', w: 1, stretch: true, html: blk(1, q.head + q.body, q.cls) });
   if (c) out.push({ id: 'cards', w: 1, stretch: true, html: blk(1, c.head + c.body, c.cls) });
   if (d) out.push({ id: 'domains_exp', w: 1, stretch: true, html: blk(1, d.head + d.body, d.cls) });

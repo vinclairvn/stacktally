@@ -3,7 +3,7 @@ import { now } from './lib/format.js';
 export var $app = document.getElementById('app');
 export var S = {
   db: null, base: null, baseRev: null, pending: [], mode: 'none', dir: null, fileMod: null, saving: false, err: null, changedOnDisk: false,
-  view: 'today', sel: {}, drawer: null, modal: null, q: '', qSel: 0, upDays: 14, acctBy: 'account', filt: {}, pmSel: null, tbls: {}, picked: {}, todoAll: {}, lfAll: {}, upAll: false, hintsAll: false, lf: null
+  view: 'today', subsGroup: '', trk: null, sel: {}, drawer: null, modal: null, q: '', qSel: 0, upDays: 14, acctBy: 'account', filt: {}, pmSel: null, tbls: {}, picked: {}, todoAll: {}, lfAll: {}, upAll: false, hintsAll: false, lf: null
 };
 // Storage keys were "acc:*" before 0.1.0 was published; read an old key once, then keep the new one.
 export function lsGet(k) { var v = localStorage.getItem(k); if (v === null && k.indexOf('stacktally:') === 0) { var old = 'acc:' + k.slice(11), o = localStorage.getItem(old); if (o !== null) { localStorage.setItem(k, o); localStorage.removeItem(old); return o; } } return v; }

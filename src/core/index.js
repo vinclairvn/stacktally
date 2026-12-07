@@ -15,7 +15,7 @@ var core = (function () {
     accounts:       { prefix: 'acct', req: ['providerId'], refs: { providerId: 'providers', loginEmailId: 'emails', recoveryEmailId: 'emails' }, arrays: { projectIds: 'projects' }, enums: { status: ['active', 'restricted', 'suspended', 'recovering', 'closed', 'unknown'], twoFA: ['on', 'off', 'unknown'] } },
     paymentMethods: { prefix: 'pm', req: ['label'], enums: { status: ['active', 'expired', 'blocked', 'closed', 'unknown'], network: ['visa', 'mastercard', 'amex', 'jcb', 'napas', 'paypal', 'other', null] } },
     subscriptions:  { prefix: 'sub', req: ['providerId', 'name', 'status'], refs: { providerId: 'providers', accountId: 'accounts', paymentMethodId: 'paymentMethods' }, arrays: { projectIds: 'projects' },
-                      enums: { status: ['active', 'trial', 'canceling', 'canceled', 'paused', 'expired', 'unknown'], cycle: ['monthly', 'quarterly', 'yearly', 'weekly', 'term', 'one-time', 'usage', 'lifetime', null], scope: ['business', 'personal', null], category: ['ai', 'domain', 'hosting', 'wp-license', 'saas', 'social', 'email', 'other', null] } },
+                      enums: { status: ['active', 'trial', 'canceling', 'canceled', 'paused', 'expired', 'unknown'], cycle: ['monthly', 'quarterly', 'yearly', 'weekly', 'term', 'one-time', 'usage', 'lifetime', null], scope: ['business', 'personal', null], category: ['ai', 'domain', 'hosting', 'wp-license', 'saas', 'social', 'email', 'bill', 'insurance', 'membership', 'loan', 'other', null] } },
     transactions:   { prefix: 'txn', req: ['type'], refs: { paymentMethodId: 'paymentMethods', subscriptionId: 'subscriptions', invoiceId: 'invoices', refundOf: 'transactions', providerId: 'providers', domainId: 'domains' },
                       enums: { type: ['charge', 'refund', 'fee'], recon: ['matched', 'unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected', 'disputed', 'partially_refunded', 'refunded'], scope: ['business', 'personal', null] } },
     invoices:       { prefix: 'inv', req: ['date'], refs: { providerId: 'providers', subscriptionId: 'subscriptions', transactionId: 'transactions', paymentMethodId: 'paymentMethods', domainId: 'domains' }, enums: { status: ['paid', 'due', 'failed', 'refunded', 'void', 'unknown'] } },
@@ -42,6 +42,55 @@ var core = (function () {
       });
     });
   }
+  // ---------- what the user tracks: groups ----------
+  // settings.tracking = { groups: [group ids that are on], custom: [{ id: 'grp_<slug>', name }] }. A group is one kind of recurring cost; a switched-off group
+  // is only left out of its own views (tab, Today blocks), its records stay and the ledger still counts the money paid. Unset = inferred from the data (trackingOf).
+  var TRACK_GROUPS = ['apps', 'ai', 'domains', 'bills', 'insurance', 'memberships', 'loans'];
+  var CATEGORY_GROUP = { ai: 'ai', domain: 'domains', hosting: 'domains', bill: 'bills', insurance: 'insurance', membership: 'memberships', loan: 'loans' }; // any other category (and none) = apps
+  var CUSTOM_ID_RE = /^grp_[a-z0-9][a-z0-9_-]{0,39}$/, MAX_CUSTOM = 12, MAX_GROUP_NAME = 40;
+  function trackingIssues(v) {
+    var out = [];
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return [issue('bad_tracking', 'settings.tracking', { allowed: '{ groups: [...], custom: [{ id, name }] }' })];
+    var custom = v.custom === undefined ? [] : v.custom, ids = {};
+    if (!Array.isArray(custom) || custom.length > MAX_CUSTOM) return [issue('bad_tracking', 'settings.tracking.custom', { allowed: 'custom: [{ id, name }] (at most ' + MAX_CUSTOM + ')' })];
+    custom.forEach(function (c, i) {
+      var at = 'settings.tracking.custom[' + i + ']';
+      if (!c || typeof c !== 'object' || Array.isArray(c) || typeof c.id !== 'string' || !CUSTOM_ID_RE.test(c.id) || typeof c.name !== 'string' || !c.name.trim() || c.name.length > MAX_GROUP_NAME) { out.push(issue('bad_tracking_custom', at, { max: MAX_GROUP_NAME })); return; }
+      if (ids[c.id] || TRACK_GROUPS.indexOf(c.id) >= 0) out.push(issue('duplicate_tracking_group', at, { id: c.id })); ids[c.id] = 1;
+    });
+    if (!Array.isArray(v.groups)) { out.push(issue('bad_tracking', 'settings.tracking.groups', { allowed: 'groups: [' + TRACK_GROUPS.join(', ') + ', grp_...]' })); return out; }
+    var seen = {};
+    v.groups.forEach(function (g, i) {
+      if (typeof g !== 'string' || (TRACK_GROUPS.indexOf(g) < 0 && !ids[g])) out.push(issue('unknown_tracking_group', 'settings.tracking.groups[' + i + ']', { group: String(g).slice(0, 40) }));
+      else if (seen[g]) out.push(issue('duplicate_tracking_group', 'settings.tracking.groups[' + i + ']', { id: g })); seen[g] = 1;
+    });
+    return out;
+  }
+  function customGroupsOf(db) { var tr = db && db.settings && db.settings.tracking; return tr && Array.isArray(tr.custom) ? tr.custom.filter(function (c) { return c && typeof c.id === 'string'; }) : []; }
+  // The group a plan belongs to: its own custom group (groupId), else the group of its category.
+  function groupOfPlan(s) { if (s.groupId) return s.groupId; return CATEGORY_GROUP[s.category] || 'apps'; }
+  // Which groups have records. Domains, websites and hostings belong to 'domains'; plans go by groupOfPlan; AI usage readings belong to 'ai'.
+  function groupsWithData(db) {
+    var on = {};
+    (db.subscriptions || []).forEach(function (s) { on[groupOfPlan(s)] = 1; });
+    if ((db.domains || []).length || (db.websites || []).length || (db.hostings || []).length) on.domains = 1;
+    if ((db.usageObs || []).length) on.ai = 1;
+    return on;
+  }
+  // The groups in force: settings.tracking when it is set, else every group that has data (nothing is written), else just 'apps' for an empty workspace.
+  // Returns { groups: [ids that are on], custom: [{ id, name }], inferred: bool, hidden: [built-in ids that are off] }.
+  function trackingOf(db) {
+    var tr = db.settings && db.settings.tracking;
+    if (tr && typeof tr === 'object' && Array.isArray(tr.groups)) {
+      var custom = customGroupsOf(db), known = {}; TRACK_GROUPS.forEach(function (g) { known[g] = 1; }); custom.forEach(function (c) { known[c.id] = 1; });
+      var groups = tr.groups.filter(function (g, i, a) { return known[g] && a.indexOf(g) === i; });
+      return { groups: groups, custom: custom, inferred: false, hidden: TRACK_GROUPS.filter(function (g) { return groups.indexOf(g) < 0; }) };
+    }
+    var has = groupsWithData(db), inf = TRACK_GROUPS.filter(function (g) { return has[g]; });
+    if (!inf.length) inf = ['apps'];
+    return { groups: inf, custom: [], inferred: true, hidden: TRACK_GROUPS.filter(function (g) { return inf.indexOf(g) < 0; }) };
+  }
+  function groupOn(db, g) { return trackingOf(db).groups.indexOf(g) >= 0; }
   var SETTINGS_SPEC = { lang: { enums: ['en', 'vi'] }, reportCurrency: { pattern: CURRENCY_RE, allowed: 'AAA (ISO 4217)' }, ui: { check: checkUiSetting, allowed: '{ layout: { page: [{ id, w: 1|2|3, hidden }] } }' } };
   var COLLECTIONS = Object.keys(SPEC);
   var META_STATUS = ['verified', 'unverified', 'inferred', 'superseded'];
@@ -193,7 +242,8 @@ var core = (function () {
   }
   function toReport(db, money, atMs, to) { return convert(db, money, atMs, to || reportCurrencyOf(db)); }
   // One converted money column of a table. entries[i] is a row: money {amount, currency} (no currency = already in `to`),
-  // null = the row has no price (counts as unknown), undefined = the row is not part of the sum.
+  // null = the row has no price (counts as unknown), undefined = the row is not part of the sum. money.estimated = true (a price that changes every
+  // month) marks the row and the total estimated even in the report currency.
   // Returns { rows: [{ amount, estimated, missingFx }], total: { amount, currency, estimated, unknown } }. Each row is rounded to the
   // currency's digits before it is added, so the column adds up to the total exactly as it is shown.
   function convertColumn(db, entries, to, atMs) {
@@ -201,9 +251,9 @@ var core = (function () {
     var rows = entries.map(function (m) {
       if (m === undefined) return { amount: null, estimated: false, skipped: true };
       if (m === null || m.amount == null) { unknown++; return { amount: null, estimated: false, noPrice: true }; }
-      var v = convert(db, m, atMs == null ? null : atMs, to);
+      var v = convert(db, m, atMs == null ? null : atMs, to), e = v.estimated || m.estimated === true;
       if (v.amount == null) { unknown++; return { amount: null, estimated: true, missingFx: true }; }
-      sum += v.amount; est = est || v.estimated; return { amount: v.amount, estimated: v.estimated };
+      sum += v.amount; est = est || e; return { amount: v.amount, estimated: e, varies: m.estimated === true };
     });
     return { rows: rows, total: { amount: roundTo(sum, to), currency: to, estimated: est, unknown: unknown } };
   }
@@ -249,7 +299,8 @@ var core = (function () {
   // validate() returns errors and warnings as {code, at, params}: a stable code, where it happened, and the values for the sentence.
   // The core never writes a sentence. The UI and the CLI turn a code into text in the user's language (key "err.<code>").
   var ERROR_CODES = ['meta_revision_missing', 'not_array', 'missing_id', 'duplicate_id', 'bad_id_prefix', 'missing_field', 'bad_enum', 'bad_pattern', 'dangling_ref', 'not_list',
-    'bad_meta_status', 'missing_source', 'no_meta', 'bad_last4', 'bad_renew_decision', 'bad_date', 'bad_setting', 'secret_key', 'secret_value'];
+    'bad_meta_status', 'missing_source', 'no_meta', 'bad_last4', 'bad_renew_decision', 'bad_date', 'bad_setting', 'secret_key', 'secret_value',
+    'bad_tracking', 'bad_tracking_custom', 'duplicate_tracking_group', 'unknown_tracking_group', 'dangling_group', 'bad_price_varies'];
   function issue(code, at, params) { return { code: code, at: at || null, params: params || {} }; }
   var SECRET_KEYS = /^(password|passwd|pass|pwd|cvv|cvc|pin|secret|token|accessToken|refreshToken|apiKey|api_key|cookie|sessionCookie|recoveryCode|recoveryCodes|privateKey|ssh|cardNumber|pan)$/i;
   var SECRET_VALUES = [
@@ -293,6 +344,10 @@ var core = (function () {
           if (r._meta.status && META_STATUS.indexOf(r._meta.status) < 0) errors.push(issue('bad_meta_status', at));
           (r._meta.sources || []).forEach(function (e) { if (!ix.evidence[e]) errors.push(issue('missing_source', at, { id: e })); });
         } else if (c !== 'audit' && c !== 'evidence') warnings.push(issue('no_meta', at));
+        if (c === 'subscriptions') {
+          if (r.groupId != null && !customGroupsOf(db).some(function (g) { return g.id === r.groupId; })) errors.push(issue('dangling_group', at, { value: String(r.groupId).slice(0, 40) }));
+          if (r.priceVaries != null && typeof r.priceVaries !== 'boolean') errors.push(issue('bad_price_varies', at));
+        }
         if (c === 'paymentMethods' && r.last4 != null && !/^\d{4}$/.test(String(r.last4))) errors.push(issue('bad_last4', at, { field: 'last4' }));
         if (r.renewDecision != null && (c !== 'subscriptions' && c !== 'domains' || typeof r.renewDecision !== 'object' || ['keep', 'drop'].indexOf(r.renewDecision.value) < 0 || parseT(r.renewDecision.for) == null)) errors.push(issue('bad_renew_decision', at));
         if (c === 'transactions' && r.last4Snapshot != null && !/^\d{4}$/.test(String(r.last4Snapshot))) errors.push(issue('bad_last4', at, { field: 'last4Snapshot' }));
@@ -306,6 +361,7 @@ var core = (function () {
       var good = sp.check ? sp.check(v) : sp.enums ? sp.enums.indexOf(v) >= 0 : typeof v === 'string' && sp.pattern.test(v);
       if (!good) errors.push(issue('bad_setting', 'settings.' + k, { key: k, value: JSON.stringify(v).slice(0, 60), allowed: sp.enums ? sp.enums.join(' | ') : sp.allowed }));
     });
+    if ((db.settings || {}).tracking != null) trackingIssues(db.settings.tracking).forEach(function (e) { errors.push(e); });
     scanSecrets(db, '$', []).forEach(function (s) { errors.push(s); });
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
@@ -437,11 +493,11 @@ var core = (function () {
       // A renewal date in the past is not rolled forward silently: it shows as "overdue" until a screenshot/transaction confirms it.
       var p0 = vn(fromMs), dayStart = fromVN(p0.y, p0.m, p0.d);
       // due earlier today still counts as today's charge; earlier days are overdue until confirmed
-      if (t < dayStart) { if (stop == null || t < stop) out.push({ kind: 'overdue', sub: s, at: t, money: money }); return; }
+      if (t < dayStart) { if (stop == null || t < stop) out.push({ kind: 'overdue', sub: s, at: t, money: money, varies: s.priceVaries === true }); return; }
       var t0 = t;
       for (var n = 0; t != null && t < toMs && n < 60; n++) {
         if (stop != null && t >= stop) break;
-        out.push({ kind: 'charge', sub: s, at: t, money: money });
+        out.push({ kind: 'charge', sub: s, at: t, money: money, varies: s.priceVaries === true });
         t = nextOf(s, t0, n + 1);
       }
       if (stop != null && stop >= fromMs && stop < toMs) out.push({ kind: 'cancels', sub: s, at: stop, money: null });
@@ -455,7 +511,7 @@ var core = (function () {
       if (a != null && a >= fromMs && a < toMs) out.push({ kind: 'domain_autorenew', domain: d, at: a, money: d.renewalPrice || null });
     });
     var cur = reportCurrencyOf(db);
-    out.forEach(function (e) { if (e.money) { var v = convert(db, e.money, null, cur); e.amount = v.amount; e.estimated = v.estimated; } });
+    out.forEach(function (e) { if (e.money) { var v = convert(db, e.money, null, cur); e.amount = v.amount; e.estimated = v.estimated || e.varies === true; } });
     return out.sort(function (x, y) { return x.at - y.at; });
   }
 
@@ -600,7 +656,7 @@ var core = (function () {
     // usage / one-time / lifetime plans have no monthly cost by nature; a recurring plan without price or cycle is "unknown", not 0
     var noCost = ['usage', 'one-time', 'lifetime'].indexOf(s.cycle) >= 0;
     if (!money || !months) return { amount: 0, estimated: false, unknown: !noCost && !(money && money.amount === 0) };
-    var v = convert(db, money, null, cur); return { amount: v.amount == null ? 0 : v.amount / months, estimated: v.estimated, missingFx: v.missingFx, unknown: v.amount == null };
+    var v = convert(db, money, null, cur); return { amount: v.amount == null ? 0 : v.amount / months, estimated: v.estimated || s.priceVaries === true, missingFx: v.missingFx, unknown: v.amount == null };
   }
   function recurring(db) {
     var m = 0, est = false, unknown = 0, cur = reportCurrencyOf(db);
@@ -897,7 +953,7 @@ var core = (function () {
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
-    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, ERROR_CODES: ERROR_CODES, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
+    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();
 
 export { core };
