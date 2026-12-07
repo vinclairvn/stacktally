@@ -32,5 +32,5 @@ function colorOf(s) { var x = 0; for (var i = 0; i < s.length; i++) x = (x * 31 
 export function logoOf(c, rec) { var pv = c === 'domains' ? rec.registrarId : rec.providerId, a = rec.accountId && get('accounts', rec.accountId); return provTile(pv, a && a.platform); }
 export var NETWORKS = ['visa', 'mastercard', 'amex', 'other'];
 var NET_LOGO = { visa: ['visa', 'Visa'], mastercard: ['mastercard', 'Mastercard'], amex: ['americanexpress', 'American Express'] };
-export function networkLogo(network) { var n = NET_LOGO[network]; return n ? '<img src="assets/logos/' + n[0] + '.svg" alt="' + n[1] + '">' : ic('cards'); }
+export function networkLogo(network) { var n = NET_LOGO[network]; return n ? '<img' + (network === 'mastercard' ? '' : ' class="wm"') + ' src="assets/logos/' + n[0] + '.svg" alt="' + n[1] + '">' : ic('cards'); }
 export function pmLogo(p) { return networkLogo(p.network); }

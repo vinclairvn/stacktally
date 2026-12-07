@@ -16,10 +16,12 @@ export function metaChip(r) {
   var cls = st === 'verified' ? 'green' : st === 'inferred' ? 'teal' : st === 'superseded' ? '' : 'amber';
   return '<span class="chip ' + cls + '">' + L.meta[st] + '</span>';
 }
-export function pmChip(id) {
+// short: the logo and the last 4 digits only (a table column that is narrow); the full label is in the title
+export function pmChip(id, short) {
   var p = get('paymentMethods', id); if (!p) return '<span class="muted">—</span>';
-  var n = p.network === 'mastercard' ? '<img src="assets/logos/mastercard.svg" alt="Mastercard">' : p.network === 'visa' ? '<img src="assets/logos/visa.svg" alt="Visa">' : '<i>' + h((p.network || t('chip.card')).toUpperCase()) + '</i>';
-  return '<span class="card-chip" title="' + h(p.label + (p.bank ? ' · ' + p.bank : '')) + '">' + n + h(({ Vietcombank: 'VCB', Payoneer: 'PO' })[(p.bank || '').split(' ')[0]] || (p.bank || '').split(' ')[0]) + ' •' + h(p.last4 || '????') + '</span>';
+  var n = p.network === 'mastercard' ? '<img src="assets/logos/mastercard.svg" alt="Mastercard">' : p.network === 'visa' ? '<img class="wm" src="assets/logos/visa.svg" alt="Visa">' : p.network === 'amex' ? '<img class="wm" src="assets/logos/americanexpress.svg" alt="American Express">' : short ? ic('cards') : '<i>' + h((p.network || t('chip.card')).toUpperCase()) + '</i>';
+  var bank = short ? '' : h(({ Vietcombank: 'VCB', Payoneer: 'PO' })[(p.bank || '').split(' ')[0]] || (p.bank || '').split(' ')[0]);
+  return '<span class="card-chip' + (short ? ' short' : '') + '" title="' + h(p.label + (p.bank ? ' · ' + p.bank : '')) + '">' + n + bank + ' •' + h(p.last4 || '????') + '</span>';
 }
 export function decideSeg(c, r) {
   var nd = nextDateOf(c, r); if (nd == null) return '<span class="muted">—</span>';

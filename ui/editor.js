@@ -5,6 +5,7 @@ import { reportCurrency, slug } from './lib/format.js';
 import { get, label } from './lib/records.js';
 import { COMMON_CURRENCIES } from './lib/setup.js';
 import { networkLogo } from './lib/logos.js';
+import { logoFor } from './lib/templates.js';
 import { tracking } from './lib/tracking.js';
 import { templateNames } from './lib/templates.js';
 import { COLL_NAME, S } from './state.js';
@@ -75,7 +76,8 @@ export function newProviders(set, fd, note) {
   Object.keys(set).forEach(function (k) {
     if (set[k] !== NEW_PROV) return;
     var nm = String(fd.get(k + '.newname') || '').trim(); if (!nm) { bad = true; return; }
-    var pset = { name: nm, kind: fd.get(k + '.newkind') || 'other' }, pid = newId('providers', pset), base = pid, n = 2;
+    var pset = { name: nm, kind: fd.get(k + '.newkind') || 'other' }, brand = logoFor(nm), pid = newId('providers', pset), base = pid, n = 2;
+    if (brand) pset.logo = brand;
     while (ops.some(function (o) { return o.id === pid; })) pid = base + '_' + n++;
     ops.push({ op: 'upsert', c: 'providers', id: pid, set: pset, ev: 'ev_ui_manual', fieldStatus: { name: 'verified', kind: 'verified' }, status: 'verified', note: note });
     set[k] = pid;
