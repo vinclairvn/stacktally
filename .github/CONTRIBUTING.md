@@ -27,6 +27,8 @@ npm test
 
 Runs `node --test "test/*.test.js"`. Add a test for every behaviour you change: core logic in `test/core.test.js`, server behaviour in `test/server.test.js`, the store in `test/store.test.js`. Tests that start a server use a temporary folder and clean up.
 
+CI checks outbound network calls and commit identities and messages, and tests workspace isolation with a second OS account on Linux and Windows.
+
 ## Before you push
 
 Run `npm run check:clean` for a basic pattern check of tracked and nonignored working files and their names. For a local privacy check, use either or both private inputs. Keep the list outside the repository. Each nonblank line is a literal identifier.

@@ -27,6 +27,47 @@ jobs:
           node-version: 22
       - name: Test
         run: npm test
+      - name: Check commit identities and messages
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+          GIT_AUTHOR_NAME: StackTally CI
+          GIT_COMMITTER_NAME: StackTally CI
+          GIT_AUTHOR_EMAIL: stacktally-ci@users.noreply.github.com
+          GIT_COMMITTER_EMAIL: stacktally-ci@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          range="$BASE..$TIP"
+          if [[ "$BASE" =~ ^0+$ ]]; then range="$TIP"; fi
+          node scripts/check-clean.js --identity --range "$range"
+      - name: Verify cross-user access on Linux
+        if: runner.os == 'Linux'
+        env:
+          STACKTALLY_CROSS_USER: '1'
+          STACKTALLY_OTHER_USER: stacktally-other
+        run: |
+          sudo useradd -M stacktally-other
+          node --test test/cross-user.test.js
+      - name: Verify cross-user access on Windows
+        id: windows-user
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          STACKTALLY_CROSS_USER: '1'
+          STACKTALLY_OTHER_USER: stacktally-other
+        run: |
+          $password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)) + 'Aa1!'
+          Write-Output "::add-mask::$password"
+          net.exe user $env:STACKTALLY_OTHER_USER $password /add /y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          'created=true' >> $env:GITHUB_OUTPUT
+          $env:STACKTALLY_OTHER_PASSWORD = $password
+          node --test test/cross-user.test.js
+      - name: Delete disposable Windows account
+        if: always() && runner.os == 'Windows' && steps.windows-user.outputs.created == 'true'
+        run: net.exe user stacktally-other /delete
       - name: Scan Git history
         run: node scripts/check-clean.js --history --release
       - name: Build and scan the ZIP, npm tarball and release notes
