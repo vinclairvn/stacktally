@@ -57,6 +57,9 @@ export function chartLabels(cols, width, { selected, current, avg, avgLabel = ''
   return { labels, average, avgY, y, top, bottom, x0, right, slot, center, step, floor, ceil };
 }
 
+// Where a bar's tooltip box starts when the chart is wider than the screen (narrow mode, see .chart-scroll in app.css): next to its own bar.
+export function tipX(center, x0, right, width = 200) { return Math.round(Math.max(x0, Math.min(right - width, center - width / 2))); }
+
 function drawChart(cols, sel, current, avg) {
   const width = 480, height = 248;
   const selected = cols.findIndex(col => !col.future && col.ym === sel);
@@ -88,7 +91,7 @@ function drawChart(cols, sel, current, avg) {
     const target = col.future ? '<g role="img" tabindex="0"' + attrs + '>' + hit + '</g>' :
       '<a href="#/ledger" data-act="lf" data-k="m" data-v="' + col.ym + '"' + attrs + (on ? ' aria-current="date"' : '') + '>' + hit + '</a>';
     return '<g class="bg' + (col.future ? ' fut' : '') + (on ? ' on' : '') + '">' + bar + axes + target +
-      '<foreignObject class="m3-bar-tip" x="' + x0 + '" y="0" width="' + (right - x0) + '" height="32" aria-hidden="true"><div>' +
+      '<foreignObject class="m3-bar-tip" style="--tip-x:' + tipX(cx, x0, right) + 'px" x="' + x0 + '" y="0" width="' + (right - x0) + '" height="32" aria-hidden="true"><div>' +
       h(tip) + '</div></foreignObject></g>';
   }).join('');
   const start = cols.findIndex(col => col.future);
@@ -152,5 +155,5 @@ export function spendChart(f, keep, catName) {
     var pc = sb.by[k] * 100 / tot, cc = 'k-' + (CAT_CLS[k] || 'other');
     return '<button style="flex:' + pc.toFixed(2) + ' 1 0" class="' + cc + (f.cat === k ? ' on' : '') + '" data-act="lf" data-k="cat" data-v="' + h(k) + '" title="' + h(catName(k) + ': ' + fmtRep(sb.by[k]) + ' (' + Math.round(pc) + '%). ' + tr('chart.strip_click')) + '">' + (pc >= 9 ? h(catName(k)) + ' ' + Math.round(pc) + '%' : '') + '</button>';
   }).join('') + '</div><div class="clegend">' + keys.map(function (k, i) { return '<span><i class="sw k-' + (CAT_CLS[k] || 'other') + '"></i><b>' + h(catName(k)) + '</b> ' + fmtShort(sb.by[k]) + '</span>'; }).join('') + '</div>' : '<div class="muted" style="padding:10px 0;font-weight:700">' + tr(f.pm || f.cat || f.prov ? 'chart.empty_filtered' : 'chart.empty', { m: monthText(sel) }) + '</div>';
-  return { open: true, head: html, main: '<div class="cmain">' + svg + strip + '</div>', stat: stat };
+  return { open: true, head: html, main: '<div class="cmain"><div class="chart-scroll" data-scroll-end>' + svg + '</div>' + strip + '</div>', stat: stat };
 }

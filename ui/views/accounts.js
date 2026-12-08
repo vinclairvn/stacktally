@@ -24,7 +24,7 @@ export function vAccounts() {
   var cards = sectionHead('cards', tr('acc.k_cards'), S.db.paymentMethods.length, '') + S.db.paymentMethods.map(function (pm) {
     var n = S.db.subscriptions.filter(function (s) { return s.paymentMethodId === pm.id && ['active', 'trial', 'canceling'].indexOf(s.status) >= 0; }).length + S.db.domains.filter(function (d) { return d.paymentMethodId === pm.id && ['closed', 'expired'].indexOf(d.status) < 0; }).length;
     var rk = risks.find(function (r) { return r.pm.id === pm.id; });
-    return lrow('<span class="logo">' + pmLogo(pm) + '</span>', h(pm.label), h(cardExp(pm) ? tr('dr.card_expires', { date: cardExp(pm) }) : tr('acc.no_expiry')) + (rk ? ' · <span class="chip red">' + tr('acc.will_fail') + '</span>' : ''), n + '<small>' + tr('acc.plans_domains') + '</small>', 'paymentMethods:' + pm.id);
+    return lrow('<span class="logo">' + pmLogo(pm) + '</span>', h(pm.label), h(cardExp(pm) ? tr('dr.card_expires', { date: cardExp(pm) }) : tr('acc.no_expiry')) + (rk ? ' · <span class="chip red">' + tr('acc.will_fail') + '</span>' : ''), n + '<small>' + tr('acc.plans_domains') + '</small>', 'paymentMethods:' + pm.id, 'wrap-sub');
   }).join('');
   B.push({ id: 'emails', w: 2, html: blk(2, sectionHead('accounts', tr('acc.emails_accounts'), S.db.emails.length, '', null, null, 'acct') + toolbar('emails', [], 'tb.u.email') + et, 'flat') }, { id: 'cards', w: 1, html: blk(1, cards, nRisk ? 'red' : '') });
   var CH = [{ k: '2fa', label: tr('acc.c_2fa'), tone: 'red', f: function (a) { return a.twoFA !== 'on'; } },

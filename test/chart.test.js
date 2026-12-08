@@ -44,3 +44,17 @@ test('month delta pairs the sign, arrow and chip colour and handles unavailable 
   assert.equal(monthDelta(12, { count: 0, total: 0 }), null);
   assert.equal(monthDelta(12, { count: 2, total: 0 }), null);
 });
+
+test('narrow screens: the chart keeps a 520px drawing width inside a scroller, and each tooltip sits by its own bar', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../ui/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.chart-scroll\{overflow-x:auto/);
+  assert.match(css, /@media \(max-width:560px\)\{\s*\.chart-scroll \.m3-chart\{[^}]*min-width:520px/);
+  assert.match(css, /\.chart-scroll \.m3-bar-tip\{x:var\(--tip-x\)/);
+  const src = fs.readFileSync(new URL('../ui/render.js', import.meta.url), 'utf8');
+  assert.match(src, /data-scroll-end[\s\S]*scrollLeft/);
+  const { tipX } = await import('../ui/lib/chart.js');
+  assert.equal(tipX(20, 42, 472), 42);
+  assert.equal(tipX(250, 42, 472), 150);
+  assert.equal(tipX(470, 42, 472), 272);
+});

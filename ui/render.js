@@ -24,10 +24,13 @@ export function render() {
   var active = document.activeElement, keepId = active && active.id && active.tagName === 'INPUT' && active.type !== 'checkbox' ? active.id : null, caret = keepId ? active.selectionStart : 0;
   var fid = currentFid(), scrollY = window.scrollY, dscroll = document.querySelector('.drawer-b') ? document.querySelector('.drawer-b').scrollTop : 0;
   if (!S.db) { $app.innerHTML = '<div class="content">' + welcome() + '</div>'; document.title = 'stacktally'; return; }
+  var cs = document.querySelector('.chart-scroll'), csLeft = cs ? cs.scrollLeft : null;
   ensureWizard(); S._todo = null; S.tbls = {};
   $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + arrangeDrawer() + editor() + csvModal() + wizard();
   if (keepId) { var q = document.getElementById(keepId); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
   var tab = tabState(); updateMeta(S.view, tab.n, tab.red);
+  // a scrollable chart opens at its right end (the current month and the forecast); a re-render keeps where the reader scrolled it
+  document.querySelectorAll('[data-scroll-end]').forEach(function (e) { e.scrollLeft = csLeft != null ? csLeft : e.scrollWidth; });
   window.scrollTo(0, scrollY); var db = document.querySelector('.drawer-b'); if (db) db.scrollTop = dscroll;
   balanceToday(); afterWizard(fid);
 }

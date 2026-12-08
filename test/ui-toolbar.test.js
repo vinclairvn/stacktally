@@ -105,3 +105,15 @@ test('CSS: the M1M2 block sizes tabs and chips through the role tokens and wraps
   assert.match(block, /@media \(max-width:560px\)/);
   assert.ok(!/(?<![-\w])(height|font-size):\d/.test(block.replace(/\.(logo|tile|ic|fx)[^{]*\{[^}]*\}/g, '')), 'no literal height or font size for a role element');
 });
+
+test('Domains by month: every month card is open and lists its domains, even a month more than 90 days away; cards in a row stretch', () => {
+  setLang('en'); load();
+  S.db = core.applyOps(S.db, [{ op: 'upsert', c: 'domains', id: 'dom_far', set: { name: 'far-away.test', registrarId: 'prov_r', status: 'active', autoRenew: true, expiresAt: '2027-05-20', renewalPrice: { amount: 10, currency: 'USD' } } }], 'test', NOW).db;
+  S.base = S.db; S.domView = 'month';
+  const html = vDomains(), cards = html.split('<details class="mc').slice(1).map(c => c.split('</details>')[0]);
+  assert.equal(cards.length, 2);
+  for (const c of cards) { assert.match(c, /^[^>]*\sopen>/, 'card is open'); assert.match(c, /class="lr /, 'card lists a domain'); }
+  assert.match(cards[1], /far-away\.test/);
+  assert.match(html, /<div class="g3 stretch"/);
+  S.domView = null;
+});

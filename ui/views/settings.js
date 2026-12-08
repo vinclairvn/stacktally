@@ -75,7 +75,7 @@ function notificationSettings() {
   });
   return html + '<div class="row"><button class="btn sm" data-act="rem-save"' + (changed ? '' : ' disabled') + '>' + tr('shell.save') +
     '</button><button class="btn sm" data-act="rem-test"' + (changed || !(n.os || n.ntfy.on || n.webhook.on) ? ' disabled' : '') +
-    '>' + tr('rem.test') + '</button></div></fieldset>';
+    '>' + tr('rem.test') + '</button></div>' + (remDisabled() ? '' : '<small class="muted">' + tr(changed ? 'rem.hint_changed' : !(n.os || n.ntfy.on || n.webhook.on) ? 'rem.hint_off' : 'rem.hint_same') + '</small>') + '</fieldset>';
 }
 function updateSettings() {
   var on = reminderPrefs().updateCheck, update = on && reminderInfo && reminderInfo.update;

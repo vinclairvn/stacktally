@@ -267,6 +267,8 @@ dl.kv dd .chip{margin-left:6px}
 .audit td{font-size:var(--fs-xs)}
 code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--well);padding:1px 5px;border-radius:4px}
 @media (max-width:1200px){.shell{grid-template-columns:64px 1fr}.side{padding:14px 8px;align-items:center}.brand{padding:0 0 14px}.brand div,.nav a span,.side-foot .lbl{display:none}.nav a{justify-content:center;padding:10px;position:relative}.nav .badge{position:absolute;top:2px;right:0;padding:0 5px;line-height:16px;font-size:10px}.side-foot{padding:10px 0 0;align-items:center}.seg{flex-direction:column}.seg button{padding:6px}.side-foot .btn{padding:0 8px}.content{padding:20px 22px 60px}.top{padding:12px 22px}.cols{grid-template-columns:1fr}.kpi .kic,.headline small{display:none}.kpi{grid-template-columns:1fr}}
+/* phone: the sidebar is a short top strip: menu icons, then one row with the theme switch (the version shows in Settings) */
+@media (max-width:560px){.side{padding:10px 8px}.brand{padding:0 0 8px}.side-foot{flex-direction:row;justify-content:center;gap:12px;padding-top:8px}.side-foot .seg{flex-direction:row}.vin .ver{display:none}}
 @media (max-width:760px){.shell{grid-template-columns:1fr}.side{position:static;height:auto}.nav{flex-direction:row;flex-wrap:wrap}.top{padding:12px 16px}.content{padding:18px 16px}.form{grid-template-columns:1fr}}
 /* ---- glance: section header (icon tile + title + count pill + hairline + action) ---- */
 .sh{display:flex;align-items:center;gap:12px;min-height:56px;margin:28px 0 14px}
@@ -497,6 +499,7 @@ body,.main,.top{background:var(--page)}
 .kpi .s{white-space:normal}
 .kpi .kic{background:var(--teal-soft);color:var(--teal)}
 .kpi.red{--lip:#E5484D}.kpi.amber{--lip:var(--amber)}
+.kpi{align-content:start}
 .kpi .budget{margin-top:8px;padding:0;gap:6px;grid-column:1/-1}
 /* Today hero: next charge */
 .nx{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;padding:4px 0 14px;border-bottom:1.5px solid var(--line);cursor:pointer}
@@ -1304,6 +1307,12 @@ button.cal-d:hover{background:var(--hover)}
 .m3-chart .bg :focus-visible{outline:none}
 .m3-chart .bg :focus-visible .hit{stroke:var(--teal);stroke-width:1.5;fill:var(--hover);fill-opacity:.45}
 .m3-bar-tip{visibility:hidden;pointer-events:none}
+/* Narrow screens: the chart keeps a readable width and scrolls sideways (opened at the current month, see render.js); each tooltip sits next to its own bar */
+.chart-scroll{overflow-x:auto;overscroll-behavior-x:contain}
+@media (max-width:560px){
+  .chart-scroll .m3-chart{width:auto;min-width:520px;max-width:none;display:block}
+  .chart-scroll .m3-bar-tip{x:var(--tip-x);width:200px}
+}
 .m3-chart .bg:hover .m3-bar-tip,.m3-chart:not(:has(.bg:hover)) .bg:focus-within .m3-bar-tip{visibility:visible}
 .m3-bar-tip div{border:1px solid var(--line-2);border-radius:6px;background:var(--card);color:var(--text);width:max-content;max-width:100%;padding:3px 6px;font-size:10px;font-weight:800}
 .m3-donut{position:relative;width:min(100%,180px);margin:0 auto 12px}
@@ -1349,3 +1358,6 @@ button.cal-d:hover{background:var(--hover)}
 .import-preview-counts{list-style:none;padding:0;display:grid;gap:6px}
 .import-preview-counts li{display:flex;gap:8px;align-items:center}
 .import-preview-counts svg{flex:none}
+.sh .linkbtn{white-space:nowrap;flex:none}
+/* a card row whose second line carries a status chip wraps instead of cutting the chip off with an ellipsis */
+.lr.wrap-sub .tw small{white-space:normal;overflow:visible}

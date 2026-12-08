@@ -67,10 +67,10 @@ export function vDomains() {
   if (view === 'table') body = table;
   else {
     var months = groupBy(rows, mkey);
-    body = rows.length ? '<div class="g3 start" style="margin:0;padding:4px 18px 20px">' + months.map(function (g) {
+    body = rows.length ? '<div class="g3 stretch" style="margin:0;padding:4px 18px 20px">' + months.map(function (g) {
       var k = g[0], ds = g[1], e = exp(ds[0]), tot = groupsTotal[k], far = e == null || e - t > 90 * core.DAY;
       var hot = ds.some(function (d) { return d.autoRenew === false && !gone(d); }) && !far, warm = !far && !hot;
-      return '<details class="mc s1 ' + (hot ? 'red' : warm ? 'amber' : '') + '"' + (far ? '' : ' open') + '><summary>' + ic('cal') + '<span>' + (e ? tr('dom.exp_month', { m: ymLabel(k) }) : tr('dom.date_unknown')) + '</span><span class="cnt sm' + (hot ? ' red' : warm ? ' amber' : '') + '">' + tot.n + (tot.amt ? ' · ' + approx(tot) + fmtShort(tot.amt) : '') + '</span></summary>' +
+      return '<details class="mc s1 ' + (hot ? 'red' : warm ? 'amber' : '') + '" open><summary>' + ic('cal') + '<span>' + (e ? tr('dom.exp_month', { m: ymLabel(k) }) : tr('dom.date_unknown')) + '</span><span class="cnt sm' + (hot ? ' red' : warm ? ' amber' : '') + '">' + tot.n + (tot.amt ? ' · ' + approx(tot) + fmtShort(tot.amt) : '') + '</span></summary>' +
         ds.map(function (d) { var x = exp(d), pv = get('providers', d.registrarId); return lrow(provTile(d.registrarId), h(d.name), h((pv ? pv.name.replace(' Registrar', '') : '—') + (x ? ' · ' + fmtDate(x) : '')), autoChip(d), 'domains:' + d.id, gone(d) ? 'dim' : ''); }).join('') + '</details>';
     }).join('') + '</div>' : '<div class="empty">' + tr('dom.empty') + '</div>';
   }
