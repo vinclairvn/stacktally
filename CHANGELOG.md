@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] - 2026-12-07
+## [0.2.0] - 2026-12-08
 
 ### Added
 - English web interface, with Vietnamese as an option. The language is `settings.lang` when set, else the browser language (`vi*` gives Vietnamese, anything else English). Switch it in Settings > Appearance; it saves `settings.lang` like any other change. Dates, numbers and `<html lang>` follow it. All interface text lives in `ui/i18n/en.js` and `ui/i18n/vi.js`.
