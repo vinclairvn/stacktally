@@ -1,4 +1,4 @@
-import { commit, save, uiEvidence } from './lib/api.js';
+import { csvSnapshot, save, uiEvidence } from './lib/api.js';
 import { batches, cardsInFile, dateAmbiguity, decodeBuffer, dryRun, fromProfile, guessMapping, mergeProfile, previewRows, profileId, toProfile } from './lib/csvmap.js';
 import { h, toast } from './lib/dom.js';
 import { currencyList } from './editor.js';
@@ -9,9 +9,9 @@ import { $app, S } from './state.js';
 
 // ---------- J5: import a bank CSV in the page ----------
 // One dialog: pick or drop a file, see the first rows, match the columns, read "N new, M duplicates, K skipped", import.
-// The work is in ui/lib/csvmap.js (guessing, profile, counting) and the core (csvToOps); this file only draws and writes through commit().
+// The work is in ui/lib/csvmap.js (guessing, profile, counting) and the core (csvToOps); this file draws the dialog and sends revision-checked batches.
 // State lives in S.csvi. A change repaints the dialog body and footer only, so a select keeps the keyboard focus.
-var PREVIEW_ROWS = 10, BATCH_BYTES = 1000000, BATCH_OPS = 2000; // the server refuses a request over 5 MB; save() sends every pending op at once, so each batch is saved before the next
+var PREVIEW_ROWS = 10, BATCH_BYTES = 1000000, BATCH_OPS = 2000; // the server refuses a request over 5 MB
 var MAX_BYTES = 40 * 1024 * 1024;
 
 export function openCsv() {
@@ -24,7 +24,7 @@ export function csvOpen() { return !!(S.modal && S.modal.kind === 'csv' && S.csv
 // ---------- state ----------
 function profiles() { return S.db.settings.csvProfiles || []; }
 function setText(name, text) {
-  var c = S.csvi; c.name = name; c.text = text; c.err = null; c.profileId = ''; c.id = ''; c.last4 = '';
+  var c = S.csvi; c.importKeys = []; c.name = name; c.text = text; c.err = null; c.profileId = ''; c.id = ''; c.last4 = '';
   c.map = guessMapping(text, { dateFallback: getLang() === 'vi' ? 'DD/MM/YYYY' : 'MM/DD/YYYY' });
   c.profName = ''; c.save = false; c.cardId = ''; defaultCurrency();
   reparse(); guessCard(); recalc();
@@ -150,10 +150,10 @@ function paint() {
 
 // ---------- reading a file ----------
 function readFile(file) {
-  if (!file || !S.csvi) return;
+  if (!file || !S.csvi || S.csvi.busy || S.csvi.uncertain) return;
   if (file.size > MAX_BYTES) { S.csvi.err = t('j5.too_big'); S.csvi.text = ''; paint(); return; }
   file.arrayBuffer().then(function (buf) {
-    if (!S.csvi) return;
+    if (!S.csvi || S.csvi.busy) return;
     var text = decodeBuffer(buf);
     if (!text.trim() || core.parseCSV(text, ',').length === 0) { S.csvi.err = t('j5.empty_file'); S.csvi.text = ''; paint(); return; }
     setText(file.name, text); paint(); var bd = document.getElementById('csv-body'); if (bd) bd.scrollTop = 0;
@@ -174,7 +174,7 @@ export function csvField(e) {
   var el = e.target, k = el.dataset && el.dataset.csv; if (!k || !csvOpen()) return false;
   var c = S.csvi, m = c.map;
   if (k === 'file') { if (el.files && el.files[0]) readFile(el.files[0]); return true; }
-  if (!m) return true;
+  if (c.busy || c.uncertain || !m) return true;
   if (e.type === 'input' && k !== 'profName') return true; // selects and numbers act on "change"; the name box also follows typing
   if (k === 'profName') { c.profName = el.value; return true; } // no repaint: this box loses focus when the Import button is pressed, and a new button would swallow the click. Import counts again.
   if (k === 'save') c.save = el.checked;
@@ -200,27 +200,47 @@ $app.addEventListener('drop', function (e) { if (!csvOpen() || !e.dataTransfer |
 
 // ---------- importing ----------
 // The evidence record and the profile go in the first batch. Each batch is committed and saved before the next one, so a request stays small and a stop costs only the batches left.
-function csvImport() {
+async function csvImport() {
   var c = S.csvi; if (!c || c.busy) return;
+  if (S.saving || S.mode !== 'rw') { c.err = t('bk.pending'); paint(); return; }
+  if (S.pending.length) {
+    c.busy = true; await save(); c.busy = false;
+    if (S.pending.length) { c.err = t('bk.pending'); paint(); return; }
+  }
+  if (c.uncertain) {
+    c.busy = true;
+    try { await csvSnapshot(); } catch { c.busy = false; paint(); return; }
+    c.busy = false; c.uncertain = false; reconcile();
+  }
   recalc(); var r = c.res; if (!r || !r.nNew) { paint(); return; } // the name box does not repaint, so the key may have changed since the last count
   var prof = profileNow(), date = core.isoVN(now()).slice(0, 10), evId = evIdNow();
   if (c.save && !c.profName.trim() && !c.id) { c.err = t('j5.err_name'); paint(); var nm = document.getElementById('csv-profName'); if (nm) nm.focus(); return; }
   var first = uiEvidence().concat([{ op: 'upsert', c: 'evidence', id: evId, set: { type: 'csv', ref: 'imports/' + c.name, capturedAt: date, note: 'CSV ' + (prof.bank || prof.id) } }]);
   if (c.save) first.push({ op: 'setting', key: 'csvProfiles', value: mergeProfile(profiles(), prof), note: t('j5.note_profile') });
   var parts = batches(r.ops, BATCH_BYTES, BATCH_OPS), total = r.ops.length, done = 0, saveProfile = c.save;
+  var keys = r.ops.map(function (op) { return op.set.importKey; });
+  c.importKeys = Array.from(new Set((c.importKeys || []).concat(keys)));
   c.busy = true; c.err = null; c.progress = { done: 0, total: total }; paint();
-  var step = function (i) {
-    if (!S.csvi) return;
+  function reconcile() {
+    var saved = new Set(S.base.transactions.map(function (row) { return row.importKey; }));
+    var committed = c.importKeys.filter(function (key) { return saved.has(key); }).length;
+    var pending = c.uncertain ? c.inFlight.filter(function (key) { return !saved.has(key); }).length : 0;
+    c.err = t('j5.save_counts', { done: committed, pending: pending, remaining: c.importKeys.length - committed - pending });
+    return committed;
+  }
+  for (var i = 0; i < parts.length; i++) {
     var ops = (i === 0 ? first : []).concat(parts[i]);
-    if (!commit(ops, null, { quiet: true })) { fail(S.lastErrors && S.lastErrors[0] ? errText(S.lastErrors[0]) : t('j5.failed')); return; }
-    var next = function () {
-      if (S.mode === 'rw' && (S.err || S.pending.length)) { fail(t('j5.partial', { done: done, total: total })); return; } // the save did not go through; what was saved before stays, a second import skips it
-      done += parts[i].length; c.progress = { done: done, total: total };
-      if (i + 1 < parts.length) { paint(); step(i + 1); return; }
-      S.modal = null; S.csvi = null; render(); toast(tn('ev.csv_done', total) + (saveProfile ? ' · ' + t('j5.profile_saved', { name: prof.bank || prof.id }) : ''));
-    };
-    if (S.mode === 'rw') save().then(next); else next();
-  };
-  var fail = function (msg) { if (!S.csvi) return; c.busy = false; c.err = msg; recalc(); paint(); };
-  step(0);
+    var validation = core.validate(core.applyOps(S.db, ops, 'ui').db);
+    if (!validation.ok) { c.err = errText(validation.errors[0]); c.busy = false; paint(); return; }
+    c.inFlight = parts[i].map(function (op) { return op.set.importKey; });
+    try { await csvSnapshot(ops); }
+    catch {
+      c.uncertain = true;
+      try { await csvSnapshot(); c.uncertain = false; } catch { /* Retry reads the server before sending more rows. */ }
+      reconcile(); c.busy = false; recalc(); paint(); return;
+    }
+    done += parts[i].length; c.progress = { done: done, total: total }; paint();
+  }
+  S.modal = null; S.csvi = null; render();
+  toast(tn('ev.csv_done', reconcile()) + (saveProfile ? ' · ' + t('j5.profile_saved', { name: prof.bank || prof.id }) : ''));
 }

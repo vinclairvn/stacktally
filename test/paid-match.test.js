@@ -198,3 +198,38 @@ test('validate: cycleKey shape, markedPaid type, one transaction per bill', () =
   assert.deepEqual(codes(bank(db, 'txn_c', { cycleKey: 'plus 2026-12-17' })), ['bad_pattern']);
   assert.deepEqual(codes(bank(db, 'txn_d', { markedPaid: 'yes' })), ['bad_boolean']);
 });
+
+test('January 31 Paid and bank match count once and February advances to March 31', () => {
+  let db = seed();
+  const id = 'sub_plus';
+  sub(db, id).nextRenewalAt = '2027-01-31';
+  db = apply(db, core.payOps(db, id).ops);
+  assert.equal(sub(db, id).nextRenewalAt, '2027-02-28');
+  db = bank(db, 'txn_bank', { txnAt: '2027-01-31' });
+  const legacy = structuredClone(db);
+  delete sub(legacy, id).billingAnchorDay;
+  for (const snapshot of [db, legacy]) {
+    const matched = apply(snapshot, core.matchOps(snapshot, 'txn_bank', id).ops);
+    assert.equal(sub(apply(matched, core.payOps(matched, id).ops), id).nextRenewalAt, '2027-03-31');
+    assert.deepEqual(matched.transactions.map(t => [t.id, t.cycleKey]), [['txn_bank', 'sub_plus@2027-01-31']]);
+  }
+  db = apply(db, core.matchOps(db, 'txn_bank', id).ops);
+  assert.equal(sub(apply(db, core.payOps(db, id).ops), id).nextRenewalAt, '2027-03-31');
+});
+
+test('undo checks written fields, whole created and deleted records, and settings', () => {
+  const db = seed(), ops = core.payOps(db, 'sub_plus').ops.concat({ op: 'setting', key: 'custom', value: [1] });
+  const after = apply(db, ops), inverse = core.invertOps(db, ops);
+  const edited = structuredClone(after);
+  sub(edited, 'sub_plus').name = 'Unrelated';
+  assert.ok(core.canUndo(after, edited, inverse));
+  sub(edited, 'sub_plus').nextRenewalAt = '2028-01-01';
+  assert.equal(core.canUndo(after, edited, inverse), false);
+  for (const change of [d => d.settings.custom.push(2), d => d.transactions[0].note = 'Edited']) {
+    const current = structuredClone(after); change(current);
+    assert.equal(core.canUndo(after, current, inverse), false);
+  }
+  assert.equal(Object.hasOwn(apply(after, inverse).settings, 'custom'), false);
+  const remove = [{ op: 'delete', c: 'transactions', id: after.transactions[0].id }];
+  assert.equal(core.canUndo(apply(after, remove), after, core.invertOps(after, remove)), false);
+});

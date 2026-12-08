@@ -1420,5 +1420,9 @@ export default {
   'ics.per_weekly': '/wk',
   'ics.per_monthly': '/mo',
   'ics.per_quarterly': '/qtr',
-  'ics.per_yearly': '/yr'
+  'ics.per_yearly': '/yr',
+  // review-022
+  'undo.changed': 'Changed since — undo skipped',
+  'bk.changed': 'The workspace changed. Review the reloaded data and confirm again.',
+  'j5.save_counts': '{done} saved, {pending} awaiting confirmation, {remaining} remaining.'
 };

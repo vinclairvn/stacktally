@@ -210,7 +210,7 @@ test('backups in Settings: the list needs the token; restore puts a copy back an
     assert.equal((await post('/api/restore', { file: 'stacktally.20200101-000000.r1.json' })).status, 404, 'a name that is not listed');
     assert.equal((await post('/api/restore', {})).status, 404);
     const before = fs.readdirSync(paths(dir).backups).length;
-    const r = await post('/api/restore', { file: old.file }), j = await r.json();
+    const r = await post('/api/restore', { file: old.file, baseRev: 2 }), j = await r.json();
     assert.equal(r.status, 200); assert.equal(j.rev, 3, 'the revision goes up, never back'); assert.ok(j.saved, 'the current file was saved first');
     assert.ok(fs.existsSync(path.join(paths(dir).backups, j.saved)));
     assert.equal(fs.readdirSync(paths(dir).backups).length, before + 1);
@@ -229,7 +229,7 @@ test('delete all data needs the confirm word, saves the current file first, and 
     assert.equal((await post('/api/wipe', { confirm: 'yes' })).status, 400);
     assert.equal(JSON.parse(fs.readFileSync(paths(dir).data, 'utf8')).providers.length, 1, 'nothing changed without the word');
     const before = fs.readdirSync(paths(dir).backups).length;
-    const r = await post('/api/wipe', { confirm: 'delete' }), j = await r.json();
+    const r = await post('/api/wipe', { confirm: 'delete', baseRev: 1 }), j = await r.json();
     assert.equal(r.status, 200); assert.equal(j.rev, 2); assert.ok(j.saved);
     const saved = JSON.parse(fs.readFileSync(path.join(paths(dir).backups, j.saved), 'utf8'));
     assert.deepEqual(saved.providers.map((x) => x.id), ['prov_a'], 'the safety copy holds the data that was deleted');
@@ -238,8 +238,24 @@ test('delete all data needs the confirm word, saves the current file first, and 
     assert.equal(db.providers.length, 0); assert.equal(db.meta.revision, 2); assert.equal(db.audit.at(-1).op, 'wipe');
     // the safety copy can be restored from the list
     const list = await (await fetch(url + '/api/backups', { headers: auth })).json();
-    assert.equal((await post('/api/restore', { file: j.saved })).status, 200);
+    assert.equal((await post('/api/restore', { file: j.saved, baseRev: 2 })).status, 200);
     assert.equal(JSON.parse(fs.readFileSync(paths(dir).data, 'utf8')).providers.length, 1);
     assert.ok(list.backups.some((b) => b.file === j.saved));
+  } finally { await close(s); }
+});
+
+test('restore and wipe reject stale and missing confirmations before replacing the live revision', async () => {
+  const dir = tmpDir(), { s, url } = await boot(dir);
+  const headers = { 'x-stacktally': '1', 'x-stacktally-token': s.token, 'content-type': 'application/json' };
+  const post = (route, body) => fetch(url + route, { method: 'POST', headers, body: JSON.stringify(body) });
+  try {
+    await post('/api/ops', { baseRev: 0, ops: upsert('prov_a', 'A') });
+    const p = paths(dir), copies = fs.readdirSync(p.backups), expected = fs.readFileSync(p.data);
+    for (const [route, body] of [['/api/wipe', { confirm: 'delete' }], ['/api/restore', { file: copies[0] }]]) {
+      assert.equal((await post(route, body)).status, 422);
+      const stale = await post(route, { ...body, baseRev: 0 });
+      assert.equal(stale.status, 409); assert.equal((await stale.json()).rev, 1);
+      assert.deepEqual(fs.readdirSync(p.backups), copies); assert.deepEqual(fs.readFileSync(p.data), expected);
+    }
   } finally { await close(s); }
 });

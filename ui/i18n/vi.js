@@ -1420,5 +1420,9 @@ export default {
   'ics.per_weekly': '/tuần',
   'ics.per_monthly': '/tháng',
   'ics.per_quarterly': '/quý',
-  'ics.per_yearly': '/năm'
+  'ics.per_yearly': '/năm',
+  // review-022
+  'undo.changed': 'Dữ liệu đã thay đổi nên không thể hoàn tác.',
+  'bk.changed': 'Dữ liệu đã thay đổi. Bạn hãy kiểm tra dữ liệu vừa tải lại và xác nhận lần nữa.',
+  'j5.save_counts': 'Đã lưu {done} dòng, {pending} dòng đang chờ xác nhận, còn {remaining} dòng.'
 };

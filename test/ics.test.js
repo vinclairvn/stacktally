@@ -30,7 +30,7 @@ function parse(text) {
 }
 const prop = (c, n) => (c.props.find((p) => p.name === n) || {}).value;
 const events = (cal) => cal.kids.filter((k) => k.type === 'VEVENT');
-const byUid = (cal, id) => events(cal).find((e) => prop(e, 'UID') === id + '@stacktally');
+const byUid = (cal, id) => events(cal).find((e) => prop(e, 'UID') === core.calendarUid(id));
 
 function mk(subs = [], domains = [], settings = {}) {
   const db = core.emptyDb();
@@ -171,10 +171,10 @@ test('domains: auto-renewing ones repeat yearly with the price, others are one e
   assert.equal(byUid(cal, 'dom_e'), undefined);
 });
 
-test('UIDs are the record ids and do not change between exports', () => {
+test('UIDs are opaque and do not change between exports', () => {
   const db = mk([{ id: 'sub_1', name: 'P', cycle: 'monthly', nextRenewalAt: '2026-12-20' }], [{ id: 'dom_1', name: 'a.com', expiresAt: '2027-01-01' }]);
   const uids = (text) => events(parse(text)).map((e) => prop(e, 'UID'));
-  assert.deepEqual(uids(ics(db)), ['sub_1@stacktally', 'dom_1@stacktally']);
+  uids(ics(db)).forEach(uid => assert.match(uid, /^[0-9a-f]{16}@stacktally$/));
   assert.deepEqual(uids(ics(db, { nowMs: NOW + 86400000 })), uids(ics(db)));
   assert.equal(new Set(uids(ics(db))).size, 2);
 });
@@ -221,4 +221,20 @@ test('stacktally export ics writes the file, refuses to overwrite it, and counts
     assert.ok(/PRODID:-\/\/VINCLAIR\/\/stacktally \d+\.\d+\.\d+\/\/EN/.test(text));
     assert.notEqual(run().status, 0, 'the second run does not overwrite');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('renewals on or after the cancellation day have no event', () => {
+  for (const stop of ['2027-01-30', '2027-01-31', '2027-01-31T23:00:00+07:00']) {
+    const db = mk([{ id: 'sub_plan', name: 'Plan', cycle: 'monthly', nextRenewalAt: '2027-01-31', cancelsAt: stop }]);
+    assert.equal(events(parse(ics(db))).length, 0);
+  }
+});
+
+test('calendar redacts card markers and uses a stable opaque UID after a rename', () => {
+  const db = mk([{ id: 'sub_private', name: 'Plan card 9876 •234 *3456 x789', nextRenewalAt: '2027-02-01' }]);
+  const e = events(parse(ics(db)))[0];
+  assert.doesNotMatch(prop(e, 'SUMMARY'), /9876|234|3456|789/);
+  assert.doesNotMatch(ics(db), /sub_private/);
+  db.subscriptions[0].name = 'Renamed';
+  assert.equal(prop(events(parse(ics(db)))[0], 'UID'), prop(e, 'UID'));
 });

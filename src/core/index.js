@@ -14,8 +14,8 @@ var core = (function () {
     emails:         { prefix: 'em', req: ['address'], refs: { providerId: 'providers', recoveryEmailId: 'emails' }, enums: { status: ['active', 'restricted', 'suspended', 'recovering', 'closed', 'unknown'], twoFA: ['on', 'off', 'unknown'] } },
     accounts:       { prefix: 'acct', req: ['providerId'], refs: { providerId: 'providers', loginEmailId: 'emails', recoveryEmailId: 'emails' }, arrays: { projectIds: 'projects' }, enums: { status: ['active', 'restricted', 'suspended', 'recovering', 'closed', 'unknown'], twoFA: ['on', 'off', 'unknown'] } },
     paymentMethods: { prefix: 'pm', req: ['label'], enums: { status: ['active', 'expired', 'blocked', 'closed', 'unknown'], network: ['visa', 'mastercard', 'amex', 'jcb', 'napas', 'paypal', 'other', null] } },
-    subscriptions:  { prefix: 'sub', req: ['providerId', 'name', 'status'], refs: { providerId: 'providers', accountId: 'accounts', paymentMethodId: 'paymentMethods' }, arrays: { projectIds: 'projects' },
-                      enums: { status: ['active', 'trial', 'canceling', 'canceled', 'paused', 'expired', 'unknown'], cycle: ['monthly', 'quarterly', 'yearly', 'weekly', 'term', 'one-time', 'usage', 'lifetime', null], scope: ['business', 'personal', null], category: ['ai', 'domain', 'hosting', 'wp-license', 'saas', 'social', 'email', 'bill', 'insurance', 'membership', 'loan', 'other', null] } },
+    subscriptions:  { prefix: 'sub', req: ['providerId', 'name', 'status'], refs: { providerId: 'providers', accountId: 'accounts', paymentMethodId: 'paymentMethods' }, arrays: { projectIds: 'projects' }, enums: { billingAnchorDay: [29, 30, 31],
+                      status: ['active', 'trial', 'canceling', 'canceled', 'paused', 'expired', 'unknown'], cycle: ['monthly', 'quarterly', 'yearly', 'weekly', 'term', 'one-time', 'usage', 'lifetime', null], scope: ['business', 'personal', null], category: ['ai', 'domain', 'hosting', 'wp-license', 'saas', 'social', 'email', 'bill', 'insurance', 'membership', 'loan', 'other', null] } },
     transactions:   { prefix: 'txn', req: ['type'], refs: { paymentMethodId: 'paymentMethods', subscriptionId: 'subscriptions', invoiceId: 'invoices', refundOf: 'transactions', providerId: 'providers', domainId: 'domains' },
                       enums: { type: ['charge', 'refund', 'fee'], recon: ['matched', 'unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected', 'disputed', 'partially_refunded', 'refunded'], scope: ['business', 'personal', null] },
                       patterns: { cycleKey: /^sub_[^@\s]+@\d{4}-\d{2}-\d{2}$/ }, // <plan id>@<due day>: which bill of which plan this transaction paid
@@ -165,18 +165,29 @@ var core = (function () {
   function fromVN(y, m, d, h, mi) { return Date.UTC(y, m - 1, d, h || 0, mi || 0) - TZ_OFFSET_MIN * 60000; }
   function isoVN(ms) { var p = vn(ms); function z(n) { return (n < 10 ? '0' : '') + n; } return p.y + '-' + z(p.m) + '-' + z(p.d) + 'T' + z(p.h) + ':' + z(p.mi) + ':00' + tzStr(); }
   function monthRange(y, m) { return { from: fromVN(y, m, 1), to: fromVN(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1) }; }
-  function addCycle(ms, cycle, n) {
+  function addCycle(ms, cycle, n, anchorDay) {
     var p = vn(ms); n = n || 1;
     if (cycle === 'weekly') return ms + 7 * DAY * n;
     var months = cycle === 'monthly' ? n : cycle === 'quarterly' ? 3 * n : cycle === 'yearly' ? 12 * n : 0;
     if (!months) return null;
     var tm = p.m - 1 + months, y = p.y + Math.floor(tm / 12), m = ((tm % 12) + 12) % 12 + 1;
     var last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    return fromVN(y, m, Math.min(p.d, last), p.h, p.mi);
+    return fromVN(y, m, Math.min(anchorDay || p.d, last), p.h, p.mi);
   }
   var PER_YEAR = { monthly: 12, quarterly: 4, yearly: 1, weekly: 52 };
   // next date of a plan: 'term' = prepaid termMonths (e.g. 24 or 36); null when the cycle cannot repeat
-  function nextOf(s, ms, n) { if (s.cycle === 'term') return s.termMonths ? addCycle(ms, 'monthly', (n || 1) * s.termMonths) : null; return addCycle(ms, s.cycle, n); }
+  function nextOf(s, ms, n) { if (s.cycle === 'term') return s.termMonths ? addCycle(ms, 'monthly', (n || 1) * s.termMonths, billingDay(s)) : null; return addCycle(ms, s.cycle, n, billingDay(s)); }
+  function billingDay(s) {
+    var due = parseT(s.nextRenewalAt);
+    if (due == null) return null;
+    var p = vn(due), last = new Date(Date.UTC(p.y, p.m, 0)).getUTCDate();
+    return p.d === last ? Math.max(p.d, s.billingAnchorDay || 0) : p.d;
+  }
+  function advanceFields(s, to) {
+    var fields = { nextRenewalAt: stampLike(s.nextRenewalAt, to) }, day = billingDay(s);
+    if (s.cycle !== 'weekly' && day >= 29) fields.billingAnchorDay = day;
+    return fields;
+  }
   function monthsPerCharge(s) { return s.cycle === 'term' ? (s.termMonths || null) : PER_YEAR[s.cycle] ? 12 / PER_YEAR[s.cycle] : null; }
 
   // ---------- lookup ----------
@@ -479,9 +490,14 @@ var core = (function () {
     (ops || []).forEach(function (op, k) {
       if (op.op === 'setting') {
         var before = db.settings[op.key];
-        if (same(before, op.value)) return;
-        db.settings[op.key] = clone(op.value);
-        audit({ op: 'setting', entity: 'settings', ref: op.key, before: before === undefined ? null : before, after: op.value, note: op.note || null });
+        if (op.unset === true) {
+          if (before === undefined) return;
+          delete db.settings[op.key];
+        } else {
+          if (same(before, op.value)) return;
+          db.settings[op.key] = clone(op.value);
+        }
+        audit({ op: 'setting', entity: 'settings', ref: op.key, before: before === undefined ? null : before, after: op.unset === true ? null : op.value, note: op.note || null });
         changes.push({ op: 'setting', key: op.key }); return;
       }
       if (!SPEC[op.c] || op.c === 'audit') throw new Error('op #' + k + ': unknown collection: ' + op.c);
@@ -494,6 +510,9 @@ var core = (function () {
       }
       if (op.op !== 'upsert') throw new Error('op #' + k + ': unknown op: ' + op.op);
       var created = i < 0, rec = created ? { id: op.id } : clone(arr[i]), b = {}, a = {};
+      if (op.c === 'subscriptions' && op.set && op.set.nextRenewalAt !== undefined && !same(rec.nextRenewalAt, op.set.nextRenewalAt) && !op.set.billingAnchorDay && rec.billingAnchorDay) {
+        b.billingAnchorDay = rec.billingAnchorDay; a.billingAnchorDay = null; delete rec.billingAnchorDay;
+      }
       Object.keys(op.set || {}).forEach(function (f) {
         if (f === 'id' || f === '_meta') return;
         if (!same(rec[f], op.set[f])) { b[f] = rec[f] === undefined ? null : rec[f]; a[f] = op.set[f]; rec[f] = clone(op.set[f]); }
@@ -920,7 +939,7 @@ var core = (function () {
     if (s.scope) set.scope = s.scope;
     return { ok: true, txnId: txnId, key: key, from: due, to: next, money: money, ops: [
       { op: 'upsert', c: 'transactions', id: txnId, set: set, ev: opts.ev, fieldStatus: { original: 'inferred', subscriptionId: 'verified' }, note: opts.note },
-      { op: 'upsert', c: 'subscriptions', id: s.id, set: { nextRenewalAt: stampLike(s.nextRenewalAt, next) }, ev: opts.ev, fieldStatus: { nextRenewalAt: 'verified' }, note: opts.note }] };
+      { op: 'upsert', c: 'subscriptions', id: s.id, set: advanceFields(s, next), ev: opts.ev, fieldStatus: { nextRenewalAt: 'verified' }, note: opts.note }] };
   }
   // Confirming a bank line against a plan. The bill the line belongs to is the plan date closest to the line (within half a cycle, at most 10 days).
   //  - that bill was marked "Paid" before: the bank line replaces that entry (the money is counted once) and the plan does not move again;
@@ -933,6 +952,15 @@ var core = (function () {
     if (!t || !s) return null;
     var set = { subscriptionId: s.id, recon: 'matched', paymentMethodId: t.paymentMethodId || s.paymentMethodId || null }, ops = [], key = null, advance = null, replaced = null;
     var nc = t.type === 'charge' || !t.type ? nearestCycle(s, txnTime(t)) : null;
+    if (nc) {
+      var at = txnTime(t), tolerance = Math.min(10 * DAY, cycleDays(s) * DAY / 2);
+      // Rows saved before billing anchors existed can disagree with the projected previous day.
+      db.transactions.forEach(function (x) {
+        if (!x.markedPaid || !x.cycleKey || !x.cycleKey.startsWith(s.id + '@')) return;
+        var date = parseT(x.cycleKey.slice(s.id.length + 1)), dist = Math.abs(at - date);
+        if (dist <= tolerance && (nc.n < 0 && Math.abs(date - nc.date) <= 3 * DAY || dist <= nc.dist)) nc = { date: date, dist: dist, n: -1 };
+      });
+    }
     if (nc && nc.dist <= Math.min(10 * DAY, cycleDays(s) * DAY / 2)) {
       var k = cycleKeyOf(s.id, nc.date), holders = cycleHolders(db, k).filter(function (x) { return x.id !== t.id; });
       if (!holders.length || holders.every(function (x) { return x.markedPaid; })) {
@@ -942,7 +970,14 @@ var core = (function () {
       }
     }
     ops.push({ op: 'upsert', c: 'transactions', id: t.id, set: set, ev: opts.ev, fieldStatus: { subscriptionId: 'verified' }, note: opts.note });
-    if (advance) ops.push({ op: 'upsert', c: 'subscriptions', id: s.id, set: { nextRenewalAt: stampLike(s.nextRenewalAt, advance.to) }, ev: opts.ev, fieldStatus: { nextRenewalAt: 'verified' }, note: opts.note });
+    if (replaced && !s.billingAnchorDay && s.cycle !== 'weekly') {
+      var paidDate = parseT(key.slice(s.id.length + 1)), paidDay = vn(paidDate).d;
+      var due = parseT(s.nextRenewalAt);
+      if (paidDay > vn(due).d && dayKey(nextOf(Object.assign({}, s, { nextRenewalAt: dayKey(paidDate) }), paidDate, 1)) === dayKey(due)) {
+        ops.push({ op: 'upsert', c: 'subscriptions', id: s.id, set: { billingAnchorDay: paidDay }, note: opts.note });
+      }
+    }
+    if (advance) ops.push({ op: 'upsert', c: 'subscriptions', id: s.id, set: advanceFields(s, advance.to), ev: opts.ev, fieldStatus: { nextRenewalAt: 'verified' }, note: opts.note });
     return { ops: ops, key: key, advance: advance, replaced: replaced };
   }
   // Cancel, resume, reactivate: the ops for one plan. Nothing here writes; opts: { nowMs, ev, note }. Returns { ok:true, ops, until } or { ok:false, error }, error in no_plan | bad_status | no_date.
@@ -974,7 +1009,7 @@ var core = (function () {
   function invertOps(dbBefore, ops) {
     var work = clone(dbBefore), out = [];
     (ops || []).forEach(function (op) {
-      if (op.op === 'setting') { var sv = (work.settings || {})[op.key]; out.unshift({ op: 'setting', key: op.key, value: sv === undefined ? null : clone(sv) }); work = applyOps(work, [op], 'undo').db; return; }
+      if (op.op === 'setting') { var sv = (work.settings || {})[op.key]; out.unshift(Object.assign({ op: 'setting', key: op.key }, sv === undefined ? { unset: true } : { value: clone(sv) })); work = applyOps(work, [op], 'undo').db; return; }
       var cur = (work[op.c] || []).filter(function (r) { return r.id === op.id; })[0];
       if (op.op === 'delete') { if (cur) { var all = {}; Object.keys(cur).forEach(function (f) { if (f !== 'id' && f !== '_meta') all[f] = clone(cur[f]); }); out.unshift({ op: 'upsert', c: op.c, id: op.id, set: all, status: cur._meta && cur._meta.status }); } }
       else if (!cur) out.unshift({ op: 'delete', c: op.c, id: op.id });
@@ -986,6 +1021,24 @@ var core = (function () {
       work = applyOps(work, [op], 'undo').db;
     });
     return out;
+  }
+  function canUndo(written, current, inverse) {
+    var before = index(written), now = index(current);
+    return inverse.every(function (op) {
+      if (op.op === 'setting') return same(written.settings[op.key], current.settings[op.key]);
+      var a = before[op.c][op.id], b = now[op.c][op.id];
+      if (!a || !b) return a === b;
+      // Persistence stamps metadata at save time. Compare record contents and evidence, excluding generated times.
+      if (op.op === 'delete') {
+        function contents(r) {
+          var m = r._meta || {}, fields = {};
+          Object.keys(m.fields || {}).forEach(function (k) { fields[k] = [m.fields[k].status, m.fields[k].ev]; });
+          return Object.assign({}, r, { _meta: [m.status, m.sources, fields] });
+        }
+        return same(contents(a), contents(b));
+      }
+      return Object.keys(op.set || {}).concat(op.unset || []).every(function (k) { return same(a[k], b[k]); });
+    });
   }
   function duplicateSuspects(db) {
     var out = [], tx = db.transactions.filter(function (t) { return t.type === 'charge'; });
@@ -1071,6 +1124,10 @@ var core = (function () {
       if (sign === 'debit-negative' && raw > 0) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: 'income' }); return; }
       var amt = sign === 'debit-negative' ? -raw : raw; // from here on: positive = charge, negative = refund
       var key = [profile.id, date, g('merchant'), raw, g('ref') || ''].join('|');
+      var card = (g('last4') || g('cardId') || '').trim();
+      var digits = card.replace(/\D/g, '');
+      if (/^pm_[a-z0-9_-]+$/i.test(card)) key += '|card:' + card;
+      else if (digits.length >= 4) key += '|card:' + digits.slice(-4);
       // Two identical rows in one file are two real charges: the second, third... get an occurrence number in their key. Importing the same file again
       // finds every key and adds nothing; the first row keeps the key it always had.
       seen[key] = (seen[key] || 0) + 1;
@@ -1159,6 +1216,12 @@ var core = (function () {
     out.push(cur);
     return out.join('\r\n');
   }
+  // FNV-1a over UTF-8 gives the same opaque calendar identifier in Node and the browser.
+  function calendarUid(id) {
+    var value = 0xcbf29ce484222325n;
+    for (var byte of new TextEncoder().encode(id)) value = BigInt.asUintN(64, (value ^ BigInt(byte)) * 0x100000001b3n);
+    return value.toString(16).padStart(16, '0') + '@stacktally';
+  }
   function toICS(db, opts) {
     opts = opts || {};
     var ix = index(db), rc = reportCurrencyOf(db), nowMs = opts.nowMs == null ? Date.now() : opts.nowMs, T = typeof opts.t === 'function' ? opts.t : null;
@@ -1166,7 +1229,7 @@ var core = (function () {
     function z(n) { return (n < 10 ? '0' : '') + n; }
     function ymd(ms) { return dayKey(ms).replace(/-/g, ''); }
     function nextDay(ms) { var p = vn(ms); return ymd(fromVN(p.y, p.m, p.d + 1)); }
-    function clean(s) { return String(s == null ? '' : s).replace(/\S+@\S+\.\S+/g, '').replace(/[ \t]+/g, ' ').trim(); }
+    function clean(s) { return String(s == null ? '' : s).replace(/\S+@\S+\.\S+/g, '').replace(/(?:\bcard[\s:#-]*|[•*x]+[\s-]*)\d{3,4}(?!\d)/gi, '…').replace(/[ \t]+/g, ' ').trim(); }
     var u = new Date(nowMs), stamp = u.getUTCFullYear() + z(u.getUTCMonth() + 1) + z(u.getUTCDate()) + 'T' + z(u.getUTCHours()) + z(u.getUTCMinutes()) + z(u.getUTCSeconds()) + 'Z';
     var days = (db.settings && Array.isArray(db.settings.alertDays) ? db.settings.alertDays : [7, 14, 30]).filter(function (x) { return typeof x === 'number' && x > 0 && Math.floor(x) === x; });
     var out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//VINCLAIR//stacktally ' + (opts.version || '') + '//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:stacktally'];
@@ -1175,8 +1238,9 @@ var core = (function () {
       return (varies ? '~' : '') + formatMoney(m.amount, m.currency || rc, { locale: opts.locale || 'en-US' });
     }
     // RRULE for a cycle, from the first date. Days 29-31 follow addCycle: the last day of a shorter month.
-    function rrule(cycle, startMs, untilMs) {
+    function rrule(cycle, startMs, untilMs, anchorDay) {
       var p = vn(startMs), r;
+      if (anchorDay) p.d = anchorDay;
       if (cycle === 'weekly') r = 'FREQ=WEEKLY';
       else if (cycle === 'monthly' || cycle === 'quarterly') {
         r = 'FREQ=MONTHLY' + (cycle === 'quarterly' ? ';INTERVAL=3' : '');
@@ -1185,13 +1249,13 @@ var core = (function () {
         r = 'FREQ=YEARLY';
         if (p.m === 2 && p.d === 29) r += ';BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1';
       } else return '';
-      if (untilMs != null) { var lastDay = untilMs - DAY; if (lastDay >= startMs) r += ';UNTIL=' + ymd(lastDay); }
+      if (untilMs != null) { var lastDay = untilMs - DAY; r += ';UNTIL=' + ymd(lastDay); }
       return 'RRULE:' + r;
     }
     function event(id, startMs, summary, descr, rule, alarmDays, alarmText, weekly) {
       var ds = alarmDays.filter(function (n) { return !weekly || n < 7; });
       if (weekly && !ds.length && alarmDays.length) ds = [1];
-      out.push('BEGIN:VEVENT', 'UID:' + id + '@stacktally', 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + ymd(startMs), 'DTEND;VALUE=DATE:' + nextDay(startMs));
+      out.push('BEGIN:VEVENT', 'UID:' + calendarUid(id), 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + ymd(startMs), 'DTEND;VALUE=DATE:' + nextDay(startMs));
       if (rule) out.push(rule);
       out.push('SUMMARY:' + icsEscape(summary));
       if (descr) out.push('DESCRIPTION:' + icsEscape(descr));
@@ -1219,8 +1283,8 @@ var core = (function () {
         event(s.id, parseT(s.trialEndsAt), ttl, descr, '', days, ttl, false);
         return;
       }
-      if (next == null) return;
-      var weekly = s.cycle === 'weekly', rule = s.cycle === 'term' ? '' : rrule(s.cycle, next, stop);
+      if (next == null || (stop != null && dayKey(next) >= dayKey(stop))) return;
+      var weekly = s.cycle === 'weekly', rule = s.cycle === 'term' ? '' : rrule(s.cycle, next, stop, billingDay(s));
       var title = say(s.status === 'trial' ? 'ics.trial_ends' : 'ics.renews', name) + (amt ? ' · ' + amt : '');
       event(s.id, next, title, descr, rule, days, title, weekly);
     });
@@ -1505,8 +1569,8 @@ var core = (function () {
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
-    matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
-    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, priceHistory: priceHistory, priceRises: priceRises, priceRiseSeenOps: priceRiseSeenOps, chargedAfterCancel: chargedAfterCancel, recurringSuspects: recurringSuspects, notSubscriptionOps: notSubscriptionOps, PRICE_RISE_DAYS: PRICE_RISE_DAYS, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
+    matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, canUndo: canUndo, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
+    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, calendarUid: calendarUid, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, priceHistory: priceHistory, priceRises: priceRises, priceRiseSeenOps: priceRiseSeenOps, chargedAfterCancel: chargedAfterCancel, recurringSuspects: recurringSuspects, notSubscriptionOps: notSubscriptionOps, PRICE_RISE_DAYS: PRICE_RISE_DAYS, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();
 
 export { core };

@@ -67,6 +67,18 @@ export async function save(resolved) {
   S.saving = false; render();
   if (S.pending.length && !S.err) { clearTimeout(saveTimer); saveTimer = setTimeout(save, 300); }
 }
+// Import batches are sent once at a known revision. Keep them out of autosave and reconcile uncertain replies by reading the file.
+export async function csvSnapshot(ops) {
+  if (S.saving || S.pending.length || S.mode !== 'rw') throw new Error(t('bk.pending'));
+  S.saving = true;
+  try {
+    var j = ops ? await api('/api/ops', { method: 'POST', body: { baseRev: S.baseRev, ops: ops } }) : await api('/api/db');
+    if (j._status !== 200) throw new Error(j.error || t('api.status', { status: j._status }));
+    var db = core.migrate(JSON.parse(j.text));
+    S.base = db; S.baseRev = db.meta.revision; S.changedOnDisk = false; S.err = null;
+    recompute();
+  } finally { S.saving = false; render(); }
+}
 export function resolveConflicts(choice) {
   var m = S.modal, ops = JSON.parse(JSON.stringify(S.pending));
   m.conflicts.forEach(function (c, i) {

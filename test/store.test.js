@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ensureWorkspace, applyAndWrite, listBackups, backupInfo, backupsToKeep, restoreBackup, readDb, acquireLock, releaseLock, paths, migrateLegacy, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from '../src/server/store.js';
+import { ensureWorkspace, applyAndWrite, listBackups, backupInfo, backupsToKeep, restoreBackup, wipeData, readDb, acquireLock, releaseLock, paths, migrateLegacy, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from '../src/server/store.js';
 import { core } from '../src/core/index.js';
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'stacktally.js');
@@ -380,5 +380,24 @@ test('launchers: start.cmd and start.sh check for Node 22 before they start the 
     assert.match(text, /parseInt\(process\.versions\.node\)>=22/, f);
     assert.match(text, /https:\/\/nodejs\.org/, f);
     assert.ok(text.indexOf('>=22') < text.lastIndexOf('stacktally.js'), f);
+  }
+});
+
+test('restore and wipe abort on live read or safety-copy flush errors', (t) => {
+  const dir = tmpDir(), p = paths(dir);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  applyAndWrite(dir, upsert('prov_demo', 'Demo'), 'test', 0);
+  const expected = fs.readFileSync(p.data), backup = listBackups(dir)[0], read = fs.readFileSync;
+  for (const replace of [() => restoreBackup(dir, backup), () => wipeData(dir)]) {
+    const fault = Object.assign(new Error('injected failure'), { code: 'EIO' });
+    const readMock = t.mock.method(fs, 'readFileSync', function (file, ...args) {
+      if (file === p.data) throw fault;
+      return read(file, ...args);
+    });
+    assert.throws(replace, { code: 'EIO' }); readMock.mock.restore();
+    assert.deepEqual(read(p.data), expected);
+    const flush = t.mock.method(fs, 'fsyncSync', () => { throw fault; });
+    assert.throws(replace, { code: 'EIO' }); flush.mock.restore();
+    assert.deepEqual(read(p.data), expected);
   }
 });

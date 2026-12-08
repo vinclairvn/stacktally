@@ -21,6 +21,7 @@ globalThis.fetch = async (url, init) => {
     server = core.applyOps(server, body.ops, 'ui').db;
     return { status: 200, json: async () => ({ text: core.serialize(server) }) };
   }
+  if (url === '/api/db') return { status: 200, json: async () => ({ text: core.serialize(server) }) };
   return { status: 404, json: async () => ({}) };
 };
 
@@ -118,9 +119,12 @@ test('a save that fails stops the import and says how far it got', async () => {
   C.csvAct('csv-go');
   await wait(() => S.csvi && !S.csvi.busy && S.csvi.err);
   globalThis.fetch = real;
-  assert.match(S.csvi.err, /stopped after 2000 of 2500/);
+  assert.match(S.csvi.err, /2000 saved, 0 awaiting confirmation, 500 remaining/);
   assert.equal(server.transactions.length, 2000, 'the first batch stays');
-  S.modal = null; S.csvi = null; S.pending = []; S.err = null;
+  assert.equal(S.csvi.res.nNew, 500);
+  C.csvAct('csv-go'); await wait(() => S.modal === null);
+  assert.equal(server.transactions.length, 2500);
+  assert.deepEqual(posts.map(p => p.n), [2001, 501]);
 });
 
 test('the dialog says what is missing, and the Vietnamese page has the same controls', async () => {
@@ -152,4 +156,23 @@ test('a semicolon file with 01/12/2026 reads day first, says the date reads two 
   html = C.csvModal();
   assert.ok(!/id="csv-currency"/.test(html), 'a mapped currency column replaces the file-wide select');
   S.modal = null; S.csvi = null;
+});
+
+test('lost CSV acknowledgement reloads the committed rows before retry', async () => {
+  load(); C.csvAct('csv-open'); await pick('us.csv', US);
+  const real = globalThis.fetch;
+  let offline = true;
+  globalThis.fetch = async (url, init) => {
+    if (url === '/api/db' && offline) throw new Error('offline');
+    const reply = await real(url, init);
+    if (url === '/api/ops') throw new Error('lost acknowledgement');
+    return reply;
+  };
+  try {
+    C.csvAct('csv-go'); await wait(() => !S.csvi.busy);
+    assert.match(S.csvi.err, /0 saved, 3 awaiting confirmation, 0 remaining/);
+    offline = false; C.csvAct('csv-go'); await wait(() => !S.csvi.busy);
+    assert.match(S.csvi.err, /3 saved, 0 awaiting confirmation, 0 remaining/);
+    assert.equal(S.csvi.res.nNew, 0); assert.equal(posts.length, 1); assert.deepEqual(S.pending, []);
+  } finally { globalThis.fetch = real; }
 });
