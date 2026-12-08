@@ -10,6 +10,7 @@ import { logoOf, provTile } from '../lib/logos.js';
 import { railBlocks } from '../lib/rail.js';
 import { isEmptyWorkspace } from '../lib/setup.js';
 import { budgetName, counts, get, hintText, moneyOf, origCell, repCell, verifyGroups } from '../lib/records.js';
+import { utabs } from '../lib/table.js';
 import { todoGroups } from '../lib/todo.js';
 import { groupChip, groupDot, groupName, groupTone, groupsOn } from '../lib/tracking.js';
 import { L, S } from '../state.js';
@@ -29,7 +30,7 @@ export function vToday() {
   var lede = (tasks ? tn('today.lede_tasks', tasks) : tr('today.lede_none')) + ' · ' + (nx ? tr('today.lede_next', { when: whenText(nx.at) }) : tr('today.lede_no_charge', { n: S.upDays }));
   var html = pageHead(tr('nav.today'), h(lede)), blocks = [], chain = railBlocks();
   // hero: the total coming out in the next 7/14/30 days, the split by card, then the charges under small date subheads (this week, next week, ...), one row per charge
-  var tabs = '<div class="tabs">' + [7, 14, 30].map(function (d) { return '<button data-act="updays" data-v="' + d + '" class="' + (S.upDays === d ? 'on' : '') + '">' + tn('today.days', d) + '</button>'; }).join('') + '</div>';
+  var tabs = utabs([7, 14, 30].map(function (d) { return { attrs: 'data-act="updays" data-v="' + d + '"', label: tn('today.days', d), on: S.upDays === d }; }), tr('today.upcoming'));
   var hero = sectionHead('cal', tr('today.upcoming'), null, '', tabs);
   var col = core.convertColumn(S.db, future.map(moneyOf), reportCurrency(), null);
   if (future.length) hero += upcomingStrip(future, col);

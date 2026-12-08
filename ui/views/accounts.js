@@ -5,7 +5,7 @@ import { cap, now } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoImg, pmLogo, provTile } from '../lib/logos.js';
 import { cardExp, get, inQueue, label, link } from '../lib/records.js';
-import { applyChips, bulkCommon, bulkDelete, bulkSelect, tbl, toolbar } from '../lib/table.js';
+import { applyChips, bulkCommon, bulkDelete, bulkSelect, tbl, toolbar, utabs } from '../lib/table.js';
 import { L, S } from '../state.js';
 
 // ---------- Accounts: row 1 = 3 tiles; row 2 = email -> accounts (2) + cards (1); row 3 = all accounts (3) ----------
@@ -43,7 +43,7 @@ export function vAccounts() {
       { k: '2fa', h: 'col.twofa', sort: function (a) { return a.twoFA; }, cell: function (a) { return twoFAChip(a.twoFA); } },
       { k: 'proj', h: 'col.project', cell: function (a) { return (a.projectIds || []).map(function (p) { return '<span class="chip">' + h(label('projects', get('projects', p))) + '</span>'; }).join(' ') || '<span class="muted">—</span>'; } }],
     bulk: bulkCommon('accounts').concat([bulkSelect('accounts', 'twoFA', '2FA…', Object.keys(L.twoFA).map(function (k) { return [k, L.twoFA[k]]; })), bulkSelect('accounts', 'status', tr('bulk.status'), Object.keys(L.acct).map(function (k) { return [k, L.acct[k]]; })), bulkDelete('accounts')]) });
-  var tabs = '<div class="viewsw">' + [['account', tr('acc.by_account')], ['platform', tr('acc.by_platform')], ['project', tr('acc.by_project')]].map(function (x) { return '<button data-act="acctby" data-v="' + x[0] + '" class="' + (by === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
-  B.push({ id: 'all', w: 3, html: blk(3, sectionHead('accounts', tr('acc.all'), rows.length, '', tabs) + toolbar('accounts', CH, 'tb.u.account') + table, 'flat') });
+  var tabs = utabs([['account', tr('acc.by_account')], ['platform', tr('acc.by_platform')], ['project', tr('acc.by_project')]].map(function (x) { return { attrs: 'data-act="acctby" data-v="' + x[0] + '"', label: x[1], on: by === x[0] }; }), tr('acc.all'));
+  B.push({ id: 'all', w: 3, html: blk(3, sectionHead('accounts', tr('acc.all'), rows.length, '') + toolbar('accounts', CH, 'tb.u.account', '', { tabs: tabs }) + table, 'flat') });
   return html + arrange('accounts', B);
 }

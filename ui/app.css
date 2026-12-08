@@ -19,7 +19,7 @@
      small button (.btn.sm)   --h-btn-sm 32     --fs-btn-sm 13   --px-btn-sm 10  2.5px outline + 3px lip
      button, primary button   --h-btn 36        --fs-btn 14      --px-btn 14     2.5px outline + 3px lip (primary = amber fill, same size)
      link button (.quiet .txt) --h-btn-link 28  --fs-btn-sm      --px-btn-link 8 none
-     tab / segment            --h-seg 32 (box)  --fs-seg 13      --px-seg 8      2px outline + 2px lip, 8px corners; one box for .tabs .viewsw .seg3 .ab-seg
+     tab / segment            --h-seg 32 (box)  --fs-seg 13      --px-seg 8      2px outline + 2px lip, 8px corners; one box for .viewsw .seg3 .ab-seg; a view switch (what a block shows) is the .utabs tab component, a choice that changes data, layout or settings is this segment
      select                   --h-select 32     --fs-select 13   --px-select 10  2px outline + 2px lip, 8px corners
      search input (.tq)       --h-search 32     --fs-select 13   --px-select 10  2px outline + 2px lip, 8px corners
      icon button (.ib, .x)    --h-ib 28 square  --fs-ib 18 (the x glyph; svg icons are 15px)                       2px outline + 2px lip (row actions inside tables: same size, flat)
@@ -191,11 +191,10 @@ h3{font-size:var(--fs-md);font-weight:900;margin:0}
 .panel{background:var(--card);border:1.5px solid var(--line);border-radius:var(--r);min-width:0}
 .panel-h{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
 .panel-b{padding:6px 16px 14px}
-.tabs{display:inline-flex;margin-left:auto}
-.tabs,.viewsw,.seg3,.ab-seg{display:inline-flex;min-height:var(--h-seg);border:2px solid var(--navy);border-radius:var(--r-sm);overflow:hidden;box-shadow:inset 0 -2px 0 var(--lip);background:var(--card);padding:0}
-.tabs button,.viewsw button,.seg3 button,.ab-seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:calc(var(--h-seg) - 4px);border:0;border-radius:0;background:transparent;padding:0 var(--px-seg);font-weight:900;font-size:var(--fs-seg);line-height:1;color:var(--text-2);cursor:pointer;white-space:nowrap}
-.tabs button+button,.viewsw button+button,.seg3 button+button,.ab-seg button+button{border-left:1.5px solid var(--navy)}
-.tabs button.on,.viewsw button.on,.ab-seg button.on{background:var(--teal);color:#fff}
+.viewsw,.seg3,.ab-seg{display:inline-flex;min-height:var(--h-seg);border:2px solid var(--navy);border-radius:var(--r-sm);overflow:hidden;box-shadow:inset 0 -2px 0 var(--lip);background:var(--card);padding:0}
+.viewsw button,.seg3 button,.ab-seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:calc(var(--h-seg) - 4px);border:0;border-radius:0;background:transparent;padding:0 var(--px-seg);font-weight:900;font-size:var(--fs-seg);line-height:1;color:var(--text-2);cursor:pointer;white-space:nowrap}
+.viewsw button+button,.seg3 button+button,.ab-seg button+button{border-left:1.5px solid var(--navy)}
+.viewsw button.on,.ab-seg button.on{background:var(--teal);color:#fff}
 table.t{width:100%;border-collapse:collapse}
 .t th{font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);text-align:left;padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--card)}
 .t td{padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:var(--fs)}
@@ -470,8 +469,8 @@ body,.main,.top{background:var(--page)}
 [data-theme=dark] .sh-ic.lg{border-color:var(--line-2)}
 .sc-money{--sc:#005267}.sc-up{--sc:#D98A00}.sc-todo{--sc:#D9534A}.sc-claude{--sc:#D97757}.sc-domain{--sc:#6B4FA8}.sc-acct{--sc:#3E5A8A}.sc-save{--sc:#1B7444}.sc-data{--sc:#5C6875}
 [data-theme=dark] .sc-money{--sc:#2B8A99}
-.sh .sh-a,.sh .linkbtn,.sh .tabs,.sh>.btn,.sh>.ib{margin-left:auto}
-.sh .cnt+.sh-a,.sh .cnt+.linkbtn,.sh .cnt+.tabs{margin-left:auto}
+.sh .sh-a,.sh .linkbtn,.sh .utabs,.sh>.btn,.sh>.ib{margin-left:auto}
+.sh .cnt+.sh-a,.sh .cnt+.linkbtn,.sh .cnt+.utabs{margin-left:auto}
 /* buttons: the signature everywhere */
 .btn{border:var(--outline);box-shadow:inset 0 -3px 0 var(--lip)}
 .btn.ghost{border:var(--outline);box-shadow:inset 0 -3px 0 var(--lip);background:transparent}
@@ -580,7 +579,7 @@ details.dsec:not([open])>summary>.sh{margin-bottom:0}
 .drawer-b>.sec{border:var(--outline);border-radius:var(--r);background:var(--card);box-shadow:inset 0 -5px 0 var(--lip);padding:12px 14px 16px;margin-top:14px}
 .g3>.s3>.sh{margin:0}
 .lr.dim{opacity:.55}
-.sh .tabs{margin-left:auto}
+.sh .utabs{margin-left:auto}
 /* layout fixes, part 1 */
 .g3{align-items:stretch}.g3.start{align-items:start}
 .nav .badge{background:rgba(255,255,255,.16);color:#fff}
@@ -588,8 +587,8 @@ details.dsec:not([open])>summary>.sh{margin-bottom:0}
 .t .ib{border:0;box-shadow:none;background:transparent;color:var(--muted)}
 .t .ib:hover{color:var(--text);background:var(--hover)}
 .tq,.fsel,.lsel{border:2px solid var(--navy);box-shadow:inset 0 -2px 0 var(--lip)}
-[data-theme=dark] .tq,[data-theme=dark] .fsel,[data-theme=dark] .lsel,[data-theme=dark] .tabs,[data-theme=dark] .seg3,[data-theme=dark] .viewsw,[data-theme=dark] .ab-seg{border-color:var(--line-2)}
-[data-theme=dark] .tabs button+button,[data-theme=dark] .seg3 button+button,[data-theme=dark] .viewsw button+button,[data-theme=dark] .ab-seg button+button{border-left-color:var(--line-2)}
+[data-theme=dark] .tq,[data-theme=dark] .fsel,[data-theme=dark] .lsel,[data-theme=dark] .seg3,[data-theme=dark] .viewsw,[data-theme=dark] .ab-seg{border-color:var(--line-2)}
+[data-theme=dark] .seg3 button+button,[data-theme=dark] .viewsw button+button,[data-theme=dark] .ab-seg button+button{border-left-color:var(--line-2)}
 .trow .tw small{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .blk .tg-h{margin:2px 0 2px}
 .blk .tg-h~.tg-h{margin-top:12px;padding-top:10px;border-top:1.5px solid var(--line)}
@@ -996,7 +995,7 @@ p.wz-demo code{background:var(--well);border-radius:6px;padding:3px 8px;font-wei
 .fxrow select{border-radius:var(--r-sm);background:var(--card);font-weight:700}
 .fxhint{font-weight:700}
 /* dark theme: the teal is light there, so text on a selected segment or chip is dark (white was 2.35:1) */
-[data-theme=dark] .fchip.on,[data-theme=dark] .regtabs button.on,[data-theme=dark] .viewsw button.on,[data-theme=dark] .tabs button.on,[data-theme=dark] .ab-seg button.on,[data-theme=dark] .seg3 button.on.keep{color:#06222A}
+[data-theme=dark] .fchip.on,[data-theme=dark] .regtabs button.on,[data-theme=dark] .viewsw button.on,[data-theme=dark] .ab-seg button.on,[data-theme=dark] .seg3 button.on.keep{color:#06222A}
 .mini li.dir{display:grid;grid-template-columns:1fr;justify-items:start;gap:4px}
 .mini li.dir .dirpath{margin:0}
 .mini li.dir{grid-template-columns:minmax(0,1fr)}
@@ -1081,8 +1080,8 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 @media (max-width:560px){
   .sh{flex-wrap:wrap}
   .sh h2{white-space:normal;min-width:0}
-  .sh .tabs{margin-left:0;flex:1 1 100%}
-  .sh .tabs button{flex:1 1 0;white-space:nowrap}
+  .sh .utabs{margin-left:0;flex:1 1 100%}
+  .sh .utabs button{flex:1 1 0;justify-content:center;white-space:nowrap}
   .search kbd{display:none}
   .viewsw{max-width:100%}
   .viewsw button{flex:1 1 auto}

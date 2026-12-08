@@ -22,8 +22,8 @@ const ROLES = {
   '.btn.quiet': ['--h-btn-link', '--px-btn-link'],
   '.btn.txt': ['--h-btn-link', '--px-btn-link'],
   '.linkbtn': ['--h-btn-link'],
-  '.tabs': ['--h-seg'], '.viewsw': ['--h-seg'], '.seg3': ['--h-seg'], '.ab-seg': ['--h-seg'],
-  '.tabs button': ['--h-seg', '--fs-seg', '--px-seg'], '.viewsw button': ['--h-seg', '--fs-seg', '--px-seg'], '.seg3 button': ['--h-seg', '--fs-seg', '--px-seg'], '.ab-seg button': ['--h-seg', '--fs-seg', '--px-seg'],
+  '.viewsw': ['--h-seg'], '.seg3': ['--h-seg'], '.ab-seg': ['--h-seg'],
+  '.utabs button': ['--h-seg', '--fs-seg', '--px-seg'], '.viewsw button': ['--h-seg', '--fs-seg', '--px-seg'], '.seg3 button': ['--h-seg', '--fs-seg', '--px-seg'], '.ab-seg button': ['--h-seg', '--fs-seg', '--px-seg'],
   '.fsel': ['--h-select', '--fs-select', '--px-select'], '.lsel': ['--h-select', '--fs-select', '--px-select'],
   '.tq': ['--h-search', '--fs-select', '--px-select'],
   '.ib': ['--h-ib', '--fs-ib'], '.x': ['--h-ib', '--fs-ib'],
@@ -41,7 +41,7 @@ test('the main role rules read their tokens', () => {
 });
 
 test('no rule gives a role element its own height or font size', () => {
-  const roleLast = new Set(['.chip', '.cnt', '.fchip', '.btn', '.ib', '.tq', '.fsel', '.lsel', '.tabs', '.viewsw', '.seg3', '.ab-seg', '.linkbtn', '.gchip']);
+  const roleLast = new Set(['.chip', '.cnt', '.fchip', '.btn', '.ib', '.tq', '.fsel', '.lsel', '.viewsw', '.seg3', '.ab-seg', '.linkbtn', '.gchip']);
   const bad = [];
   for (const r of rules) {
     const m = /(?:^|;)\s*(height|font-size)\s*:\s*([^;}]+)/g; let x;
@@ -64,4 +64,17 @@ test('colour carries status or group only: the AI card has no "recommended" lip 
 
 test('network logos sit on a light tile in the dark theme', () => {
   assert.ok(rules.some((r) => r.sels.includes('[data-theme=dark] .card-chip img') && /background:#fff/.test(r.body)));
+});
+
+test('a view switch is the .utabs tab component; the boxed segment is only for choices that change data, layout or settings', () => {
+  const dir = new URL('../ui/', import.meta.url);
+  const files = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = new URL(e.name + (e.isDirectory() ? '/' : ''), d); if (e.isDirectory()) walk(p); else if (e.name.endsWith('.js')) files.push(p); } };
+  walk(dir);
+  for (const f of files) assert.ok(!/class="tabs"/.test(fs.readFileSync(f, 'utf8')), 'no boxed .tabs in ' + f.pathname);
+  assert.ok(!css.includes('.tabs{') && !/(^|[,\s])\.tabs\b/.test(css.replace(/\.(reg|u)tabs/g, '')), 'no dead .tabs rule');
+  const arrange = fs.readFileSync(new URL('../ui/arrange.js', import.meta.url), 'utf8'), chips = fs.readFileSync(new URL('../ui/lib/chips.js', import.meta.url), 'utf8');
+  assert.ok(arrange.includes('class="ab-seg"') && chips.includes('class="seg3"'));
+  assert.ok(rules.some((r) => r.sels.includes('.seg3') && r.sels.includes('.ab-seg')), 'seg3 and ab-seg share one box rule');
+  assert.ok(rules.some((r) => r.sels.includes('.seg3 button') && r.sels.includes('.ab-seg button')), 'seg3 and ab-seg share one button rule');
 });
