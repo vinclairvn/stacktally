@@ -51,10 +51,19 @@ export function todoGroups() {
       '<button class="btn sm keep" data-act="decide" data-ref="subscriptions:' + h(s.id) + '" data-v="keep" data-for="' + day + '">' + tr('seg.keep') + '</button><button class="btn sm dropb" data-act="decide" data-ref="subscriptions:' + h(s.id) + '" data-v="drop" data-for="' + day + '">' + tr('seg.drop') + '</button>' + open, 'subscriptions:' + s.id));
   });
   out.push({ k: 'trials', title: tr('todo.g.trials'), icon: 'cal', tone: trialRed ? 'red' : 'amber', items: trials });
+  // C3: plans and domains whose price went up; "Got it" keeps the date of the rise on the record so it stops showing (a later rise shows again)
   var rises = core.priceRises(S.db, t).map(function (x) {
-    return row(logoOf('subscriptions', x.sub), h(x.sub.name), h(tr('todo.price_up', { old: fmtMoney(x.old), new: fmtMoney(x.new), pct: x.percent, date: fmtDate(x.at) })), extBtn(subUrl(x.sub), tr('todo.open_page')), 'subscriptions:' + x.sub.id);
+    var pv = x.c === 'domains' ? get('providers', x.rec.registrarId) : null, ref = x.c + ':' + x.rec.id;
+    return row(logoOf(x.c, x.rec), h(x.rec.name), h(tr('todo.price_up', { old: fmtMoney(x.old), new: fmtMoney(x.new), pct: x.percent, date: fmtDate(x.at) })),
+      '<button class="btn sm" data-act="rise-seen" data-ref="' + h(ref) + '">' + tr('c5.got_it') + '</button>' + extBtn(x.c === 'domains' ? pv && pv.billingUrl : subUrl(x.rec), tr('todo.open_page')), ref);
   });
   out.push({ k: 'priceup', title: tr('todo.g.price_up'), icon: 'trend', tone: 'amber', items: rises });
+  // C5: a bank charge dated after the plan was canceled (red: money has left that you did not expect)
+  var after = core.chargedAfterCancel(S.db, t).map(function (x) {
+    return row(logoOf('subscriptions', x.sub), h(x.sub.name), h(tr('c5.after_sub', { amount: x.money ? fmtMoney(x.money) : '—', date: fmtDate(x.at), since: fmtDate(x.cancelAt) })) + (x.matched ? '' : ' · ' + h(tr('c5.after_guess'))),
+      '<button class="btn sm" data-open="transactions:' + h(x.txn.id) + '">' + tr('c5.open_txn') + '</button>' + extBtn(subUrl(x.sub), tr('todo.open_page')), 'subscriptions:' + x.sub.id);
+  });
+  out.push({ k: 'aftercancel', title: tr('c5.g.after_cancel'), icon: 'alert', tone: 'red', items: after });
   var risks = riskRows(true), riskRed = core.concentrationRisks(S.db, t, S.info || {}).some(function (r) { return r.level === 'red'; });
   out.push({ k: 'risk', title: tr('todo.g.risk'), icon: 'alert', tone: riskRed ? 'red' : 'amber', items: risks });
   out.push({ k: 'mine', title: tr('todo.g.mine'), icon: 'check', tone: 'amber', items: off.concat(mine) });

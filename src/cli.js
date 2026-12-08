@@ -165,7 +165,10 @@ async function main(argv) {
   }
   if (cmd === 'risks') {
     const r = core.concentrationRisks(db, now, workspaceInfo(dir));
-    return say(r.map((x) => ({ kind: x.kind, level: x.level, n: x.n || null })), r.map((x) => `${x.level.toUpperCase().padEnd(6)} ${x.kind}${x.n ? ' ×' + x.n : ''}${x.email ? ' ' + x.email.address : ''}${x.pm ? ' ' + x.pm.label : ''}`).join('\n') || t('noRisks'));
+    const ac = core.chargedAfterCancel(db, now).map((x) => ({ kind: 'charged_after_cancel', level: 'red', n: 1, plan: x.sub.name, txn: x.txn.id, at: x.at, money: x.money, matched: x.matched }));
+    const lines = r.map((x) => `${x.level.toUpperCase().padEnd(6)} ${x.kind}${x.n ? ' ×' + x.n : ''}${x.email ? ' ' + x.email.address : ''}${x.pm ? ' ' + x.pm.label : ''}`);
+    ac.forEach((x) => lines.push('RED    ' + t('riskAfterCancel', { plan: x.plan, date: fmtT(x.at).slice(0, 10), amount: x.money ? x.money.amount + ' ' + x.money.currency : '—', txn: x.txn })));
+    return say(r.map((x) => ({ kind: x.kind, level: x.level, n: x.n || null })).concat(ac), lines.join('\n') || t('noRisks'));
   }
   if (cmd === 'summary') {
     const ix = core.index(db), p = core.vn(now), rec = core.recurring(db), f = core.forecastMonth(db, p.y, p.m, now);
@@ -175,14 +178,15 @@ async function main(argv) {
       return { who: em ? em.address : x.handle || x.id, state: s.state, pct: s.pct, resetAt: s.resetAt };
     });
     const due = core.renewals(db, now, now + 30 * core.DAY).map((e) => ({ at: e.at, kind: e.kind, name: e.sub ? e.sub.name : e.domain.name, money: e.money || e.after || null, amount: e.amount != null ? e.amount : e.afterAmount }));
-    const rises = core.priceRises(db, now).map((x) => ({ plan: x.sub.name, old: x.old, new: x.new, percent: x.percent, at: x.at, source: x.source }));
-    const risks = core.concentrationRisks(db, now, workspaceInfo(dir)).filter((x) => x.level !== 'info');
-    const obj = { revision: db.meta.revision, usage, claude, due30: due, priceRises: rises, currency: cur, month: { spent: f.actual, spentUnknown: f.actualUnknown, forecast: f.total, forecastUnknown: f.unknown, partial: f.partial, recurringMonthly: rec.monthly, recurringUnknown: rec.unknown }, verify: core.verificationQueue(db, now).length, risks: risks.map((x) => x.kind) };
+    const rises = core.priceRises(db, now).map((x) => ({ plan: x.rec.name, kind: x.c === 'domains' ? 'domain' : 'plan', old: x.old, new: x.new, percent: x.percent, at: x.at, source: x.source }));
+    const after = core.chargedAfterCancel(db, now), risks = core.concentrationRisks(db, now, workspaceInfo(dir)).filter((x) => x.level !== 'info');
+    const obj = { revision: db.meta.revision, usage, claude, due30: due, priceRises: rises, chargedAfterCancel: after.map((x) => ({ plan: x.sub.name, txn: x.txn.id, at: x.at, money: x.money, matched: x.matched })), currency: cur, month: { spent: f.actual, spentUnknown: f.actualUnknown, forecast: f.total, forecastUnknown: f.unknown, partial: f.partial, recurringMonthly: rec.monthly, recurringUnknown: rec.unknown }, verify: core.verificationQueue(db, now).length, risks: risks.map((x) => x.kind) };
     if (json) return console.log(JSON.stringify(obj, null, 2));
     console.log(t('sumHead', { rev: db.meta.revision, time: fmtT(now) }));
     if (usage.length) { console.log('\n' + t('sumClaude')); usage.forEach((c) => console.log(`  ${(c.provider ? c.provider + ' ' : '') + c.who}`.padEnd(40) + ` ${c.state.padEnd(8)} ${c.pct != null ? c.pct + '%' : '  '} reset ${fmtT(c.resetAt)}`)); }
     console.log('\n' + t('sumDue')); due.forEach((e) => console.log(`  ${fmtT(e.at).slice(0, 10)} ${e.kind.padEnd(16)} ${e.name.padEnd(30)} ${e.money ? e.money.amount + ' ' + e.money.currency : '—'} ≈ ${money(e.amount)}`));
     if (rises.length) { console.log('\n' + t('sumPriceUp', { d: core.PRICE_RISE_DAYS })); rises.forEach((x) => console.log('  ' + t('sumPriceUpRow', { name: x.plan, old: x.old.amount + ' ' + x.old.currency, new: x.new.amount + ' ' + x.new.currency, pct: x.percent, date: fmtT(x.at).slice(0, 10) }))); }
+    if (after.length) { console.log('\n' + t('sumAfterCancel')); after.forEach((x) => console.log('  ' + t('riskAfterCancel', { plan: x.sub.name, date: fmtT(x.at).slice(0, 10), amount: x.money ? x.money.amount + ' ' + x.money.currency : '—', txn: x.txn.id }))); }
     const net = (amount, unknown) => f.partial ? t('sumPartial', { amount: money(amount) }) : (unknown ? '≥ ' : '') + money(amount);
     console.log('\n' + t('sumMonth', { m: p.m, spent: net(f.actual, f.actualUnknown), forecast: net(f.total, f.unknown), rec: (rec.unknown ? '≥ ' : '') + money(rec.monthly) }) + (rec.unknown ? t('sumUnknown', { n: rec.unknown }) : ''));
     console.log(t('sumVerify', { n: obj.verify, r: risks.length }));

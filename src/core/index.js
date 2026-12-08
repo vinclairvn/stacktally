@@ -95,7 +95,9 @@ var core = (function () {
     return { groups: inf, custom: [], inferred: true, hidden: TRACK_GROUPS.filter(function (g) { return inf.indexOf(g) < 0; }) };
   }
   function groupOn(db, g) { return trackingOf(db).groups.indexOf(g) >= 0; }
-  var SETTINGS_SPEC = { lang: { enums: ['en', 'vi'] }, reportCurrency: { pattern: CURRENCY_RE, allowed: 'AAA (ISO 4217)' }, ui: { check: checkUiSetting, allowed: '{ layout: { page: [{ id, w: 1|2|3, hidden }] } }' } };
+  // notSubscriptions = merchant keys (see recurringSuspects) the owner said are not subscriptions.
+  function checkNotSubs(v) { return Array.isArray(v) && v.length <= 500 && v.every(function (k) { return typeof k === 'string' && k.length > 0 && k.length <= 60 && /^[a-z0-9 ]+$/.test(k); }); }
+  var SETTINGS_SPEC = { notSubscriptions: { check: checkNotSubs, allowed: '[merchant key, ...] (lower-case letters, digits and spaces)' }, lang: { enums: ['en', 'vi'] }, reportCurrency: { pattern: CURRENCY_RE, allowed: 'AAA (ISO 4217)' }, ui: { check: checkUiSetting, allowed: '{ layout: { page: [{ id, w: 1|2|3, hidden }] } }' } };
   var COLLECTIONS = Object.keys(SPEC);
   var META_STATUS = ['verified', 'unverified', 'inferred', 'superseded'];
 
@@ -436,7 +438,7 @@ var core = (function () {
         });
         if (r.renewDecision != null && (c !== 'subscriptions' && c !== 'domains' || typeof r.renewDecision !== 'object' || ['keep', 'drop'].indexOf(r.renewDecision.value) < 0 || parseT(r.renewDecision.for) == null)) errors.push(issue('bad_renew_decision', at));
         if (c === 'transactions' && r.last4Snapshot != null && !/^\d{4}$/.test(String(r.last4Snapshot))) errors.push(issue('bad_last4', at, { field: 'last4Snapshot' }));
-        ['nextRenewalAt', 'cancelsAt', 'trialEndsAt', 'expiresAt', 'autoRenewAt', 'registeredAt', 'observedAt', 'postedAt', 'txnAt', 'date', 'at', 'capturedAt'].forEach(function (f) {
+        ['nextRenewalAt', 'cancelsAt', 'trialEndsAt', 'priceRiseSeenAt', 'expiresAt', 'autoRenewAt', 'registeredAt', 'observedAt', 'postedAt', 'txnAt', 'date', 'at', 'capturedAt'].forEach(function (f) {
           if (r[f] != null && parseT(r[f]) == null) errors.push(issue('bad_date', at, { field: f }));
         });
       });
@@ -968,11 +970,11 @@ var core = (function () {
     if (s.status === 'canceling' || s.autoRenew === false) set.autoRenew = true;
     return { ok: true, ops: [{ op: 'upsert', c: 'subscriptions', id: s.id, set: set, ev: opts.ev, fieldStatus: { status: 'verified' }, note: opts.note }] };
   }
-  // The ops that put every record these ops touched back as it is in dbBefore (for "Undo"). Settings ops are not undone.
+  // The ops that put every record and setting these ops touched back as it is in dbBefore (for "Undo").
   function invertOps(dbBefore, ops) {
     var work = clone(dbBefore), out = [];
     (ops || []).forEach(function (op) {
-      if (op.op === 'setting') return;
+      if (op.op === 'setting') { var sv = (work.settings || {})[op.key]; out.unshift({ op: 'setting', key: op.key, value: sv === undefined ? null : clone(sv) }); work = applyOps(work, [op], 'undo').db; return; }
       var cur = (work[op.c] || []).filter(function (r) { return r.id === op.id; })[0];
       if (op.op === 'delete') { if (cur) { var all = {}; Object.keys(cur).forEach(function (f) { if (f !== 'id' && f !== '_meta') all[f] = clone(cur[f]); }); out.unshift({ op: 'upsert', c: op.c, id: op.id, set: all, status: cur._meta && cur._meta.status }); } }
       else if (!cur) out.unshift({ op: 'delete', c: op.c, id: op.id });
@@ -1143,8 +1145,8 @@ var core = (function () {
   // ---------- calendar export (RFC 5545) ----------
   // One VCALENDAR as text: every live plan and every domain with a date is one all-day event that repeats with its cycle. Only plan or domain name,
   // provider, amount and date go in; no account, email or card data. opts: { version, nowMs, locale, t } where t(key, params) gives the event
-  // wording (keys ics.renews, ics.trial_ends, ics.ends, ics.domain_renews, ics.domain_expires; English when t is missing or does not know a key).
-  var ICS_EN = { 'ics.renews': '{name} renews', 'ics.trial_ends': '{name} trial ends', 'ics.ends': '{name} ends', 'ics.domain_renews': '{name} renews', 'ics.domain_expires': '{name} expires' };
+  // wording (keys ics.renews, ics.trial_ends, ics.trial_then, ics.per_<cycle>, ics.ends, ics.domain_renews, ics.domain_expires; English when t is missing or does not know a key).
+  var ICS_EN = { 'ics.renews': '{name} renews', 'ics.trial_ends': '{name} trial ends', 'ics.ends': '{name} ends', 'ics.domain_renews': '{name} renews', 'ics.domain_expires': '{name} expires', 'ics.trial_then': '{name} trial ends · then {amount}', 'ics.per_weekly': '/wk', 'ics.per_monthly': '/mo', 'ics.per_quarterly': '/qtr', 'ics.per_yearly': '/yr' };
   function icsEscape(s) { return String(s == null ? '' : s).replace(/\r\n|\r|\n/g, '\n').replace(/[\\;,]/g, function (c) { return '\\' + c; }).replace(/\n/g, '\\n'); }
   // Fold a content line at 75 octets (UTF-8), never inside a character; each continuation line starts with one space.
   function icsFold(line) {
@@ -1160,7 +1162,7 @@ var core = (function () {
   function toICS(db, opts) {
     opts = opts || {};
     var ix = index(db), rc = reportCurrencyOf(db), nowMs = opts.nowMs == null ? Date.now() : opts.nowMs, T = typeof opts.t === 'function' ? opts.t : null;
-    function say(key, name) { var v = T ? T(key, { name: name }) : key; return (v && v !== key ? v : ICS_EN[key]).replace('{name}', name); }
+    function say(key, name, extra) { var p = Object.assign({ name: name }, extra), v = T ? T(key, p) : key, out = (v && v !== key ? v : ICS_EN[key]).replace('{name}', name); Object.keys(extra || {}).forEach(function (k) { out = out.replace('{' + k + '}', extra[k]); }); return out; }
     function z(n) { return (n < 10 ? '0' : '') + n; }
     function ymd(ms) { return dayKey(ms).replace(/-/g, ''); }
     function nextDay(ms) { var p = vn(ms); return ymd(fromVN(p.y, p.m, p.d + 1)); }
@@ -1208,6 +1210,13 @@ var core = (function () {
       if (s.status === 'canceling') {
         var end = stop != null ? stop : next;
         if (end != null) event(s.id, end, say('ics.ends', name), descr, '', days, name, false);
+        return;
+      }
+      // a trial is one event on the day the trial ends (not the plan's next charge), with the price after it when someone has said what it is
+      if (s.status === 'trial' && parseT(s.trialEndsAt) != null) {
+        var after = histMoney(s.expectedRenewal || s.price), per = after && ICS_EN['ics.per_' + s.cycle] ? say('ics.per_' + s.cycle, name) : '', at0 = amountText(after, s.priceVaries === true);
+        var ttl = at0 ? say('ics.trial_then', name, { amount: at0 + per }) : say('ics.trial_ends', name);
+        event(s.id, parseT(s.trialEndsAt), ttl, descr, '', days, ttl, false);
         return;
       }
       if (next == null) return;
@@ -1281,46 +1290,52 @@ var core = (function () {
   // The history of a plan's price is read from what is already stored, nothing new is kept: the audit log (every change of price or
   // expectedRenewal, with the value before it), invoices linked to the plan, and bank charges linked to the plan. Points are
   // { at (ms), amount, currency, source: 'audit' | 'invoice' | 'charge' | 'plan', ref }, oldest first; a point that repeats the price before it is dropped.
+  // A domain has the same history from the audit log of its renewalPrice only (a registration or transfer charge is not the renewal price).
   var PRICE_RISE_DAYS = 60;
   function histMoney(m) { return m && typeof m === 'object' && typeof m.amount === 'number' && isFinite(m.amount) && m.amount > 0 && typeof m.currency === 'string' && CURRENCY_RE.test(m.currency) ? { amount: m.amount, currency: m.currency } : null; }
-  function priceHistory(db, subId) {
-    var s = (db.subscriptions || []).find(function (x) { return x.id === subId; }), pts = [], touched = [];
+  function priceHistory(db, id) {
+    var isDom = false, s = (db.subscriptions || []).find(function (x) { return x.id === id; }), pts = [], touched = [];
+    if (!s) { s = (db.domains || []).find(function (x) { return x.id === id; }); isDom = true; }
     if (!s) return [];
     function add(at, m, source, ref) { if (at != null && m) pts.push({ at: at, amount: m.amount, currency: m.currency, source: source, ref: ref || null, n: pts.length }); }
-    var PF = ['price', 'expectedRenewal'];
+    var PF = isDom ? ['renewalPrice'] : ['price', 'expectedRenewal'], entity = isDom ? 'domains' : 'subscriptions';
+    function moneyOf(st) { return histMoney(st.expectedRenewal || st.price || st.renewalPrice); }
     (db.audit || []).forEach(function (e) {
-      if (e.entity !== 'subscriptions' || e.ref !== subId || (e.op !== 'create' && e.op !== 'update') || parseT(e.at) == null) return;
+      if (e.entity !== entity || e.ref !== id || (e.op !== 'create' && e.op !== 'update') || parseT(e.at) == null) return;
       var a = e.after && typeof e.after === 'object' ? e.after : {};
       if (PF.some(function (f) { return f in a; })) touched.push(e);
     });
-    // An entry stores only the fields it changed, so the state after each change is found by walking back from the plan as it is now.
-    var cur = { price: s.price, expectedRenewal: s.expectedRenewal }, after = [], before = [];
+    // An entry stores only the fields it changed, so the state after each change is found by walking back from the record as it is now.
+    var cur = {}, after = [], before = [];
+    PF.forEach(function (f) { cur[f] = s[f]; });
     for (var i = touched.length - 1; i >= 0; i--) {
       var bf = touched[i].before && typeof touched[i].before === 'object' ? touched[i].before : {};
-      after[i] = { price: cur.price, expectedRenewal: cur.expectedRenewal };
+      after[i] = clone(cur);
       PF.forEach(function (f) { if (f in bf) cur[f] = bf[f]; else if (f in (touched[i].after || {})) cur[f] = null; });
-      before[i] = { price: cur.price, expectedRenewal: cur.expectedRenewal };
+      before[i] = clone(cur);
     }
     touched.forEach(function (e, k) {
       var at = parseT(e.at);
       if (k === 0) { // what stood before the first change is the oldest point we know (dated by when the record was first captured)
         var cap = s._meta ? parseT(s._meta.capturedAt) : null;
-        add(cap != null && cap < at ? cap : at, histMoney(before[0].expectedRenewal || before[0].price), 'audit', e.id);
+        add(cap != null && cap < at ? cap : at, moneyOf(before[0]), 'audit', e.id);
       }
-      add(at, histMoney(after[k].expectedRenewal || after[k].price), 'audit', e.id);
+      add(at, moneyOf(after[k]), 'audit', e.id);
     });
     var covered = {};
-    db.transactions.forEach(function (t) {
-      if (t.invoiceId) covered[t.invoiceId] = 1;
-      if (t.subscriptionId === subId && t.type === 'charge' && t.markedPaid !== true) add(txnTime(t), histMoney(t.original), 'charge', t.id);
-    });
-    db.invoices.forEach(function (iv) {
-      if (iv.subscriptionId !== subId || iv.transactionId || covered[iv.id] || ['failed', 'refunded', 'void'].indexOf(iv.status) >= 0) return;
-      add(parseT(iv.date), histMoney(iv.total), 'invoice', iv.id);
-    });
-    // no audit entry ever touched the price (data that came in another way): the price on the plan today is the newest point
+    if (!isDom) {
+      db.transactions.forEach(function (t) {
+        if (t.invoiceId) covered[t.invoiceId] = 1;
+        if (t.subscriptionId === id && t.type === 'charge' && t.markedPaid !== true) add(txnTime(t), histMoney(t.original), 'charge', t.id);
+      });
+      db.invoices.forEach(function (iv) {
+        if (iv.subscriptionId !== id || iv.transactionId || covered[iv.id] || ['failed', 'refunded', 'void'].indexOf(iv.status) >= 0) return;
+        add(parseT(iv.date), histMoney(iv.total), 'invoice', iv.id);
+      });
+    }
+    // no audit entry ever touched the price (data that came in another way): the price on the record today is the newest point
     if (!touched.length) {
-      var m = histMoney(s.expectedRenewal || s.price), f = s._meta && s._meta.fields && (s._meta.fields.expectedRenewal || s._meta.fields.price);
+      var m = moneyOf(s), f = s._meta && s._meta.fields && (s._meta.fields.expectedRenewal || s._meta.fields.price || s._meta.fields.renewalPrice);
       add(f && parseT(f.at) != null ? parseT(f.at) : s._meta ? (parseT(s._meta.verifiedAt) != null ? parseT(s._meta.verifiedAt) : parseT(s._meta.capturedAt)) : null, m, 'plan', s.id);
     }
     pts.sort(function (x, y) { return x.at - y.at || x.n - y.n; });
@@ -1332,17 +1347,115 @@ var core = (function () {
     });
     return out;
   }
-  // Live plans whose newest price is higher than the one before it, in the same currency (a change of currency is not a rise), dated within
-  // the last `days` days (default 60). Newest first: { sub, old, new, percent, at, source }.
-  function priceRises(db, nowMs, days) {
-    var out = [], from = (nowMs == null ? Date.now() : nowMs) - (days == null ? PRICE_RISE_DAYS : days) * DAY;
-    db.subscriptions.forEach(function (s) {
-      if (['active', 'trial'].indexOf(s.status) < 0) return;
-      var h = priceHistory(db, s.id), b = h[h.length - 1], a = h[h.length - 2];
+  // Live plans (active, trial) and active domains (not paid through a plan) whose newest price is higher than the one before it, in the same currency
+  // (a change of currency is not a rise), dated within the last `days` days (default 60). Newest first:
+  // { c: 'subscriptions' | 'domains', rec, sub (plans) | domain (domains), old, new, percent, at, source }.
+  // A rise the owner dismissed ("Got it": record.priceRiseSeenAt on or after the date of the rise) is left out unless `all` is true; a newer rise shows again.
+  function priceRises(db, nowMs, days, all) {
+    var out = [], from = (nowMs == null ? Date.now() : nowMs) - (days == null ? PRICE_RISE_DAYS : days) * DAY, ix = index(db);
+    function check(c, rec) {
+      var h = priceHistory(db, rec.id), b = h[h.length - 1], a = h[h.length - 2];
       if (!a || a.currency !== b.currency || !(b.amount > a.amount) || b.at < from) return;
-      out.push({ sub: s, old: { amount: a.amount, currency: a.currency }, new: { amount: b.amount, currency: b.currency }, percent: Math.round((b.amount / a.amount - 1) * 1000) / 10, at: b.at, source: b.source });
+      var seen = parseT(rec.priceRiseSeenAt); if (!all && seen != null && b.at - seen < 60000) return;
+      var item = { c: c, rec: rec, old: { amount: a.amount, currency: a.currency }, new: { amount: b.amount, currency: b.currency }, percent: Math.round((b.amount / a.amount - 1) * 1000) / 10, at: b.at, source: b.source };
+      item[c === 'domains' ? 'domain' : 'sub'] = rec; out.push(item);
+    }
+    db.subscriptions.forEach(function (s) { if (['active', 'trial'].indexOf(s.status) >= 0) check('subscriptions', s); });
+    (db.domains || []).forEach(function (d) { if (d.status === 'active' && !billedByPlan(ix, d)) check('domains', d); });
+    return out.sort(function (x, y) { return y.at - x.at; });
+  }
+  // "Got it" on a price rise: stores the date of the rise on the record (priceRiseSeenAt) so it stops showing; a later rise shows again.
+  // Builds ops, writes nothing. opts: { nowMs, ev, note }. Returns { ok:true, ops, rise } or { ok:false, error: 'no_rise' }.
+  function priceRiseSeenOps(db, c, id, opts) {
+    opts = opts || {};
+    var r = priceRises(db, opts.nowMs, Infinity, true).filter(function (x) { return x.c === c && x.rec.id === id; })[0];
+    if (!r) return { ok: false, error: 'no_rise' };
+    return { ok: true, rise: r, ops: [{ op: 'upsert', c: c, id: id, set: { priceRiseSeenAt: isoVN(r.at) }, ev: opts.ev, note: opts.note }] };
+  }
+
+  // ---------- charged after cancel (C5) ----------
+  // A plan that is canceled (or canceling, once its end date has passed) and a bank charge after that date. The cancel date is cancelsAt; a canceled plan with no
+  // cancelsAt uses the day the status was last recorded as canceled in the audit log; with neither it is unknown and nothing is flagged (never guessed).
+  // A charge counts when it is a bank charge (not a "Paid" entry) dated more than 2 days after that date: either linked to the plan, or still unlinked but
+  // matchCandidates puts that plan first with a score of at least CANCEL_SUGGEST_SCORE and the merchant words agree. A refunded or disputed charge is left out.
+  // Returns { sub, txn, at, money, amount, cancelAt, matched, score }, newest first; `days` (default 90) is how far back a charge is looked at.
+  var CANCEL_GRACE_DAYS = 2, CANCEL_SUGGEST_SCORE = 70, CANCEL_LOOKBACK_DAYS = 90;
+  function cancelDateOf(db, s) {
+    var c = parseT(s.cancelsAt); if (c != null) return c;
+    if (s.status !== 'canceled') return null;
+    var at = null;
+    (db.audit || []).forEach(function (e) { if (e.entity === 'subscriptions' && e.ref === s.id && (e.op === 'create' || e.op === 'update') && e.after && e.after.status === 'canceled' && parseT(e.at) != null) at = parseT(e.at); });
+    return at;
+  }
+  function chargedAfterCancel(db, nowMs, days) {
+    nowMs = nowMs == null ? Date.now() : nowMs;
+    var from = nowMs - (days == null ? CANCEL_LOOKBACK_DAYS : days) * DAY, out = [], gone = {}, refunded = {}, prep = null;
+    db.subscriptions.forEach(function (s) { if (s.status === 'canceled' || s.status === 'canceling') { var d = cancelDateOf(db, s); if (d != null) gone[s.id] = d; } });
+    if (!Object.keys(gone).length) return out;
+    db.transactions.forEach(function (t) { if (t.type === 'refund' && t.refundOf) refunded[t.refundOf] = 1; });
+    db.transactions.forEach(function (t) {
+      if (t.type !== 'charge' || t.markedPaid === true || ['refunded', 'disputed'].indexOf(t.recon) >= 0 || refunded[t.id]) return;
+      var at = txnTime(t); if (at == null || at < from || at > nowMs) return;
+      var sub = null, score = null;
+      if (t.subscriptionId) { if (gone[t.subscriptionId] == null) return; sub = t.subscriptionId; }
+      else {
+        if (['unmatched', 'possible', 'amount_mismatch', undefined, null].indexOf(t.recon) < 0) return;
+        prep = prep || matchPrep(db);
+        var top = matchCandidates(db, t, prep)[0];
+        if (!top || gone[top.sub.id] == null || top.score < CANCEL_SUGGEST_SCORE || top.why.indexOf('merchant') < 0) return;
+        sub = top.sub.id; score = top.score;
+      }
+      if (at <= gone[sub] + CANCEL_GRACE_DAYS * DAY) return;
+      var m = t.original && typeof t.original.amount === 'number' ? t.original : t.chargedVND != null ? { amount: t.chargedVND, currency: 'VND' } : null;
+      out.push({ sub: db.subscriptions.filter(function (x) { return x.id === sub; })[0], txn: t, at: at, money: m, amount: txnAmount(db, t).amount, cancelAt: gone[sub], matched: score == null, score: score });
     });
     return out.sort(function (x, y) { return y.at - x.at; });
+  }
+
+  // ---------- forgotten recurring charges (C5) ----------
+  // Bank charges that no plan owns (no plan, domain or invoice link, not a "Paid" entry, still unmatched) and that repeat like a subscription: the same merchant,
+  // at least 3 times, spaced like a week (5-9 days), a month (27-34) or a year (350-380) all the way through, with amounts within 15% of the median, and the
+  // last one recent (within about two cycles). A merchant that an existing plan already explains (matchCandidates agrees on the merchant) or one the owner
+  // dismissed (settings.notSubscriptions) is left out. Never creates anything. Returns, newest charge first:
+  // { key, merchant, n, cycle, money: { amount, currency } (the latest charge), amount (report currency, median), paymentMethodId, providerId, last (ms), next (ms), txnIds }.
+  var SUSPECT_CYCLES = [{ cycle: 'weekly', lo: 5, hi: 9, typical: 7 }, { cycle: 'monthly', lo: 27, hi: 34, typical: 30 }, { cycle: 'yearly', lo: 350, hi: 380, typical: 365 }];
+  function merchantKey(m) { return tokensOf(m).filter(function (w) { return !/\d/.test(w); }).slice(0, 2).join(' '); }
+  function merchantName(m) { var x = String(m || '').replace(/\s+/g, ' ').trim(); return x && x === x.toUpperCase() ? x.toLowerCase().replace(/(^|[ *\-\/])([a-z])/g, function (_, p, c) { return p + c.toUpperCase(); }) : x; }
+  function recurringSuspects(db, nowMs) {
+    nowMs = nowMs == null ? Date.now() : nowMs;
+    var skip = {}, groups = {}, order = [], out = [], cur = reportCurrencyOf(db), prep = null;
+    ((db.settings || {}).notSubscriptions || []).forEach(function (k) { skip[k] = 1; });
+    db.transactions.forEach(function (t) {
+      if (t.type !== 'charge' || t.subscriptionId || t.domainId || t.invoiceId || t.markedPaid === true || ['unmatched', 'possible', 'amount_mismatch', undefined, null].indexOf(t.recon) < 0) return;
+      var k = merchantKey(t.merchant); if (!k || skip[k] || txnTime(t) == null) return;
+      if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(t);
+    });
+    order.forEach(function (k) {
+      var g = groups[k].slice().sort(function (x, y) { return txnTime(x) - txnTime(y); }); if (g.length < 3) return;
+      var gaps = [], i;
+      for (i = 1; i < g.length; i++) gaps.push((txnTime(g[i]) - txnTime(g[i - 1])) / DAY);
+      var med = gaps.slice().sort(function (x, y) { return x - y; })[Math.floor(gaps.length / 2)];
+      var cy = SUSPECT_CYCLES.filter(function (c) { return med >= c.lo && med <= c.hi; })[0];
+      if (!cy || !gaps.every(function (x) { return x >= cy.lo && x <= cy.hi; })) return;
+      var vals = g.map(function (t) { return txnAmountTo(db, t, cur).amount; });
+      if (vals.some(function (v) { return v == null || !(v > 0); })) return;
+      var mv = vals.slice().sort(function (x, y) { return x - y; })[Math.floor(vals.length / 2)];
+      if (!vals.every(function (v) { return Math.abs(v - mv) <= mv * 0.15; })) return;
+      var lastT = g[g.length - 1], last = txnTime(lastT); if (nowMs - last > cy.typical * 2.2 * DAY || last > nowMs + DAY) return;
+      prep = prep || matchPrep(db);
+      if (g.some(function (t) { var c = matchCandidates(db, t, prep)[0]; return c && c.why.indexOf('merchant') >= 0; })) return;
+      var money = lastT.original && typeof lastT.original.amount === 'number' ? { amount: lastT.original.amount, currency: lastT.original.currency } : lastT.chargedVND != null ? { amount: lastT.chargedVND, currency: 'VND' } : null;
+      var tok = tokensOf(lastT.merchant)[0], prov = (db.providers || []).filter(function (p) { return tok && tokensOf(p.name)[0] === tok; })[0];
+      var pm = g.slice().reverse().filter(function (t) { return t.paymentMethodId; })[0];
+      out.push({ key: k, merchant: merchantName(lastT.merchant), n: g.length, cycle: cy.cycle, money: money, amount: Math.round(mv * 100) / 100, paymentMethodId: pm ? pm.paymentMethodId : null, providerId: prov ? prov.id : null, last: last, next: addCycle(last, cy.cycle, 1), txnIds: g.map(function (t) { return t.id; }) });
+    });
+    return out.sort(function (x, y) { return y.last - x.last; });
+  }
+  // "Not a subscription": remembers the merchant key so it is not offered again. Builds ops. A key already listed gives no ops.
+  function notSubscriptionOps(db, key, opts) {
+    var list = ((db.settings || {}).notSubscriptions || []).slice();
+    if (!key || list.indexOf(key) >= 0) return [];
+    return [{ op: 'setting', key: 'notSubscriptions', value: list.concat([key]), note: opts && opts.note }];
   }
 
   // ---------- trials (C4) ----------
@@ -1393,7 +1506,7 @@ var core = (function () {
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
-    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, priceHistory: priceHistory, priceRises: priceRises, PRICE_RISE_DAYS: PRICE_RISE_DAYS, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
+    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, priceHistory: priceHistory, priceRises: priceRises, priceRiseSeenOps: priceRiseSeenOps, chargedAfterCancel: chargedAfterCancel, recurringSuspects: recurringSuspects, notSubscriptionOps: notSubscriptionOps, PRICE_RISE_DAYS: PRICE_RISE_DAYS, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();
 
 export { core };

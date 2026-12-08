@@ -164,3 +164,80 @@ test('editor: the trial end date is there only while the status is trial', () =>
   assert.match(field(editor()), /display:none/);
   S.modal = null;
 });
+
+// ---------- C3 follow-ups: domain price rises, "Got it", trial calendar event ----------
+const dom = (id, set) => ({ op: 'upsert', c: 'domains', id, set: Object.assign({ name: id.replace('dom_', '') + '.example', status: 'active', registrarId: 'prov_a' }, set), ev: 'ev_t' });
+
+test('priceRises: a domain renewalPrice that went up counts; a domain paid through a plan, or not active, does not', () => {
+  const db = dbAt([
+    [T('2026-09-01'), [dom('dom_up', { renewalPrice: price(10) }), dom('dom_flat', { renewalPrice: price(10) }), dom('dom_old', { status: 'expired', renewalPrice: price(10) }),
+      sub('sub_fee', { price: price(5) }), dom('dom_plan', { renewalPrice: price(10), subscriptionId: 'sub_fee' })]],
+    [T('2026-11-20'), [dom('dom_up', { renewalPrice: price(14) }), dom('dom_old', { status: 'expired', renewalPrice: price(30) }), dom('dom_plan', { renewalPrice: price(20) }), dom('dom_flat', { notes: 'x' })]]
+  ]);
+  const r = core.priceRises(db, T('2026-12-08'));
+  assert.deepEqual(r.map((x) => [x.c, x.rec.id]), [['domains', 'dom_up']]);
+  assert.equal(r[0].domain.id, 'dom_up'); assert.equal(r[0].sub, undefined);
+  assert.deepEqual([r[0].old, r[0].new, r[0].percent, r[0].at], [price(10), price(14), 40, T('2026-11-20')]);
+  assert.deepEqual(core.priceHistory(db, 'dom_up').map((p) => p.amount), [10, 14]);
+  assert.deepEqual(core.priceHistory(db, 'dom_flat').map((p) => p.amount), [10]);
+});
+
+test('priceRiseSeenOps: "Got it" hides that rise on a plan and on a domain, a newer rise shows again, undo brings it back, validate stays ok', () => {
+  let db = dbAt([
+    [T('2026-09-01'), [sub('sub_up', { price: price(10) }), dom('dom_up', { renewalPrice: price(10) })]],
+    [T('2026-11-20'), [sub('sub_up', { price: price(12) }), dom('dom_up', { renewalPrice: price(11) })]]
+  ]);
+  const NOW8 = T('2026-12-08');
+  assert.equal(core.priceRises(db, NOW8).length, 2);
+  const g = core.priceRiseSeenOps(db, 'subscriptions', 'sub_up', { nowMs: NOW8, ev: 'ev_t' });
+  assert.ok(g.ok); assert.equal(g.rise.rec.id, 'sub_up'); assert.equal(g.ops[0].set.priceRiseSeenAt, core.isoVN(T('2026-11-20')));
+  const after = core.applyOps(db, g.ops, 'test', NOW8).db;
+  assert.deepEqual(core.priceRises(after, NOW8).map((x) => x.rec.id), ['dom_up']);
+  assert.equal(core.priceRises(after, NOW8, 60, true).length, 2, 'all = true still lists it');
+  assert.ok(core.validate(after).ok);
+  assert.deepEqual(core.priceHistory(after, 'sub_up').map((p) => p.amount), [10, 12], 'the mark is not a price change');
+  // a newer rise on the same plan is a new alert
+  const later = core.applyOps(after, [sub('sub_up', { price: price(15) })], 'test', T('2026-12-02')).db;
+  assert.deepEqual(core.priceRises(later, NOW8).map((x) => [x.rec.id, x.new.amount]), [['sub_up', 15], ['dom_up', 11]]);
+  // a domain too, then undo
+  const gd = core.priceRiseSeenOps(after, 'domains', 'dom_up', { nowMs: NOW8 });
+  const both = core.applyOps(after, gd.ops, 'test', NOW8).db;
+  assert.equal(core.priceRises(both, NOW8).length, 0);
+  const undone = core.applyOps(both, core.invertOps(after, gd.ops), 'undo', NOW8).db;
+  assert.deepEqual(core.priceRises(undone, NOW8).map((x) => x.rec.id), ['dom_up']);
+  assert.deepEqual(core.priceRiseSeenOps(db, 'subscriptions', 'sub_none', {}), { ok: false, error: 'no_rise' });
+});
+
+test('validate: priceRiseSeenAt must be a real date', () => {
+  const bad = dbAt([[T('2026-12-01'), [sub('sub_s', { priceRiseSeenAt: '2026-02-30' })]]]);
+  assert.ok(core.validate(bad).errors.some((e) => e.code === 'bad_date' && e.params.field === 'priceRiseSeenAt'));
+});
+
+test('Today to-do: a domain price rise is in "Price went up" with "Got it"; the button hides it', () => {
+  setLang('en');
+  const db = dbAt([[NOW - 30 * DAY, [dom('dom_up', { renewalPrice: price(10) })]], [NOW - 3 * DAY, [dom('dom_up', { renewalPrice: price(13) })]]]);
+  S.db = db; S.base = db; S.mode = 'ro'; S.pending = []; S._ix = null; S.todoAll = {}; setReportCurrency('USD');
+  const up = group('priceup');
+  assert.equal(up.items.length, 1); assert.match(up.items[0], /\$10\.00 → \$13\.00 \(\+30%\)/);
+  assert.match(up.items[0], /data-act="rise-seen" data-ref="domains:dom_up">Got it</); assert.match(up.items[0], /data-open="domains:dom_up"/);
+  const g = core.priceRiseSeenOps(db, 'domains', 'dom_up', { nowMs: NOW });
+  S.db = core.applyOps(db, g.ops, 'test', NOW).db;
+  assert.equal(group('priceup').items.length, 0);
+  setLang('vi'); S.db = db; assert.match(group('priceup').items[0], />Đã biết</); setLang('en');
+});
+
+test('toICS: a trial is one event on the day it ends, with the price after it when it is known', () => {
+  const db = dbAt([[T('2026-12-01'), [
+    sub('sub_t', { name: 'Trial Plan', status: 'trial', trialEndsAt: '2026-12-12', nextRenewalAt: '2026-12-20', price: price(20) }),
+    sub('sub_y', { name: 'Yearly Trial', status: 'trial', trialEndsAt: '2026-12-13', cycle: 'yearly', nextRenewalAt: '2027-12-13', expectedRenewal: price(99) }),
+    sub('sub_n', { name: 'Free Trial', status: 'trial', trialEndsAt: '2026-12-14', nextRenewalAt: '2026-12-14' }),
+    sub('sub_o', { name: 'Old Trial', status: 'trial', nextRenewalAt: '2026-12-20', price: price(5) })
+  ]]]);
+  const txt = core.toICS(db, { nowMs: T('2026-12-08') }), ev = (id) => txt.split('BEGIN:VEVENT').find((b) => b.includes('UID:' + id + '@'));
+  assert.match(ev('sub_t'), /DTSTART;VALUE=DATE:20261212/); assert.match(ev('sub_t'), /SUMMARY:Trial Plan trial ends · then \$20\.00\/mo/); assert.doesNotMatch(ev('sub_t'), /RRULE/);
+  assert.match(ev('sub_y'), /DTSTART;VALUE=DATE:20261213/); assert.match(ev('sub_y'), /SUMMARY:Yearly Trial trial ends · then \$99\.00\/yr/);
+  assert.match(ev('sub_n'), /SUMMARY:Free Trial trial ends\r?\n/); assert.match(ev('sub_n'), /DTSTART;VALUE=DATE:20261214/);
+  assert.match(ev('sub_o'), /DTSTART;VALUE=DATE:20261220/, 'a trial with no end date keeps the old event on the next charge');
+  const t = (k, p) => ({ 'ics.trial_then': '{name} hết dùng thử · sau đó {amount}', 'ics.per_monthly': '/tháng' }[k] || k).replace('{name}', p.name).replace('{amount}', p.amount || '');
+  assert.match(core.toICS(db, { nowMs: T('2026-12-08'), t }), /SUMMARY:Trial Plan hết dùng thử · sau đó \$20\.00\/tháng/);
+});
