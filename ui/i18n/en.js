@@ -1494,5 +1494,14 @@ export default {
   // review-022
   'undo.changed': 'Changed since — undo skipped',
   'bk.changed': 'The workspace changed. Review the reloaded data and confirm again.',
-  'j5.save_counts': '{done} saved, {pending} awaiting confirmation, {remaining} remaining.'
+  'j5.save_counts': '{done} saved, {pending} awaiting confirmation, {remaining} remaining.',
+  // calendar-past
+  'cal.paid_month': 'Paid in {month}',
+  'cal.paid_so_far': 'Paid so far',
+  'cal.n_paid.one': '{n} payment',
+  'cal.n_paid.other': '{n} payments',
+  'cal.paid_on': 'Payments on {date}',
+  'cal.activity_on': 'Activity on {date}',
+  'cal.empty_day': 'Nothing on {date}.',
+  'cal.next_charge_day': 'Nothing on {date}. Next: {next}'
 };

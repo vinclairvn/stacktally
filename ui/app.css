@@ -1249,3 +1249,12 @@ button.cal-d:hover{background:var(--hover)}
   .cal-more{line-height:22px}
   .cal-mk{width:22px;height:22px}.cal-mk .ic{width:13px;height:13px}
 }
+
+/* calendar-past */
+.cal-body{align-items:start}
+.cal-body.cal-single{grid-template-columns:minmax(0,1fr)}
+.cal-single .cal-side{border-left:0;padding-left:0}
+.cal-nav[aria-disabled=true],.cal-today[aria-disabled=true]{opacity:.4;cursor:default}
+.cal-paid{position:relative;display:inline-flex}
+.cal-paid .ic{position:absolute;right:0;bottom:0;width:11px;height:11px;border-radius:50%;background:var(--card);color:var(--green)}
+.cal-foot+.cal-foot{margin-top:0;padding-top:6px;border-top:0}

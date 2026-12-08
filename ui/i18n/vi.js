@@ -1494,5 +1494,14 @@ export default {
   // review-022
   'undo.changed': 'Dữ liệu đã thay đổi nên không thể hoàn tác.',
   'bk.changed': 'Dữ liệu đã thay đổi. Bạn hãy kiểm tra dữ liệu vừa tải lại và xác nhận lần nữa.',
-  'j5.save_counts': 'Đã lưu {done} dòng, {pending} dòng đang chờ xác nhận, còn {remaining} dòng.'
+  'j5.save_counts': 'Đã lưu {done} dòng, {pending} dòng đang chờ xác nhận, còn {remaining} dòng.',
+  // calendar-past
+  'cal.paid_month': 'Đã trả {month}',
+  'cal.paid_so_far': 'Đã trả trong tháng này',
+  'cal.n_paid.one': '{n} khoản đã trả',
+  'cal.n_paid.other': '{n} khoản đã trả',
+  'cal.paid_on': 'Các khoản đã trả vào {date}',
+  'cal.activity_on': 'Các khoản trong ngày {date}',
+  'cal.empty_day': 'Không có khoản nào vào {date}.',
+  'cal.next_charge_day': 'Không có khoản nào vào {date}. Ngày thu tiếp theo: {next}'
 };

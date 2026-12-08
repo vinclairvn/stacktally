@@ -5,6 +5,7 @@ import { dateGroups } from '../lib/dategroups.js';
 import { blk, h, ic, kpi, lrow, okLine, pageHead, sectionHead, shLink } from '../lib/dom.js';
 import { approx, fmtDate, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
+import { savedFor } from '../lib/layout.js';
 import { logoOf, provTile } from '../lib/logos.js';
 import { railBlocks } from '../lib/rail.js';
 import { isEmptyWorkspace } from '../lib/setup.js';
@@ -67,18 +68,28 @@ export function vToday() {
   var saveBlock = { id: 'savings', w: 1, stretch: true, html: blk(1, save) };
   if (hs.length) chain.push(saveBlock);
   // one block alone cannot fill the height of the hero (it would be a card with a hole in it): the hero then takes the full width and the block sits with the others
-  // the Getting started list on a workspace with nothing else to show sits beside the hero as it is (no stretching: the hero has no rows to fill the height)
-  var solo = chain.length === 1 && chain[0].id === 'started', inCol = chain.length >= 2 ? chain.slice(0, 2) : solo ? chain.slice() : [], saveInCol = inCol.indexOf(saveBlock) >= 0;
+  // On an empty workspace the checklist shares a row with the calendar.
+  var bare = isEmptyWorkspace(S.db), solo = chain.length === 1 && chain[0].id === 'started';
+  var inCol = chain.length >= 2 ? chain.slice(0, 2) : solo && !bare ? chain.slice() : [], saveInCol = inCol.indexOf(saveBlock) >= 0;
   if (solo) chain[0].stretch = false;
   blocks.push({ id: 'upcoming', w: inCol.length ? 2 : 3, stretch: !solo, html: blk(inCol.length ? 2 : 3, hero, 'hero upt-hero') });
   inCol.forEach(function (d, i) { d.stack = i === 1; blocks.push(d); });
   // a workspace with no record at all has nothing to do and nothing to save yet: those two cards come once there is data
-  var bare = isEmptyWorkspace(S.db), cal = calendarBlock(t), todoBlock = { id: 'todo', w: saveInCol ? 3 : 2, html: blk(saveInCol ? 3 : 2, todo, tasks ? (red ? 'red' : 'amber') : '') };
+  var cal = calendarBlock(t), todoBlock = { id: 'todo', w: saveInCol ? 3 : 2, html: blk(saveInCol ? 3 : 2, todo, tasks ? (red ? 'red' : 'amber') : '') };
   // B8: the bottom row. A workspace with few items and nothing red puts the calendar (2) and the hints (1) there, and the to-do list waits in "Arrange page";
-  // otherwise the to-do list and the hints keep their row and the calendar gets the full row under them. An empty workspace has only the calendar (its empty state is the one "Add your first plan").
+  // otherwise the to-do list and the hints keep their row and the calendar gets the full row under them.
   var live = S.db.subscriptions.filter(function (x) { return ['active', 'trial'].indexOf(x.status) >= 0; }).length + S.db.domains.filter(function (x) { return x.status === 'active'; }).length, few = live <= FEW && !red;
   blocks = blocks.concat(kpis);
-  if (bare) { cal.w = 3; blocks.push(cal); }
+  if (bare) {
+    var saved = savedFor(S.db.settings.ui, 'today') || [];
+    var startedHidden = saved.some(function (b) { return b && b.id === 'started' && b.hidden === true; });
+    cal.w = solo && !startedHidden ? 2 : 3;
+    blocks.push(cal);
+    if (solo) {
+      if (saved.some(function (b) { return b && b.id === 'calendar' && b.hidden === true; })) chain[0].w = 3;
+      blocks.push(chain[0]);
+    }
+  }
   else if (few) {
     cal.w = saveInCol ? 3 : 2; blocks.push(cal);
     if (!saveInCol) blocks.push({ id: 'savings', w: 1, fit: true, html: blk(1, save) });

@@ -93,6 +93,59 @@ test('month model: charges from the schedule, the total adds up, a trial is a ma
   const jan = monthModel(db, '2027-01', NOW); assert.ok(!jan.cells.some((c) => c.charges.length) && jan.next === null, 'a yearly plan comes back in a year, not in January');
 });
 
+const txn = (id, date, amount, set) => ({ op: 'upsert', c: 'transactions', id, ev: 'ev_t', set: Object.assign({ type: 'charge', txnAt: date, original: usd(amount), merchant: 'Studio Tools' }, set) });
+
+test('past month uses ledger dates and amounts, including refunds, and keeps overdue renewals', () => {
+  const db = mk([
+    plan('sub_over', '2026-11-15', 9),
+    plan('sub_future', '2026-12-20', 19),
+    { op: 'upsert', c: 'paymentMethods', id: 'pm_demo', set: { label: 'Demo card', last4: '1111' } },
+    txn('txn_pay', '2026-10-31', 20, { postedAt: '2026-11-01', paymentMethodId: 'pm_demo' }),
+    txn('txn_refund', '2026-11-10', 5, { type: 'refund' }),
+    txn('txn_current', '2026-12-04', 42)
+  ]);
+  load(db);
+  const m = monthModel(db, '2026-11', NOW), range = core.monthRange(2026, 11);
+  const ledger = core.ledger(db, range.from, range.to);
+  assert.deepEqual(m.cells.find((c) => c.key === '2026-11-01').paid, [ledger.find((r) => r.src.id === 'txn_pay')]);
+  assert.equal(m.paidTotal.total, ledger.reduce((sum, r) => sum + r.amount, 0));
+  assert.equal(m.cells.find((c) => c.key === '2026-11-15').overdue.length, 1);
+  assert.equal(m.charges.length, 0);
+  const current = calendarBlock(NOW).html;
+  assert.match(current.slice(current.indexOf('class="cal-foot"')), /Paid so far[^]*?\$42\.00[^]*?Still to charge[^]*?\$19\.00/);
+  at(() => calAct('cal-prev', {}));
+  assert.equal(S.cal?.ym, '2026-11');
+  const past = calendarBlock(NOW).html;
+  assert.ok(/data-cal-day="2026-11-01"[^>]+1 payment[^>]*>.*?class="cal-paid"/.test(past));
+  assert.ok(/data-open="transactions:txn_pay"[^]*?Studio Tools[^]*?\$20\.00/.test(past));
+  assert.ok(/class="card-chip short" title="Demo card"/.test(past));
+  assert.ok(/Paid in November 2026:[^]*?\$15\.00/.test(past));
+  assert.ok(!past.includes('Still to charge'));
+});
+
+test('a payment with only a bank amount shows that amount in the calendar day list', () => {
+  load(mk([
+    { op: 'setting', key: 'reportCurrency', value: 'VND' },
+    txn('txn_bank', '2026-11-09', 0, { original: null, chargedVND: 75000 })
+  ]));
+  setReportCurrency('VND');
+  at(() => calAct('cal-prev', {}));
+  assert.match(calendarBlock(NOW).html, /data-open="transactions:txn_bank"[^]*?<b class="num">[^<]*75,000[^<]*<\/b>/);
+});
+
+test('click and keyboard navigation share the earliest month', () => {
+  load(mk([txn('txn_old', '2024-11-01', 20)]));
+  S.cal = { ym: '2025-01', cur: '2025-01-31' };
+  const key = (day) => ({ key: 'PageUp', target: { closest: () => ({ dataset: { calDay: day } }) } });
+  at(() => {
+    calKey(key('2025-01-31'));
+    assert.equal(S.cal.ym, '2024-12');
+    calAct('cal-prev', {});
+    calKey(key('2024-12-31'));
+    assert.equal(S.cal.ym, '2024-12');
+  });
+});
+
 test('calendar block: at most two logos in a cell and a "+N" badge for the rest; the selected day lists its charges with Paid', () => {
   load(mk([plan('sub_a', '2026-12-11', 20), plan('sub_b', '2026-12-11', 30), plan('sub_c', '2026-12-11', 40), plan('sub_d', '2026-12-11', 50), plan('sub_e', '2026-12-20', 7.5)]));
   const html = calendarBlock(NOW).html;
@@ -136,9 +189,23 @@ test('an empty workspace: an empty grid and one "Add your first plan" button on 
   assert.equal((page.match(/data-act="new" data-c="subscriptions"/g) || []).length, 1, 'the page has one add-plan button');
   assert.equal((page.match(/Add your first plan/g) || []).length, 2, 'the checklist names the step once and the calendar button once, but only the calendar has the button');
   assert.doesNotMatch(page, /AI quota|Payment cards/);
+  assert.match(page, /class="blk s2 cal"[^]*?<\/section><section class="blk s1 /, 'the calendar and checklist fill a three-column row');
   // hidden calendar: the checklist keeps its own button
   db.settings.ui = { layout: { today: [{ id: 'calendar', w: 3, hidden: true }] } }; load(db);
-  assert.equal((at(() => vToday()).match(/data-act="new" data-c="subscriptions"/g) || []).length, 1);
+  const checklistOnly = at(() => vToday());
+  assert.equal((checklistOnly.match(/data-act="new" data-c="subscriptions"/g) || []).length, 1);
+  assert.match(checklistOnly, /class="blk s3 "[^]*?<h2>Getting started<\/h2>/);
+  db.settings.ui = { layout: { today: [{ id: 'started', w: 1, hidden: true }] } }; load(db);
+  assert.match(at(() => vToday()), /class="blk s3 cal"/);
+});
+
+test('an empty selected day lists the next charge, including across a month boundary', () => {
+  load(mk([plan('sub_jan', '2027-01-05', 20)]));
+  at(() => calAct('cal-sel', { dataset: { v: '2026-12-31' } }));
+  const html = calendarBlock(NOW).html;
+  assert.match(html, /Nothing on [^<]*Dec 31, 2026\. Next: [^<]*Jan 5, 2027/);
+  assert.match(html, /class="cd-r" data-open="subscriptions:sub_jan"/);
+  assert.match(html, /data-cal-day="2026-12-31" tabindex="0" aria-selected="true"/);
 });
 
 test('the default bottom row: few items and nothing red = calendar and hints, the to-do list waits; many items = the to-do list first, the calendar below', () => {

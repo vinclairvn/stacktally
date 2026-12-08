@@ -21,6 +21,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Undo now also reverses setting changes (`invertOps` handles `setting` ops).
 
 ### Changed
+- Today's calendar shows ledger payments and totals for up to 24 months, with paid and upcoming amounts shown separately in the current month. Empty days preview the next scheduled charge, and the empty calendar shares a row with Getting started.
 - One size, level and colour per role: filter chips, status chips, group chips, count pills, buttons, small buttons, tabs and segments, selects, search boxes, icon buttons and form fields each have one height, font size, padding and border/lip, set by role tokens at the top of `ui/app.css`. The Today and Calendar tabs, the Keep/Not yet/Drop switch, the view switches and the arrange 1/2/3 switch are now one segment control; registrar tabs are filter chips; the AI card status and "Use this one" marks are ordinary chips. Colour keeps one meaning: the "use this one" card no longer has a navy lip and amber ring.
 - Cards of one type in a row (AI accounts, projects, KPI tiles) have equal height, also in arrange mode; the icon buttons of an AI account card sit at the bottom.
 
