@@ -1,5 +1,5 @@
 import { commit, save, uiEvidence } from './lib/api.js';
-import { batches, cardsInFile, decodeBuffer, dryRun, fromProfile, guessMapping, mergeProfile, previewRows, profileId, toProfile } from './lib/csvmap.js';
+import { batches, cardsInFile, dateAmbiguity, decodeBuffer, dryRun, fromProfile, guessMapping, mergeProfile, previewRows, profileId, toProfile } from './lib/csvmap.js';
 import { h, toast } from './lib/dom.js';
 import { currencyList } from './editor.js';
 import { fmtD, fmtMoney, now, reportCurrency, slug } from './lib/format.js';
@@ -45,7 +45,7 @@ function evIdNow() { return 'ev_csv_' + slug(S.csvi.name) + '_' + core.isoVN(now
 function recalc() {
   var c = S.csvi; c.res = null; c.cards = c.map ? cardsInFile(c.rows, c.map.skipRows, c.map.cols.last4) : [];
   if (!c.text || !ready()) return;
-  try { c.res = dryRun(S.db, c.text, profileNow(), { last4: c.last4 || '', evId: evIdNow() }); } catch (e) { c.err = e.message; }
+  try { c.res = dryRun(S.db, c.text, profileNow(), { last4: c.last4 || '', evId: evIdNow(), creditCol: c.map.mode === 'two' ? c.map.creditCol : null }); } catch (e) { c.err = e.message; }
 }
 
 // ---------- drawing ----------
@@ -66,6 +66,13 @@ function previewTable() {
     return '<tr' + (i < m.skipRows ? ' class="csv-hd"' : '') + '><td class="muted">' + (i + 1) + '</td>' + tds + '</tr>';
   }).join('') + '</tbody></table></div><p class="muted csv-note">' + h(t('j5.preview_note', { n: Math.min(PREVIEW_ROWS, c.rows.length) })) + '</p>';
 }
+// "01/12/2026: 1 Dec or 12 Jan?" under Date format, while the file itself cannot tell day from month
+function dateNote() {
+  var c = S.csvi, m = c.map, ex = m.cols.date == null ? null : dateAmbiguity(c.rows.slice(m.skipRows).map(function (r) { return r[m.cols.date]; }));
+  if (!ex) return '';
+  var f = new Intl.DateTimeFormat(getLang() === 'vi' ? 'vi-VN' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), day = function (mo, d) { return f.format(new Date(Date.UTC(2026, mo - 1, d))); };
+  return '<p class="csv-note csv-datenote">' + h(t('j5.date_ambig', { ex: ex.text, a: day(ex.b, ex.a), b: day(ex.a, ex.b) })) + '</p>';
+}
 function mappingForm() {
   var c = S.csvi, m = c.map, cur = m.currency || '', cards = c.cards || [], saved = profiles();
   var delims = [[',', t('j5.d_comma')], [';', t('j5.d_semi')], ['\t', t('j5.d_tab')], ['|', t('j5.d_pipe')]];
@@ -75,7 +82,7 @@ function mappingForm() {
   f.push('<label>' + h(t('j5.f_skip')) + '<input id="csv-skipRows" data-csv="skipRows" type="number" min="0" max="50" step="1" value="' + h(m.skipRows) + '"></label>');
   f.push(sel('delimiter', t('j5.f_delim'), delims.map(function (d) { return opt(d[0], d[1], m.delimiter); }).join('')));
   f.push(sel('decimal', t('j5.f_dec'), opt('.', t('j5.dec_dot'), m.decimal) + opt(',', t('j5.dec_comma'), m.decimal)));
-  f.push(sel('dateFormat', t('j5.f_datefmt'), opt('DD/MM/YYYY', t('j5.df_dmy'), m.dateFormat) + opt('MM/DD/YYYY', t('j5.df_mdy'), m.dateFormat)));
+  f.push('<div class="csv-datefmt">' + sel('dateFormat', t('j5.f_datefmt'), opt('DD/MM/YYYY', t('j5.df_dmy'), m.dateFormat) + opt('MM/DD/YYYY', t('j5.df_mdy'), m.dateFormat)) + dateNote() + '</div>');
   f.push(colSel('date', t('j5.f_date'), false));
   f.push(colSel('merchant', t('j5.f_desc'), true));
   f.push(sel('mode', t('j5.f_mode'), opt('one', t('j5.mode_one'), m.mode) + opt('two', t('j5.mode_two'), m.mode)));
@@ -85,7 +92,7 @@ function mappingForm() {
     f.push(sel('sign', t('j5.f_sign'), opt('auto', t('j5.sign_auto'), m.sign) + opt('debit-negative', t('j5.sign_neg'), m.sign) + opt('debit-positive', t('j5.sign_pos'), m.sign)));
   }
   f.push(colSel('currency', t('j5.f_curcol'), true));
-  f.push(sel('currency', t('j5.f_cur'), cur2.map(function (x) { return opt(x, x, cur); }).join(''), m.cols.currency != null ? ' disabled' : ''));
+  if (m.cols.currency == null) f.push(sel('currency', t('j5.f_cur'), cur2.map(function (x) { return opt(x, x, cur); }).join('')));
   f.push(colSel('ref', t('j5.f_ref'), true));
   f.push(colSel('last4', t('j5.f_last4'), true));
   if (cards.length > 1) f.push(sel('last4only', t('j5.f_only'), opt('', t('j5.all_rows'), c.last4) + cards.map(function (x) { return opt(x.last4, tn('j5.card_rows', x.n, { last4: x.last4 }), c.last4); }).join('')));
@@ -149,7 +156,7 @@ function readFile(file) {
     if (!S.csvi) return;
     var text = decodeBuffer(buf);
     if (!text.trim() || core.parseCSV(text, ',').length === 0) { S.csvi.err = t('j5.empty_file'); S.csvi.text = ''; paint(); return; }
-    setText(file.name, text); paint();
+    setText(file.name, text); paint(); var bd = document.getElementById('csv-body'); if (bd) bd.scrollTop = 0;
   }).catch(function () { if (S.csvi) { S.csvi.err = t('j5.read_err'); S.csvi.text = ''; paint(); } });
 }
 
@@ -176,7 +183,7 @@ export function csvField(e) {
     if (p) { c.map = fromProfile(p); defaultCurrency(); c.id = p.id; c.profName = p.bank || p.id; c.cardId = p.paymentMethodId || ''; c.last4 = ''; reparse(); }
     else { c.id = ''; c.profName = ''; c.cardId = ''; c.map = guessMapping(c.text, { dateFallback: getLang() === 'vi' ? 'DD/MM/YYYY' : 'MM/DD/YYYY' }); defaultCurrency(); reparse(); guessCard(); }
   }
-  else if (k === 'delimiter') { c.map = guessMapping(c.text, { delimiter: el.value, dateFallback: m.dateFormat }); defaultCurrency(); reparse(); guessCard(); }
+  else if (k === 'delimiter') { c.map = guessMapping(c.text, { delimiter: el.value, dateFallback: m.dateFormat, dateKeep: true }); defaultCurrency(); reparse(); guessCard(); }
   else if (k === 'skipRows') { m.skipRows = Math.max(0, Math.min(50, +el.value || 0)); }
   else if (k === 'mode') { m.mode = el.value; }
   else if (k === 'card') c.cardId = el.value;

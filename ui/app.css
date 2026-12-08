@@ -199,12 +199,13 @@ table.t{width:100%;border-collapse:collapse}
 /* drawer & modal */
 .scrim{position:fixed;inset:0;background:rgba(10,15,28,.38);z-index:30}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--bg);border-left:var(--outline);z-index:31;display:flex;flex-direction:column;box-shadow:var(--shadow)}
-.drawer-h{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:flex-start}
+.drawer-h{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start}
+.drawer-h>.ask{flex:1 1 100%;margin-top:2px}
 .drawer-b{padding:16px 20px 40px;overflow:auto;flex:1}
 .x{border:0;background:var(--well);width:32px;height:32px;border-radius:8px;cursor:pointer;margin-left:auto;font-size:18px;line-height:1;flex:none;color:var(--text)}
-dl.kv{display:grid;grid-template-columns:150px 1fr;gap:0;margin:0}
+dl.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:0;margin:0}
 dl.kv dt{color:var(--muted);font-weight:800;font-size:var(--fs-sm);padding:8px 0;border-bottom:1px solid var(--line)}
-dl.kv dd{margin:0;padding:8px 0;border-bottom:1px solid var(--line);font-weight:700;word-break:break-word}
+dl.kv dd{min-width:0;margin:0;padding:8px 0;border-bottom:1px solid var(--line);font-weight:700;word-break:break-word}
 dl.kv dd .chip{margin-left:6px}
 .sec{margin-top:20px}
 .sec h3{margin-bottom:8px;display:flex;gap:8px;align-items:center}
@@ -545,7 +546,7 @@ details.blk:not([open])>summary .sh{margin-bottom:0}
 .dsec>.sh,.dsec>summary>.sh{margin:0 0 8px}
 .dsec>summary{list-style:none;cursor:pointer}.dsec>summary::-webkit-details-marker{display:none}
 details.dsec:not([open])>summary>.sh{margin-bottom:0}
-.dsec dl.kv{grid-template-columns:140px 1fr}
+.dsec dl.kv{grid-template-columns:140px minmax(0,1fr)}
 .dsec dl.kv dt:last-of-type,.dsec dl.kv dd:last-of-type{border-bottom:0}
 .dsec .mini li:last-child{border-bottom:0}
 .modal .form{display:block;padding:6px 20px 18px}
@@ -606,7 +607,7 @@ code{white-space:nowrap}
 .trow .tw b,.lr .tw b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .fchip{height:30px;padding:0 10px;font-size:12.5px}
 .scrim{background:rgba(10,15,28,.62)}
-.dsec dl.kv{grid-template-columns:160px 1fr}.dsec dl.kv dt{padding-right:10px}
+.dsec dl.kv{grid-template-columns:160px minmax(0,1fr)}.dsec dl.kv dt{padding-right:10px}
 a.btn{text-decoration:none}
 .conn .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
 
@@ -737,7 +738,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,[data-open]:focus-vis
 .t td.r{min-width:80px}
 .t td.dec{min-width:176px}
 .t td.cyc{width:1%;padding-right:6px}
-.t td.cap .copyable>span{max-width:118px}
+.t td.cap .copyable>span{max-width:94px}
 
 /* ---- round 4 ---- */
 .g3.measure>*{align-self:start!important}
@@ -1058,13 +1059,18 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .csv-hd td{background:var(--well);font-weight:800}
 .csv-note{margin:6px 0 0;font-size:var(--fs-sm)}
 .csv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.csv-grid>*,.csv-body label{min-width:0}
+.csv-body label select,.csv-body label input:not([type=checkbox]){width:100%;max-width:100%;box-sizing:border-box;min-width:0}
+.csv-datefmt{display:grid;gap:4px;min-width:0}.csv-datefmt .csv-note{margin:0}
+.csv-datenote{color:var(--amber-ink)}
 .csv-chips{display:flex;gap:8px;flex-wrap:wrap}
 .csv-why{margin:8px 0 0;padding-left:18px;font-size:var(--fs-sm);color:var(--text-2)}
 .csv-warn{color:var(--amber-ink)}
 .csv-err{color:var(--red);font-weight:800}
 .csv-save{display:grid;gap:10px;margin-top:16px;padding-top:12px;border-top:1px dashed var(--line-2)}
 .csv-status{font-size:13px}
-@media (max-width:760px){.csv-grid{grid-template-columns:1fr}}
+@media (max-width:760px){.csv-grid{grid-template-columns:minmax(0,1fr)}}
+.csvm{max-width:100%}
 
 /* fix-021: cancel choice, canceled plans, sidebar version chip, narrow widths (360px = 400% zoom) */
 .btn[disabled]{opacity:.65}
@@ -1118,4 +1124,14 @@ body:has(.modal) .toast{bottom:auto;top:16px}
   .upt-t tfoot tr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 12px;border-top:2px solid var(--navy);border-bottom:0;padding:12px 8px 8px}
   .upt-t tfoot td{border-top:0;padding:0}
   .upt-t tfoot td:empty{display:none}
+}
+
+/* fix-021c: the table toolbar wraps on a phone (filter box, then count and export, then chips) */
+.tb2>.tb-r{flex-wrap:wrap;min-width:0}
+@media (max-width:560px){
+  .tb2{grid-template-columns:minmax(0,1fr)}
+  .tb2 .tq{grid-column:1;grid-row:1;justify-self:stretch}
+  .tb2 .tq input{width:100%;min-width:0;flex:1}
+  .tb2>.tb-r{grid-column:1;grid-row:2;margin-left:0;white-space:normal;justify-content:space-between}
+  .tb2 .tb-chips{grid-row:3}
 }

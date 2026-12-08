@@ -55,7 +55,7 @@ test('the dialog opens empty, takes a file, guesses the columns and says what an
   const html = C.csvModal();
   assert.match(html, /3 new/); assert.match(html, /0 duplicates/); assert.match(html, /1 skipped/);
   assert.match(html, /Import 3 transactions/);
-  assert.match(html, /Money coming in/);
+  assert.match(html, /Money in \(not a charge\)/);
   assert.match(html, /Spending is negative/, 'the sign select has the rule names');
   assert.equal(c.map.currency, 'USD', 'no currency in the file: the report currency, not VND');
   // a change of the sign rule counts again
@@ -135,5 +135,21 @@ test('the dialog says what is missing, and the Vietnamese page has the same cont
   setLang('vi');
   assert.match(C.csvModal(), /Cột ghi nợ/);
   setLang('en');
+  S.modal = null; S.csvi = null;
+});
+
+test('a semicolon file with 01/12/2026 reads day first, says the date reads two ways, guesses VND, and hides the file currency when a currency column is mapped', async () => {
+  load();
+  C.csvAct('csv-open');
+  await pick('vn.csv', 'Ngay;Noi dung;So tien\n01/12/2026;COFFEE SHOP;500.000,00\n03/12/2026;GRAB;250.000,00\n');
+  const c = S.csvi;
+  assert.equal(c.map.dateFormat, 'DD/MM/YYYY');
+  assert.equal(c.map.currency, 'VND');
+  let html = C.csvModal();
+  assert.match(html, /csv-datenote/); assert.match(html, /01\/12\/2026 can be 1 Dec or 12 Jan\. Check the date format\./);
+  assert.match(html, /id="csv-currency"/);
+  set('col.currency', '2');
+  html = C.csvModal();
+  assert.ok(!/id="csv-currency"/.test(html), 'a mapped currency column replaces the file-wide select');
   S.modal = null; S.csvi = null;
 });

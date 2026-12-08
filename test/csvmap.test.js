@@ -252,3 +252,36 @@ test('the dialog texts exist in both languages, with plural pairs', () => {
   for (const k of keys) assert.ok(vi[k] && vi[k].length, 'vi ' + k);
   for (const k of keys.filter((x) => /\.one$/.test(x))) assert.ok(en[k.replace(/\.one$/, '.other')], k + ' has an .other');
 });
+
+test('an ambiguous date reads day first when the file looks European or Vietnamese, and the page can name an example', () => {
+  const semi = 'Ngay;Noi dung;So tien\n01/12/2026;COFFEE SHOP;500.000,00\n03/12/2026;GRAB;250.000,00\n';
+  const g = M.guessMapping(semi, { dateFallback: 'MM/DD/YYYY' });
+  assert.equal(g.delimiter, ';'); assert.equal(g.decimal, ',');
+  assert.equal(g.dateFormat, 'DD/MM/YYYY', 'semicolons and a decimal comma: day first even for an English page');
+  const comma = 'Date,Description,Amount\n01/12/2026,COFFEE,-4.50\n03/12/2026,BUS,-2.00\n';
+  assert.equal(M.guessMapping(comma, { dateFallback: 'MM/DD/YYYY' }).dateFormat, 'MM/DD/YYYY', 'no hint: the page default');
+  assert.equal(M.guessMapping(semi, { dateFallback: 'MM/DD/YYYY', dateKeep: true }).dateFormat, 'MM/DD/YYYY', 'a format the user picked is kept');
+  assert.deepEqual(M.dateAmbiguity(['01/01/2026', '01/12/2026', '03/12/2026']), { text: '01/12/2026', a: 1, b: 12 });
+  assert.equal(M.dateAmbiguity(['01/12/2026', '13/12/2026']), null, 'one row above 12 settles it');
+  assert.equal(M.dateAmbiguity(['05/05/2026', '2026-12-01']), null, 'same day and month: nothing to ask');
+  assert.equal(M.guessDateFormat(['01/12/2026', '25/12/2026'], 'MM/DD/YYYY', false), 'DD/MM/YYYY');
+});
+
+test('a Vietnamese-looking file with no currency column is guessed as VND; a euro file is not', () => {
+  const vn = 'Ngay;Noi dung;So tien\n01/12/2026;COFFEE;500.000,00\n13/12/2026;GRAB;1.250.000,00\n';
+  assert.equal(M.guessMapping(vn, {}).currency, 'VND');
+  const eur = 'Datum;Text;Betrag\n13/12/2026;SHOP;1.234,50\n14/12/2026;BUS;2,00\n';
+  assert.equal(M.guessMapping(eur, {}).currency, '');
+  const withCol = 'Ngay;Noi dung;So tien;Loai tien\n13/12/2026;COFFEE;500.000,00;VND\n';
+  assert.equal(M.guessMapping(withCol, {}).currency, '', 'a currency column decides, so no file-wide guess');
+});
+
+test('money coming in under a debit and credit layout is counted as money in, not as unreadable', () => {
+  const text = 'Date,Description,Debit,Credit\n12/13/2026,COFFEE,4.50,\n12/14/2026,PAYROLL,,2500.00\n12/15/2026,,,\n';
+  const g = M.guessMapping(text, { dateFallback: 'MM/DD/YYYY' });
+  assert.equal(g.mode, 'two'); assert.equal(g.cols.credit, null); assert.equal(g.creditCol, 3);
+  const r = M.dryRun(core.emptyDb(), text, M.toProfile(g, { id: 'x' }), { creditCol: g.creditCol });
+  assert.deepEqual([r.nNew, r.income, r.unreadable, r.skipped], [1, 1, 1, 2]);
+  const r2 = M.dryRun(core.emptyDb(), text, M.toProfile(g, { id: 'x' }), {});
+  assert.deepEqual([r2.income, r2.unreadable], [0, 2], 'without the unmapped credit column the row stays unreadable');
+});

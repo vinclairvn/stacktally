@@ -1,4 +1,4 @@
-import { api, loadFromServer, loadText, poll } from './lib/api.js';
+import { loadFromServer, loadText, poll } from './lib/api.js';
 import { countdown, fmtDate, fmtMoney, fmtRep, now } from './lib/format.js';
 import { t } from './lib/i18n.js';
 import { loadIllustrations } from './lib/ill.js';
@@ -31,7 +31,6 @@ function notify() {
   var hm = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = hm[1] || lsGet(LS.view); v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today';
   if (S.view === 'subs' && hm[2]) S.subsGroup = hm[2] === 'all' ? '' : hm[2]; // a Plans page opened by its address keeps its group
   loadIllustrations(render); render();
-  api('/api/info').then(function (j) { if (j._status === 200) S.info = j; }).catch(function () { })
-    .then(loadFromServer).then(function () { notify(); });
+  loadFromServer().then(function () { notify(); });
 })();
 window.stacktallyUI = { S: S, loadText: loadText, render: render };

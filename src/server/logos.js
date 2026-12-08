@@ -106,6 +106,16 @@ export function findLogo(dir, slug) {
   return null;
 }
 
+// Every slug the server can answer with a logo: the workspace's own files and the bundled set. The page uses it to ask only for logos that exist.
+export function listLogos(dir) {
+  const out = new Set();
+  for (const d of [logosDir(dir), BUNDLED_DIR]) {
+    let names = []; try { names = fs.readdirSync(d); } catch { }
+    for (const n of names) { const m = /^(.+)\.svg$/.exec(n); if (m && SLUG_RE.test(m[1]) && findLogo(dir, m[1])) out.add(m[1]); }
+  }
+  return [...out].sort();
+}
+
 // Text of a logo that is safe to serve, or null. The workspace file is checked again on every read.
 export function readLogo(dir, slug) {
   const f = findLogo(dir, slug); if (!f) return null;
