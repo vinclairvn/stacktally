@@ -94,3 +94,5 @@ export function fitCount(heights, hFull, target) {
   for (; n > 0; n--) { if (hFull - after <= target) return n; after += heights[n - 1]; }
   return 0;
 }
+// A block's finished html carries its column class on the root element (s1, s2 or s3): the first one is swapped for the width the layout gives it.
+export function withWidth(html, w) { return html.replace(/(^|[^A-Za-z0-9_-])s[123](?![A-Za-z0-9_-])/, function (m, pre) { return pre + 's' + clampWidth(w, COLS); }); }

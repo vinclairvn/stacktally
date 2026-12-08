@@ -108,3 +108,5 @@ export function decisionOf(c, r) { var t = nextDateOf(c, r); return t != null &&
 export function pmOpts() { return S.db.paymentMethods.map(function (p) { return [p.id, p.label]; }); }
 export function inQueue() { var m = {}; core.verificationQueue(S.db, now()).forEach(function (x) { m[x.c + ':' + x.rec.id] = 1; }); return m; }
 export function budgetName(b) { return b.scope === 'category' ? (L.cat[b.key] || b.key) : b.scope === 'project' ? label('projects', get('projects', b.key)) : (L.scope[b.key] || b.key); }
+// A schedule event's price as an entry for core.convertColumn: a price that changes every month is a typical amount, so it carries the estimate mark.
+export function moneyOf(e) { return e.money && e.varies ? Object.assign({}, e.money, { estimated: true }) : e.money || null; }

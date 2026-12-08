@@ -26,6 +26,9 @@ var ICONS = {
   wallet: '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1.2"/>',
   trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
   alert: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4"/><path d="M12 17.5v.01"/>',
+  chev_l: '<path d="M15 6l-6 6 6 6"/>',
+  chev_r: '<path d="M9 6l6 6-6 6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   cal: '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18"/><path d="M8 2.5v4M16 2.5v4"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
@@ -55,7 +58,7 @@ export function copyable(text) { return '<span class="copyable"><span title="' +
 export function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
 // ---------- glance building blocks ----------
 // Section header: icon tile + title + count pill (colour = meaning) + hairline + action. One anatomy on every page.
-var SC = { wallet: 'money', trend: 'money', ledger: 'money', subs: 'money', ai: 'money', txns: 'money', cal: 'up', list: 'todo', alert: 'todo', search: 'todo', domains: 'domain', globe: 'domain', accounts: 'acct', cards: 'acct', projects: 'acct', refresh: 'claude', gauge: 'claude', check: 'save', doc: 'data', settings: 'data', folder: 'data', download: 'data', sun: 'data' };
+var SC = { wallet: 'money', trend: 'money', ledger: 'money', subs: 'money', ai: 'g-ai', txns: 'money', cal: 'up', list: 'todo', alert: 'todo', search: 'todo', domains: 'g-domains', globe: 'g-domains', accounts: 'acct', cards: 'acct', projects: 'acct', refresh: 'claude', gauge: 'g-ai', check: 'save', doc: 'data', settings: 'data', folder: 'data', download: 'data', sun: 'data' };
 export function sectionHead(icon, title, count, tone, right, id, sc) {
   var isIc = !!ICONS[icon], tile = isIc ? ic(icon) : icon;
   return '<div class="sh"' + (id ? ' id="' + id + '"' : '') + '><span class="sh-ic ' + (isIc ? 'sc-' + (sc || SC[icon] || 'data') : 'lg') + '">' + tile + '</span><h2>' + h(title) + '</h2>' + (count != null && count !== '' ? '<span class="cnt ' + (tone || '') + '">' + h(count) + '</span>' : '') + '<i class="sh-line"></i>' + (right || '') + '</div>';

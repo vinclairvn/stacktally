@@ -1,6 +1,7 @@
 import { arrangeAct } from './arrange.js';
 import { csvAct, csvField } from './csvimport.js';
 import { NEW_PROV, clearError, issueErrors, missingFields, missingProviderNames, newId, newProviders, readForm, showErrors } from './editor.js';
+import { calAct, calKey } from './lib/calendar.js';
 import { commit, decideOps, exportFile, icsFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
 import { copyText, toast } from './lib/dom.js';
 import { fmtDate, now, reportCurrency, slug } from './lib/format.js';
@@ -10,6 +11,7 @@ import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/
 import { render, route } from './render.js';
 import { setupAct, setupField, setupKey } from './wizard.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
+import { hintsDismissOps } from './views/today.js';
 import { budgetPrompt, fxField, fxOpen, fxSubmit, trackAct } from './views/settings.js';
 
 // ---------- paid, match and undo ----------
@@ -52,6 +54,7 @@ $app.addEventListener('click', function (e) {
   if (act === 'copy') { e.preventDefault(); e.stopPropagation(); copyText(v); return; }
   if (setupAct(act, a)) return;
   if (csvAct(act)) return;
+  if (calAct(act, a)) { render(); focusCal(act); return; }
   if (arrangeAct(act, a)) return;
   if (act === 'subgrp') { location.hash = '#/subs/' + v; return; }
   if (trackAct(act, a)) return;
@@ -101,6 +104,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'notsub') { e.stopPropagation(); var sx = core.recurringSuspects(S.db, now()).filter(function (x) { return x.key === v; })[0], no = core.notSubscriptionOps(S.db, v, { note: t('c5.note_notsub') }); if (no.length) undoable(no, t('c5.notsub_done', { name: sx ? sx.merchant : v })); }
   else if (act === 'suspect-add') { e.stopPropagation(); var sa = core.recurringSuspects(S.db, now()).filter(function (x) { return x.key === v; })[0]; if (sa) { S.modal = { c: 'subscriptions', preset: { name: sa.merchant, providerId: sa.providerId || NEW_PROV, newProvName: sa.merchant, status: 'active', cycle: sa.cycle, price: sa.money || { amount: sa.amount, currency: reportCurrency() }, paymentMethodId: sa.paymentMethodId, nextRenewalAt: core.dayKey(sa.next) } }; render(); } }
   else if (act === 'todo-done') { e.stopPropagation(); var ptd = a.dataset.ref.split(':'); commit(uiEvidence().concat([{ op: 'upsert', c: ptd[0], id: ptd.slice(1).join(':'), set: { todo: null, todoNote: null }, ev: 'ev_ui_manual', note: t('ev.note_todo') }]), t('ev.todo_done')); }
+  else if (act === 'hints-dismiss') { commit(hintsDismissOps(), t('cal.dismissed')); }
   else if (act === 'upall') { S.upAll = !S.upAll; render(); }
   else if (act === 'todoall') { S.todoAll[v] = !S.todoAll[v]; render(); }
   else if (act === 'hintsall') { S.hintsAll = !S.hintsAll; render(); }
@@ -159,7 +163,10 @@ $app.addEventListener('change', function (e) {
   if (el.dataset.settingCur) { if (/^[A-Z]{3}$/.test(el.value)) commit([{ op: 'setting', key: el.dataset.settingCur, value: el.value }], t('ev.cur_saved', { cur: el.value })); return; }
   if (el.dataset.setting) { var n = +el.value; if (n > 0) commit([{ op: 'setting', key: el.dataset.setting, value: n }], t('ev.threshold_saved')); }
 });
+// after the calendar re-renders the page, the keyboard goes back to where it was: the day it is on, or the button that was pressed
+function focusCal(act) { var el = document.querySelector(act === 'cal-sel' && S.cal ? '[data-cal-day="' + S.cal.cur + '"]' : '[data-act="' + act + '"]:not([disabled])'); if (el) el.focus(); }
 document.addEventListener('keydown', function (e) {
+  if (calKey(e)) { e.preventDefault(); render(); var cd = document.querySelector('[data-cal-day="' + (S.cal && S.cal.cur) + '"]'); if (cd) cd.focus(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { var q = document.getElementById('q'); if (q) { e.preventDefault(); q.focus(); q.select(); } }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   if (e.key === 'Escape') { if (S.modal && S.modal.kind !== 'conflict') { if (S.csvi && S.csvi.busy) return; S.modal = null; } else if (S.q) S.q = ''; else S.drawer = null; render(); }

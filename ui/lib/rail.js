@@ -1,4 +1,4 @@
-import { dueChip } from './chips.js';
+import { dueChip, statusChip } from './chips.js';
 import { blk, h, ic, lrow, okLine, sectionHead, shLink } from './dom.js';
 import { countdown, fmtDate, fmtShort, now } from './format.js';
 import { t as tr } from './i18n.js';
@@ -33,7 +33,7 @@ function quotaRow(r) {
   var full = [u.observedAt != null ? tr('aiq.recorded', { ago: ago(u.observedAt) }) : null, u.resetAt ? tr('aiq.resets_in', { cd: countdown(u.resetAt) }) : null].filter(Boolean).join(' · ');
   var meta = [u.resetAt ? tr('aiq.resets_in', { cd: '<span class="cd num" data-until="' + (isFinite(until) ? until : 0) + '">' + h(countdown(u.resetAt)) + '</span>' }) : null, u.observedAt != null ? h(tr('aiq.ago_meta', { ago: ago(u.observedAt) })) : null].filter(Boolean).map(function (x) { return '<span class="nowrap">' + x + '</span>'; }).join(' · '); // each part stays on one line; the line breaks at the dot
   // line 1: who + plan, state chip; line 2: % bar, the % itself, when it resets and how old the reading is
-  return '<div class="aq-r" data-open="accounts:' + h(r.a.id) + '" title="' + h(full) + '"><div class="aq-who"><b title="' + h(r.name) + '">' + h(r.name) + '</b>' + (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div><span class="chip ' + tone + '">' + h(L.cl[u.detail] || u.state) + '</span>' +
+  return '<div class="aq-r" data-open="accounts:' + h(r.a.id) + '" title="' + h(full) + '"><div class="aq-who"><b title="' + h(r.name) + '">' + h(r.name) + '</b>' + (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div>' + statusChip(tone, h(L.cl[u.detail] || u.state)) +
     '<div class="aq-l2"><div class="bar ' + tone + '"><i style="width:' + (pct == null ? 0 : Math.max(0, Math.min(100, pct))) + '%"></i></div><span class="num aq-pct">' + (pct == null ? '—' : h(pct + '%')) + '</span><small class="aq-meta">' + meta + '</small></div></div>';
 }
 function quotaBlock() {

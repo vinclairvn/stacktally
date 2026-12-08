@@ -1,3 +1,4 @@
+import { calendarOwnsFirstPlan } from './calendar.js';
 import { blk, h, ic, sectionHead } from './dom.js';
 import { t } from './i18n.js';
 import { ill } from './ill.js';
@@ -9,10 +10,10 @@ var ICON = { plan: 'subs', card: 'cards', rate: 'wallet', reminders: 'bell', bac
 export function startedBlock() {
   if (!S.db || !showStarted(S.db)) return null;
   var notif = window.Notification ? Notification.permission : 'unsupported', items = startedItems(S.db, { notif: notif }), done = items.filter(function (i) { return i.done; }).length, all = done === items.length;
-  var rows = items.map(function (i) {
+  var skipPlan = calendarOwnsFirstPlan(), rows = items.map(function (i) {
     var text = t('gs.i_' + i.id, { cur: i.cur }), btn = '';
     if (!i.done) {
-      if (i.id === 'plan') btn = '<button class="btn sm" data-act="new" data-c="subscriptions">' + t('gs.add') + '</button>';
+      if (i.id === 'plan') btn = skipPlan ? '' : '<button class="btn sm" data-act="new" data-c="subscriptions">' + t('gs.add') + '</button>';
       else if (i.id === 'card') btn = '<button class="btn sm" data-act="new" data-c="paymentMethods">' + t('gs.add') + '</button>';
       else if (i.id === 'rate') btn = '<button class="btn sm" data-act="fx-add">' + t('gs.add') + '</button>';
       else if (i.id === 'reminders') btn = i.notif === 'default' ? '<button class="btn sm" data-act="notif">' + t('gs.turn_on') + '</button>' : '<small class="muted">' + t(i.notif === 'denied' ? 'gs.blocked' : 'gs.unsupported') + '</small>';

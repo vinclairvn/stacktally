@@ -2,14 +2,17 @@ import { h, ic } from './dom.js';
 import { dayDiff, fmtDate } from './format.js';
 import { t, tn } from './i18n.js';
 import { decisionOf, get, nextDateOf } from './records.js';
-import { L } from '../state.js';
+import { L, S } from '../state.js';
 
+// B7: one colour per urgency, each with an icon, so colour is never the only signal: red = overdue (exclamation), amber = within 3 days (clock), green = fine (check), neutral = later (calendar)
+var TONE_IC = { red: 'alert', amber: 'clock', green: 'check', '': 'cal' };
+export function statusChip(tone, text, title) { return '<span class="chip ' + (tone || '') + '"' + (title ? ' title="' + h(title) + '"' : '') + '>' + ic(TONE_IC[tone || '']) + '<span>' + text + '</span></span>'; }
 export function dueChip(ms) {
   var d = dayDiff(ms);
-  if (d < 0) return '<span class="chip red">' + tn('due.over', -d) + '</span>';
-  if (d === 0) return '<span class="chip warm">' + t('when.today') + '</span>';
-  if (d === 1) return '<span class="chip amber">' + t('when.tomorrow') + '</span>';
-  return '<span class="chip ' + (d <= 7 ? 'amber' : '') + '">' + tn('due.left', d) + '</span>';
+  if (d < 0) return statusChip('red', tn('due.over', -d));
+  if (d === 0) return statusChip('amber', t('when.today'));
+  if (d === 1) return statusChip('amber', t('when.tomorrow'));
+  return statusChip(d <= 3 ? 'amber' : '', tn('due.left', d));
 }
 export function metaChip(r) {
   var st = (r && r._meta && r._meta.status) || 'unverified';
@@ -33,3 +36,9 @@ export function unvDot(c, r, q) { return q[c + ':' + r.id] ? '<span class="udot"
 export function twoFAChip(v) { return v === 'on' ? '<span class="chip green">' + L.twoFA.on + '</span>' : v === 'off' ? '<span class="chip red">' + L.twoFA.off + '</span>' : '<span class="chip">' + L.twoFA.unknown + '</span>'; }
 export function autoChip(d) { var a = core.parseT(d.autoRenewAt); return (d.autoRenew === true ? '<span class="chip green">' + t('chip.auto_on') + '</span>' : d.autoRenew === false ? '<span class="chip red" title="' + h(t('chip.auto_off_title')) + '">' + ic('alert') + L.twoFA.off + '</span>' : '<span class="chip">' + L.twoFA.unknown + '</span>') + (a && d.autoRenew === true ? '<small>' + t('chip.charged', { date: fmtDate(a) }) + '</small>' : ''); }
 export function fieldChip(r, f) { var m = r._meta && r._meta.fields && r._meta.fields[f]; return m && m.status !== 'verified' ? '<span class="chip ' + (m.status === 'inferred' ? 'teal' : 'amber') + '">' + t(m.status === 'inferred' ? 'chip.guessed' : 'chip.not_seen') + '</span>' : ''; }
+// "Paid" sits on the plan's own next bill only (an overdue one, or the first charge); the repeats after it are forecasts, and the muted rows are not due yet.
+// B7: a quiet text button (no heavy outline), shared by the Today list and the calendar's day list.
+export function paidBtn(e, later) {
+  var s = e.sub; if (!s || later || (e.kind !== 'overdue' && e.kind !== 'charge') || e.at !== core.parseT(s.nextRenewalAt) || !core.payOps(S.db, s.id, {}).ok) return '';
+  return '<div class="paidw"><button class="btn sm quiet" data-act="paid" data-s="' + h(s.id) + '" title="' + h(t('j1.paid_title')) + '">' + ic('check') + t('j1.paid') + '</button></div>';
+}

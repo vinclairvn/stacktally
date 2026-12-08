@@ -1,18 +1,22 @@
 import { arrange } from '../arrange.js';
-import { dueChip, pmChip } from '../lib/chips.js';
+import { calendarBlock } from '../lib/calendar.js';
+import { dueChip, paidBtn, pmChip } from '../lib/chips.js';
+import { dateGroups } from '../lib/dategroups.js';
 import { blk, h, ic, kpi, lrow, okLine, pageHead, sectionHead, shLink } from '../lib/dom.js';
 import { approx, fmtDate, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoOf, provTile } from '../lib/logos.js';
 import { railBlocks } from '../lib/rail.js';
 import { isEmptyWorkspace } from '../lib/setup.js';
-import { budgetName, counts, get, hintText, origCell, repCell, verifyGroups } from '../lib/records.js';
+import { budgetName, counts, get, hintText, moneyOf, origCell, repCell, verifyGroups } from '../lib/records.js';
 import { todoGroups } from '../lib/todo.js';
+import { groupChip, groupDot, groupName, groupTone, groupsOn } from '../lib/tracking.js';
 import { L, S } from '../state.js';
 
 // ---------- Today: row 1 = upcoming charges (hero, 2) + AI quota (1); row 2 = 3 money tiles; row 3 = to-do (2) + savings (1) ----------
 // Each block has an id and a default width; "Arrange page" can re-order, resize or hide them (ui/arrange.js).
 var LIMIT = 6; // rows of the hero table shown before "See more"
+var FEW = 6; // a workspace with this many live plans and domains or fewer is "few": the calendar and the hints take the bottom row
 export function vToday() {
   var t = now(), p = core.vn(t), fm = core.forecastMonth(S.db, p.y, p.m, t), rec = core.recurring(S.db);
   var mr = core.monthRange(p.y, p.m), sp = core.spend(S.db, mr.from, t + 1), lm = p.m === 1 ? core.monthRange(p.y - 1, 12) : core.monthRange(p.y, p.m - 1), spl = core.spend(S.db, lm.from, lm.to);
@@ -23,7 +27,7 @@ export function vToday() {
   var vq = c.vq, tasks = nTodo + (vq.length ? 1 : 0) + (c.unmatched ? 1 : 0);
   var lede = (tasks ? tn('today.lede_tasks', tasks) : tr('today.lede_none')) + ' · ' + (nx ? tr('today.lede_next', { when: whenText(nx.at) }) : tr('today.lede_no_charge', { n: S.upDays }));
   var html = pageHead(tr('nav.today'), h(lede)), blocks = [], chain = railBlocks();
-  // hero: the total coming out in the next 7/14/30 days, the split by card, then one row per charge (the nearest one tinted)
+  // hero: the total coming out in the next 7/14/30 days, the split by card, then the charges under small date subheads (this week, next week, ...), one row per charge
   var tabs = '<div class="tabs">' + [7, 14, 30].map(function (d) { return '<button data-act="updays" data-v="' + d + '" class="' + (S.upDays === d ? 'on' : '') + '">' + tn('today.days', d) + '</button>'; }).join('') + '</div>';
   var hero = sectionHead('cal', tr('today.upcoming'), null, '', tabs);
   var col = core.convertColumn(S.db, future.map(moneyOf), reportCurrency(), null);
@@ -34,9 +38,9 @@ export function vToday() {
   var lcol = core.convertColumn(S.db, later.map(moneyOf), reportCurrency(), null);
   var COLS = '<colgroup><col><col style="width:96px"><col style="width:98px"><col style="width:78px"><col style="width:94px"><col style="width:98px"></colgroup>';
   hero += '<div class="upt-body">' + (rows.length ? '<div class="tbl-wrap"><table class="t upt-t">' + COLS + '<thead><tr><th></th><th>' + tr('col.date') + '</th><th></th><th class="r">' + tr('col.original') + '</th><th class="r">' + h(tr('col.in_report', { cur: reportCurrency() })) + '</th><th>' + tr('col.card') + '</th></tr></thead><tbody>' +
-    shown.map(function (e) { var fi = future.indexOf(e); return renewalRow(e, fi >= 0 ? col.rows[fi] : null, fi === 0); }).join('') +
+    dateGroups(rows, t).map(function (g) { var its = g.items.filter(function (e) { return shown.indexOf(e) >= 0; }); return its.length ? groupHead(g) + its.map(function (e) { var fi = future.indexOf(e); return renewalRow(e, fi >= 0 ? col.rows[fi] : null); }).join('') : ''; }).join('') +
     (allShown ? '' : '<tr class="more"><td colspan="6"><button class="linkbtn" data-act="upall">' + tn('today.see_more', rows.length - LIMIT) + '</button></td></tr>') + '</tbody></table></div>' : okLine(tr('today.none_in', { n: S.upDays }))) +
-    (later.length ? '<div class="upt-later"><div class="upt-cap">' + tr('today.after_days', { d: S.upDays }) + '</div><div class="tbl-wrap"><table class="t upt-t later">' + COLS + '<tbody>' + later.map(function (e, i) { return renewalRow(e, lcol.rows[i], false, true); }).join('') + '</tbody></table></div></div>' : '') +
+    (later.length ? '<div class="upt-later"><div class="upt-cap">' + tr('today.after_days', { d: S.upDays }) + '</div><div class="tbl-wrap"><table class="t upt-t later">' + COLS + '<tbody>' + later.map(function (e, i) { return renewalRow(e, lcol.rows[i], true); }).join('') + '</tbody></table></div></div>' : '') +
     (future.length ? '<div class="tbl-wrap upt-ft"><table class="t upt-t">' + COLS + '<tfoot><tr><td colspan="4"><b>' + tr('today.col_total', { d: S.upDays }) + '</b>' + (over.length ? '<small>' + tr('today.over_note') + '</small>' : '') + '</td><td class="r"><b class="num">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtRep(col.total.amount) : tr('today.no_price_yet')) + '</b></td><td>' + (S.upAll && rows.length > LIMIT ? '<button class="linkbtn" data-act="upall">' + tr('today.collapse') + '</button>' : '') + '</td></tr></tfoot></table></div>' : '') + '</div>';
   // row 2: three money tiles
   var bs = core.budgetStatus(S.db, p.y, p.m), bud = bs.length ? '<div class="budget">' + bs.map(function (b) { var pc = b.pct || 0; return '<div><div class="bl"><span>' + h(budgetName(b.budget)) + '</span><span class="num">' + (b.partial ? '<small>' + h(partialNote(b)) + '</small> ' : '') + h(approx({ partial: b.partial, unknown: b.unknown }) + fmtShort(b.used)) + ' / ' + (b.limit == null ? '—' : fmtShort(b.limit)) + '</span></div><div class="bar ' + (pc >= 100 ? 'red' : pc >= 80 ? 'amber' : 'green') + '"><i style="width:' + Math.min(100, pc) + '%"></i></div></div>'; }).join('') + '</div>' : '';
@@ -53,10 +57,11 @@ export function vToday() {
   if (vq.length) { var vg = verifyGroups(vq);
     todo += '<div class="vline"><span>' + h(tr('today.verify_line', { rows: vq.length, n: vg.length })) + '</span><span class="logos">' + vg.slice(0, 6).map(function (g) { return '<span class="pchip">' + (g.pv ? provTile(g.pv.id) : logoOf(g.items[0].c, g.items[0].rec)) + h(g.name) + '</span>'; }).join('') + '</span><a class="btn sm" href="#/verify">' + tr('today.verify') + '</a></div>'; }
   if (!tasks) todo += okLine();
-  var hints = core.savingsHints(S.db), hs = hints.filter(function (x) { return x.kind !== 'no_website'; }), nNoWeb = hints.length - hs.length;
+  var hints = core.savingsHints(S.db), gone = dismissedHints(), hs = hints.filter(function (x) { return x.kind !== 'no_website' && gone.indexOf(hintKey(x)) < 0; }), nNoWeb = hints.filter(function (x) { return x.kind === 'no_website'; }).length;
   var save = sectionHead('trend', tr('today.savings'), hs.length || null, hs.length ? 'amber' : '', shLink('#/subs', tr('nav.subs')), null, 'save') +
     (hs.length ? hs.slice(0, 4).map(function (x) { var cc = x.sub ? 'subscriptions' : 'domains', r = x.sub || x.domain; return lrow(logoOf(cc, r), h(r.name), h(hintText(x)), x.monthly ? '≈ ' + fmtShort(x.monthly) + '<small>' + tr('today.per_month') + '</small>' : '', cc + ':' + r.id); }).join('') : okLine(tr('today.no_savings'))) +
-    (nNoWeb ? '<p class="muted" style="margin:10px 0 0;font-weight:700">' + tn('today.no_web', nNoWeb) + '</p>' : '');
+    (nNoWeb ? '<p class="muted" style="margin:10px 0 0;font-weight:700">' + tn('today.no_web', nNoWeb) + '</p>' : '') +
+    (hs.length ? '<div class="hint-end"><button class="linkbtn" data-act="hints-dismiss">' + tr('cal.dismiss_all') + '</button></div>' : '');
   // The right-hand column: the first two blocks that have data (AI quota, payment cards, domains expiring, savings hints) go beside and under the hero,
   // the last one of them stretches to the hero's height. The others are normal blocks too, hidden until you show them in "Arrange page".
   var saveBlock = { id: 'savings', w: 1, stretch: true, html: blk(1, save) };
@@ -68,43 +73,63 @@ export function vToday() {
   blocks.push({ id: 'upcoming', w: inCol.length ? 2 : 3, stretch: !solo, html: blk(inCol.length ? 2 : 3, hero, 'hero upt-hero') });
   inCol.forEach(function (d, i) { d.stack = i === 1; blocks.push(d); });
   // a workspace with no record at all has nothing to do and nothing to save yet: those two cards come once there is data
-  var bare = isEmptyWorkspace(S.db);
-  blocks = blocks.concat(kpis, bare ? [] : [{ id: 'todo', w: saveInCol ? 3 : 2, html: blk(saveInCol ? 3 : 2, todo, tasks ? (red ? 'red' : 'amber') : '') }]);
-  if (!saveInCol && !bare) blocks.push({ id: 'savings', w: 1, html: blk(1, save) });
+  var bare = isEmptyWorkspace(S.db), cal = calendarBlock(t), todoBlock = { id: 'todo', w: saveInCol ? 3 : 2, html: blk(saveInCol ? 3 : 2, todo, tasks ? (red ? 'red' : 'amber') : '') };
+  // B8: the bottom row. A workspace with few items and nothing red puts the calendar (2) and the hints (1) there, and the to-do list waits in "Arrange page";
+  // otherwise the to-do list and the hints keep their row and the calendar gets the full row under them. An empty workspace has only the calendar (its empty state is the one "Add your first plan").
+  var live = S.db.subscriptions.filter(function (x) { return ['active', 'trial'].indexOf(x.status) >= 0; }).length + S.db.domains.filter(function (x) { return x.status === 'active'; }).length, few = live <= FEW && !red;
+  blocks = blocks.concat(kpis);
+  if (bare) { cal.w = 3; blocks.push(cal); }
+  else if (few) {
+    cal.w = saveInCol ? 3 : 2; blocks.push(cal);
+    if (!saveInCol) blocks.push({ id: 'savings', w: 1, fit: true, html: blk(1, save) });
+    todoBlock.hidden = true; blocks.push(todoBlock);
+  } else {
+    blocks.push(todoBlock);
+    if (!saveInCol) blocks.push({ id: 'savings', w: 1, html: blk(1, save) });
+    cal.w = 3; blocks.push(cal);
+  }
   if (chain.length === 1 && chain[0] !== saveBlock && !solo) { chain[0].stretch = false; blocks.push(chain[0]); }
   chain.slice(2).forEach(function (d) { if (d !== saveBlock) { d.hidden = true; blocks.push(d); } });
   return html + arrange('today', blocks);
 }
-// The strip under the hero title: the total (the biggest number on the page) and the share of each card.
+// The strip under the hero title: the total (the biggest number on the page) and the share of each group (B7: a dot and a bar in the group's hue).
 function upcomingStrip(future, col) {
   var by = {}, order = [];
   future.forEach(function (e, i) {
-    var pmId = (e.sub ? e.sub.paymentMethodId : e.domain.paymentMethodId) || '', g = by[pmId] || (by[pmId] = { id: pmId, amount: 0, n: 0 }); if (!g.n) order.push(pmId);
+    var gid = e.sub ? core.groupOfPlan(e.sub) : 'domains', g = by[gid] || (by[gid] = { id: gid, amount: 0, n: 0 }); if (!g.n) order.push(gid);
     g.n++; g.amount += col.rows[i].amount || 0;
   });
   var list = order.map(function (k) { return by[k]; }).sort(function (a, b) { return b.amount - a.amount; }), top = list.slice(0, 3), rest = list.slice(3), total = col.total.amount;
-  if (rest.length) top.push({ id: '*', amount: rest.reduce(function (s, g) { return s + g.amount; }, 0), n: rest.length });
+  if (rest.length) top.push({ id: '*', amount: rest.reduce(function (s, g) { return s + g.amount; }, 0), n: rest.reduce(function (s, g) { return s + g.n; }, 0) });
   var bars = top.map(function (g) {
-    var pm = g.id && g.id !== '*' ? get('paymentMethods', g.id) : null, name = g.id === '*' ? tr('today.more_cards') : pm ? pm.label : tr('today.no_card'), share = total > 0 ? Math.round(g.amount / total * 100) : 0;
-    return '<div class="sp-r"><div class="sp-l"><span class="sp-n" title="' + h(name) + '">' + h(name) + '</span><b class="num">' + h(total > 0 ? fmtShort(g.amount) : '—') + '</b></div>' + (total > 0 ? '<div class="bar"><i style="width:' + share + '%"></i></div>' : '') + '</div>';
+    var name = g.id === '*' ? tr('dg.more_groups') : groupName(g.id), share = total > 0 ? Math.round(g.amount / total * 100) : 0;
+    return '<div class="sp-r"><div class="sp-l"><span class="sp-n" title="' + h(name) + '">' + (g.id === '*' ? '' : groupDot(g.id)) + h(name) + ' <small>(' + g.n + ')</small></span><b class="num">' + h(total > 0 ? fmtShort(g.amount) : '—') + '</b></div>' + (total > 0 ? '<div class="bar gbar ' + (g.id === '*' ? '' : 'g-' + groupTone(g.id)) + '"><i style="width:' + share + '%"></i></div>' : '') + '</div>';
   }).join('');
-  return '<div class="upt"><div class="upt-tot"><div class="upt-v num' + (col.rows.some(function (r) { return r.amount != null; }) ? '' : ' none') + '" title="' + h(fmtRep(total)) + '">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtShort(total) : tr('today.no_price_yet')) + '</div><div class="upt-s">' + tn('today.charges_in', future.length, { d: S.upDays }) + '</div></div><div class="upt-sp" aria-label="' + h(tr('today.by_card')) + '">' + bars + '</div></div>';
+  return '<div class="upt"><div class="upt-tot"><div class="upt-v num' + (col.rows.some(function (r) { return r.amount != null; }) ? '' : ' none') + '" title="' + h(fmtRep(total)) + '">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtShort(total) : tr('today.no_price_yet')) + '</div><div class="upt-s">' + tn('today.charges_in', future.length, { d: S.upDays }) + '</div></div><div class="upt-sp" aria-label="' + h(tr('dg.by_group')) + '">' + bars + '</div></div>';
 }
-// a price that changes every month is shown as a typical amount: the row and the totals above it carry the estimate mark
-function moneyOf(e) { return e.money && e.varies ? Object.assign({}, e.money, { estimated: true }) : e.money || null; }
+// B7b: the subhead of one date group: its name, how many charges, their total in the report currency (the groups add up to the total at the foot)
+function groupHead(g) {
+  var c = core.convertColumn(S.db, g.items.map(moneyOf), reportCurrency(), null), has = c.rows.some(function (r) { return r.amount != null; });
+  return '<tr class="dg dg-' + g.key + '"><th colspan="6" scope="colgroup"><div class="dg-in"><span class="dg-t">' + h(tr('dg.' + g.key)) + '</span><span class="dg-n">' + tn('dg.n', g.items.length) + '</span><span class="dg-v num">' + (has ? h(approx(c.total) + fmtRep(c.total.amount)) : '') + '</span></div></th></tr>';
+}
+// the group chip of a charge, shown only when more than one group is on (with one group it says nothing)
+function gchip(e) { return groupsOn().length > 1 ? groupChip(e.sub ? core.groupOfPlan(e.sub) : 'domains') : ''; }
 // a domain-like name may break after a dot, never in the middle of a word
 function nameHtml(name) { return h(name).replace(/(\w)\.(?=\w)/g, '$1.<wbr>'); }
-// "Paid" sits on the plan's own next bill only (an overdue one, or the first charge); the repeats after it are forecasts, and the muted rows are not due yet.
-function paidBtn(e, later) {
-  var s = e.sub; if (!s || later || (e.kind !== 'overdue' && e.kind !== 'charge') || e.at !== core.parseT(s.nextRenewalAt) || !core.payOps(S.db, s.id, {}).ok) return '';
-  return '<div class="paidw"><button class="btn sm" data-act="paid" data-s="' + h(s.id) + '" title="' + h(tr('j1.paid_title')) + '">' + ic('check') + tr('j1.paid') + '</button></div>';
-}
-function renewalRow(e, conv, first, later) {
+function renewalRow(e, conv, later) {
   var s = e.sub, d = e.domain, name = s ? s.name : d.name;
   var what = e.kind === 'overdue' ? tr('today.r_overdue') : e.kind === 'domain_expires' ? tr('today.r_dom_expires') : e.kind === 'domain_autorenew' ? tr('today.r_dom_auto') : (s.cycle ? tr('today.r_renews_by', { cycle: s.cycle === 'term' ? tn('fmt.every_months', s.termMonths) : L.cycleadj[s.cycle] || s.cycle }) : tr('today.r_cycle_unknown'));
   var unv = s && s._meta && s._meta.status !== 'verified' ? ' <span class="nowrap">· ' + h(tr('cl.not_verified')) + '</span>' : ''; // the chip stays on one line
   var orig = e.money ? origCell(e.money, e.varies) : '<span class="muted">' + (s && s.cycle === 'usage' ? L.cycle.usage : '—') + '</span>';
   var cv = conv || (e.money ? core.convertColumn(S.db, [moneyOf(e)], reportCurrency(), null).rows[0] : { noPrice: true });
-  return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '" class="' + (e.kind === 'overdue' ? 'over ' : '') + (first ? 'nxrow' : '') + (later ? 'later' : '') + '"><td class="first"><div class="row" style="gap:10px;flex-wrap:nowrap">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm" title="' + h(name) + '">' + nameHtml(name) + '</span><small>' + h(what) + unv + '</small></div></div></td>' +
+  return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '" class="' + (e.kind === 'overdue' ? 'over ' : '') + (later ? 'later' : '') + '"><td class="first"><div class="row" style="gap:10px;flex-wrap:nowrap">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm" title="' + h(name) + '">' + nameHtml(name) + '</span><small class="gsm">' + gchip(e) + '<span>' + h(what) + unv + '</span></small></div></div></td>' +
     '<td class="nw"><span class="num" style="font-weight:800">' + fmtDate(e.at) + '</span></td><td>' + dueChip(e.at) + paidBtn(e, later) + '</td><td class="r">' + orig + '</td><td class="r">' + repCell(cv) + '</td><td>' + pmChip(s ? s.paymentMethodId : d.paymentMethodId, true) + '</td></tr>';
+}
+// B8: a hint that was dismissed stays hidden (settings.ui.hintsDismissed, a list of "kind:id")
+export function hintKey(x) { return x.kind + ':' + (x.sub || x.domain).id; }
+function dismissedHints() { var u = S.db.settings && S.db.settings.ui; return u && Array.isArray(u.hintsDismissed) ? u.hintsDismissed : []; }
+export function hintsDismissOps() {
+  var u = Object.assign({}, (S.db.settings && S.db.settings.ui) || {}), gone = dismissedHints().slice();
+  core.savingsHints(S.db).forEach(function (x) { if (x.kind !== 'no_website' && gone.indexOf(hintKey(x)) < 0) gone.push(hintKey(x)); });
+  u.hintsDismissed = gone.slice(-200); return [{ op: 'setting', key: 'ui', value: u, note: tr('cal.dismiss_note') }];
 }

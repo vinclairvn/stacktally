@@ -1,7 +1,7 @@
 import { commit, save as flush } from './lib/api.js';
 import { g3, h, ic } from './lib/dom.js';
 import { t } from './lib/i18n.js';
-import { keepUnknown, moveStep, moveTo, normalizeLayout, packRows, rowIsShort, savedFor, setHidden, setWidth, stackGroups, uiWith } from './lib/layout.js';
+import { keepUnknown, moveStep, moveTo, normalizeLayout, packRows, rowIsShort, savedFor, setHidden, setWidth, stackGroups, uiWith, withWidth } from './lib/layout.js';
 import { render } from './render.js';
 import { $app, S } from './state.js';
 
@@ -12,7 +12,6 @@ function nameOf(html, id) {
   var m = /<h2>(.*?)<\/h2>/.exec(html) || /class="k">(.*?)<\/div>/.exec(html) || /<h3[^>]*>(.*?)<\/h3>/.exec(html);
   return m ? m[1].replace(/<[^>]+>/g, '').trim() || id : id;
 }
-function withWidth(html, w) { return html.replace(/s[123]/, 's' + w); }
 function layoutOf(page, defs) { return normalizeLayout(savedFor(S.db.settings && S.db.settings.ui, page), defs.map(function (d) { return { id: d.id, w: d.w, hidden: d.hidden }; })); }
 export function arrange(page, defs) {
   remember(page, defs);
@@ -25,7 +24,8 @@ export function arrange(page, defs) {
       return g.items.length > 1 ? '<div class="col-r s' + g.w + '">' + parts + '</div>' : parts;
     }).join('');
     var stretch = row.some(function (g) { return g.items.some(function (b) { return by[b.id].stretch; }); });
-    return g3(inner, (stretch ? 'stretch' : '') + (rowIsShort(all, i) ? ' flexrow' : ''));
+    var fit = row.some(function (g) { return g.items.some(function (b) { return by[b.id].fit; }); }); // a block that fits its content (the hints beside the calendar): the row does not stretch it
+    return g3(inner, (stretch ? 'stretch' : '') + (fit ? ' start' : '') + (rowIsShort(all, i) ? ' flexrow' : ''));
   }).join('');
   if (!edit) return rows;
   var hid = layout.filter(function (b) { return b.hidden; });

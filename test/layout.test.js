@@ -145,3 +145,11 @@ test('fitCount: keeps as many rows as fit under the target, drops from the end',
   assert.equal(fitCount([], 400, 300), 0);
   assert.equal(fitCount([60, 30, 30], 300, 240), 1, 'rows of different height: 300 -> 270 -> 240');
 });
+
+test('withWidth: the first column class (s1, s2, s3) of a finished block is swapped for the saved width', async () => {
+  const { withWidth } = await import('../ui/lib/layout.js');
+  assert.equal(withWidth('<section class="blk s2 cal">', 3), '<section class="blk s3 cal">');
+  assert.equal(withWidth('<div class="kpi s1 red" data-x="s1">', 2), '<div class="kpi s2 red" data-x="s1">');
+  assert.equal(withWidth('<section class="blk fs2 s1 ">', 3), '<section class="blk fs2 s3 ">', 'a class that only ends in s2 is not the column class');
+  assert.equal(withWidth('<section class="blk s1">', 7), '<section class="blk s3">', 'a width out of range falls back to 3');
+});
