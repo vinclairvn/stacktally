@@ -8,7 +8,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "start": "node bin/stacktally.js",
-    "test": "node --test \"test/*.test.js\"",
+    "test": "node --test --test-timeout=120000 --test-force-exit \"test/*.test.js\"",
     "check:clean": "node scripts/check-clean.js"
   },
   "keywords": [
