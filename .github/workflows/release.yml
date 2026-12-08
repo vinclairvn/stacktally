@@ -100,9 +100,10 @@ jobs:
           zip="stacktally-${GITHUB_REF_NAME#v}.zip"
           shopt -s dotglob nullglob
           files=(*)
-          [[ ${#files[@]} -eq 4 && "$EXPECTED_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          # Explicit exits: bash 3.2 (macOS) does not stop on a failed [[ ]] under set -e.
+          if ! [[ ${#files[@]} -eq 4 && "$EXPECTED_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]; then echo "unexpected release files or checksum" >&2; exit 1; fi
           for file in "$zip" MANIFEST.json release-notes.md SHA256SUMS; do
-            [[ -f "$file" && ! -L "$file" ]]
+            if ! [[ -f "$file" && ! -L "$file" ]]; then echo "missing or linked release file" >&2; exit 1; fi
           done
           printf '%s  SHA256SUMS\n' "$EXPECTED_CHECKSUM" | sha256sum --strict -c -
           sha256sum --strict -c SHA256SUMS
