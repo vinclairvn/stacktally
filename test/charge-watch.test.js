@@ -150,7 +150,7 @@ test('validate: settings.notSubscriptions must be a list of plain keys', () => {
 test('invertOps: a setting change is undone too', () => {
   const db = mk([]), ops = [{ op: 'setting', key: 'alertDays', value: [3] }, { op: 'setting', key: 'brandNew', value: 1 }];
   const back = core.applyOps(core.applyOps(db, ops, 'test', NOW).db, core.invertOps(db, ops), 'undo', NOW).db;
-  assert.deepEqual(back.settings.alertDays, [7, 14, 30]); assert.equal(back.settings.brandNew, null);
+  assert.deepEqual(back.settings.alertDays, [7, 14, 30]); assert.equal(Object.hasOwn(back.settings, 'brandNew'), false);
 });
 
 // ---------- the CLI ----------

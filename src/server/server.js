@@ -125,15 +125,18 @@ export function createServer(dir, opts = {}) {
           try {
             if (p === '/api/wipe') {
               if (!body || body.confirm !== 'delete') return send(res, 400, { error: t('srvNeedConfirm') });
-              const out = wipeData(dir);
+              if (!Number.isSafeInteger(body.baseRev) || body.baseRev < 0) return send(res, 422, { error: t('srvNeedRev') });
+              const out = wipeData(dir, { baseRev: body.baseRev });
               return send(res, 200, { rev: out.newRevision, saved: out.saved });
             }
             const name = body && body.file;
             if (typeof name !== 'string' || !backupInfo(dir).some((x) => x.file === name)) return send(res, 404, { error: t('srvNoBackup') });
-            const out = restoreBackup(dir, name);
+            if (!Number.isSafeInteger(body.baseRev) || body.baseRev < 0) return send(res, 422, { error: t('srvNeedRev') });
+            const out = restoreBackup(dir, name, { baseRev: body.baseRev });
             return send(res, 200, { rev: out.newRevision, saved: out.saved, from: out.revision });
           } catch (e) {
             if (e.code === 'locked') return send(res, 423, { error: e.message });
+            if (e.code === 'conflict') return send(res, 409, { error: e.message, rev: e.rev });
             if (e.code === 'restore_invalid' || e.code === 'invalid') return send(res, 422, { error: e.message });
             if (e.code === 'restore_missing') return send(res, 404, { error: e.message });
             throw e;

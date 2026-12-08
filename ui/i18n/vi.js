@@ -1451,5 +1451,9 @@ export default {
   'import.too_big': 'Một mục trong tệp quá lớn để gửi đến máy chủ.',
   'import.partial': 'Đã lưu {n} mục trước khi dừng nhập. {msg}',
   'import.backup': 'Đã thay dữ liệu. Bản sao lưu nằm trong tệp {file}.',
-  'import.done': 'Đã nhập {n} mục.'
+  'import.done': 'Đã nhập {n} mục.',
+  // review-022
+  'undo.changed': 'Dữ liệu đã thay đổi nên không thể hoàn tác.',
+  'bk.changed': 'Dữ liệu đã thay đổi. Bạn hãy kiểm tra dữ liệu vừa tải lại và xác nhận lần nữa.',
+  'j5.save_counts': 'Đã lưu {done} dòng, {pending} dòng đang chờ xác nhận, còn {remaining} dòng.'
 };

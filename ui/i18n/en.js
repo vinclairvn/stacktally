@@ -1451,5 +1451,9 @@ export default {
   'import.too_big': 'An import record is too large to send to the server.',
   'import.partial': 'Saved {n} records before the import stopped. {msg}',
   'import.backup': 'Data replaced. Safety copy saved as {file}.',
-  'import.done': 'Imported {n} records.'
+  'import.done': 'Imported {n} records.',
+  // review-022
+  'undo.changed': 'Changed since — undo skipped',
+  'bk.changed': 'The workspace changed. Review the reloaded data and confirm again.',
+  'j5.save_counts': '{done} saved, {pending} awaiting confirmation, {remaining} remaining.'
 };

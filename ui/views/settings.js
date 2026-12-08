@@ -143,6 +143,7 @@ function wipeBlock() {
 // typing the confirm word only updates the draft and the button: no re-render, so the cursor stays
 function bkField(el) {
   if (el.dataset.bk !== 'wipe') return false;
+  if (!bk().wipe) bk().wipeRev = S.baseRev;
   bk().wipe = el.value; var btn = document.getElementById('bk-wipe-btn'); if (btn) btn.disabled = !wipeOk() || bk().busy;
   return true;
 }
@@ -248,6 +249,10 @@ function bkCall(route, body, done) {
     if (!ok) { b.busy = false; b.err = tr('bk.pending'); render(); return; }
     return api(route, { method: 'POST', body: body }).then(function (j) {
       b.busy = false;
+      if (j._status === 409) {
+        b.confirm = null; b.wipe = '';
+        return loadFromServer().then(function () { b.err = tr('bk.changed'); render(); });
+      }
       if (j._status !== 200) { b.err = tr('bk.err', { msg: j.error || j._status }); render(); return; }
       b.confirm = null; b.wipe = ''; b.rev = null;
       return loadFromServer().then(function () { toast(done); });
@@ -261,10 +266,10 @@ function settingsAct(act, a) {
   if (act === 'import-cancel') { S.jsonImport = null; render(); return true; }
   if (act === 'import-refresh') { prepareImport(S.jsonImport); return true; }
   if (act === 'import-confirm') { confirmImport(); return true; }
-  if (act === 'bk-restore') { b.confirm = v; b.err = null; render(); return true; }
+  if (act === 'bk-restore') { b.confirm = v; b.confirmRev = S.baseRev; b.err = null; render(); return true; }
   if (act === 'bk-cancel') { b.confirm = null; render(); return true; }
-  if (act === 'bk-do') { var x = (b.list || []).find(function (y) { return y.file === v; }); bkCall('/api/restore', { file: v }, tr('bk.restored', { date: x ? bkWhen(x.at) : v })); return true; }
-  if (act === 'bk-wipe') { if (wipeOk()) bkCall('/api/wipe', { confirm: 'delete' }, tr('bk.wiped')); return true; }
+  if (act === 'bk-do') { var x = (b.list || []).find(function (y) { return y.file === v; }); bkCall('/api/restore', { file: v, baseRev: b.confirmRev }, tr('bk.restored', { date: x ? bkWhen(x.at) : v })); return true; }
+  if (act === 'bk-wipe') { if (wipeOk()) bkCall('/api/wipe', { confirm: 'delete', baseRev: b.wipeRev }, tr('bk.wiped')); return true; }
   if (act === 'fx-add-for') { fxOpen(v); render(); var r = document.getElementById('fx-rate'); if (r) r.focus(); return true; }
   if (act === 'fx-skip') {
     var f = S.fxForm; if (!f || !f.switchTo) return true;

@@ -101,7 +101,7 @@ test('backups block: Restore asks first (no native dialog), then posts the file;
   ST.trackAct('bk-do', { dataset: { v: S.bk.list[0].file } });
   await new Promise((r) => setTimeout(r, 20));
   const post = calls.find((c) => c.url === '/api/restore');
-  assert.ok(post, 'the restore request went out'); assert.deepEqual(post.body, { file: 'stacktally.20261201-101500.r4.json' });
+  assert.ok(post, 'the restore request went out'); assert.deepEqual(post.body, { file: 'stacktally.20261201-101500.r4.json', baseRev: 1 });
   assert.ok(calls.some((c) => c.url === '/api/db'), 'the page reloads the data after the restore');
   assert.equal(S.bk.confirm, null);
 });
@@ -118,8 +118,34 @@ test('Delete all data: the button waits for the word; the request carries the co
   ST.fxField({ type: 'input', target: { dataset: { bk: 'wipe' }, value: ' Delete ' } });
   assert.equal(els['bk-wipe-btn'].disabled, false);
   ST.trackAct('bk-wipe', { dataset: {} }); await new Promise((r) => setTimeout(r, 20));
-  const w = calls.find((c) => c.url === '/api/wipe'); assert.ok(w); assert.deepEqual(w.body, { confirm: 'delete' });
+  const w = calls.find((c) => c.url === '/api/wipe'); assert.ok(w); assert.deepEqual(w.body, { confirm: 'delete', baseRev: 1 });
   // Vietnamese: the word is "xóa", and "xoa" counts too
   setLang('vi'); S.bk.wipe = 'xoa'; assert.match(ST.vSettings(), /id="bk-wipe-btn" data-act="bk-wipe">/);
   setLang('en');
+});
+
+test('restore and wipe keep the revision at confirmation and reload on conflict', async () => {
+  const real = globalThis.fetch;
+  try {
+    for (const action of ['restore', 'wipe']) {
+      load(5); calls.length = 0;
+      const sent = [];
+      globalThis.fetch = async (url, init) => {
+        if (url === '/api/' + action) {
+          sent.push(JSON.parse(init.body));
+          return { status: 409, json: async () => ({ rev: 3 }) };
+        }
+        return real(url, init);
+      };
+      if (action === 'wipe') ST.fxField({ type: 'input', target: { dataset: { bk: 'wipe' }, value: 'delete' } });
+      else ST.trackAct('bk-restore', { dataset: { v: 'listed' } });
+      S.baseRev = 2;
+      ST.trackAct(action === 'wipe' ? 'bk-wipe' : 'bk-do', { dataset: { v: 'listed' } });
+      await new Promise(r => setTimeout(r, 25));
+      assert.deepEqual(sent.map(b => b.baseRev), [1]);
+      assert.ok(calls.some(c => c.url === '/api/db'));
+      assert.equal(S.bk.confirm, null); assert.equal(S.bk.wipe, '');
+      assert.match(S.bk.err, /confirm again/);
+    }
+  } finally { globalThis.fetch = real; }
 });

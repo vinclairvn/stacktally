@@ -16,6 +16,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Undo now also reverses setting changes (`invertOps` handles `setting` ops).
 
 ### Fixed
+- Month-end payments keep their billing day across short months. Matching a bank charge replaces the recorded manual payment for that bill.
+- Restore and wipe require the confirmed workspace revision and a flushed safety copy before replacement. Undo checks for intervening edits.
+- CSV imports distinguish cards and reconcile interrupted batches with the saved workspace before retrying.
+- Calendar exports stop renewal events at cancellation, use stable opaque event IDs and redact card suffixes from names.
 - `transactions.cycleKey` and `transactions.markedPaid` are now in the schema. Validation refuses a malformed `cycleKey`, a `markedPaid` that is not true or false, and two non-refund transactions with the same `cycleKey` (`duplicate_cycle_key`).
 
 ## [0.2.1] - 2026-12-08
