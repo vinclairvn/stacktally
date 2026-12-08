@@ -20,7 +20,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - "Looks like a subscription" in the Ledger's Not matched block: bank charges with the same merchant, at least 3 times, spaced like a week, month or year, with similar amounts and no plan. "Add as plan" opens the plan form filled in; "Not a subscription" is remembered in `settings.notSubscriptions` and can be undone. Nothing is created or linked on its own. Core: `recurringSuspects(db, nowMs)`, `notSubscriptionOps(db, key)`.
 - Undo now also reverses setting changes (`invertOps` handles `setting` ops).
 
+### Changed
+- One size, level and colour per role: filter chips, status chips, group chips, count pills, buttons, small buttons, tabs and segments, selects, search boxes, icon buttons and form fields each have one height, font size, padding and border/lip, set by role tokens at the top of `ui/app.css`. The Today and Calendar tabs, the Keep/Not yet/Drop switch, the view switches and the arrange 1/2/3 switch are now one segment control; registrar tabs are filter chips; the AI card status and "Use this one" marks are ordinary chips. Colour keeps one meaning: the "use this one" card no longer has a navy lip and amber ring.
+- Cards of one type in a row (AI accounts, projects, KPI tiles) have equal height, also in arrange mode; the icon buttons of an AI account card sit at the bottom.
+
 ### Fixed
+- Plans > All plans: the Keep / Not yet / Drop switch is no longer cut off at the right edge of the table.
+- Dark theme: the Visa, Mastercard and American Express logos in card chips sit on a light tile and can be read.
 - Arrange page: a saved block width (1, 2 or 3 columns) now applies outside edit mode. The pattern that swaps the column class in a block's html contained a stray backspace character, so it never matched and blocks kept their default width. `withWidth` moved to `ui/lib/layout.js` with a test.
 - Month-end payments keep their billing day across short months. Matching a bank charge replaces the recorded manual payment for that bill.
 - Restore and wipe require the confirmed workspace revision and a flushed safety copy before replacement. Undo checks for intervening edits.

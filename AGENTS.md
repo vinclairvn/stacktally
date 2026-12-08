@@ -77,6 +77,7 @@ Approved design. The look is set; do not restyle without the maintainer.
 - One amber primary button per page. One hero block (navy lip) per page. A problem card gets a red or amber lip.
 - Section colour only on the title icon tile (`sectionHead`). No tinted bands.
 - Status colour has one meaning: red = act now, amber = soon, green = fine.
+- Same role, same size, same level, same colour. Elements with the same role (filter chip, status chip, group chip, small button, button, primary button, tab or segment, select, search input, icon button, form field) share one height, font size, padding and border/lip, set by the role tokens at the top of `ui/app.css` (table in the comment above `--h-chip`; `test/ui-roles.test.js` checks it). Size a role through its token, never with a one-off number in a component rule. Sibling cards of one type in a row (AI accounts, projects, KPI tiles, ledger cards) have equal height: the block sets `stretch: true` and the row takes the height of the tallest. Colour carries one meaning only, status or group, never "recommended": the only mark on a suggested card is its chip.
 - Interface text exists in English and Vietnamese. English: calm, plain, short. Vietnamese: the neutral "bạn". Plain sentences in both: who does what, with which amount, and what happens.
 - Vanilla JS and CSS only. Assets come from `assets/`; fonts are local.
 

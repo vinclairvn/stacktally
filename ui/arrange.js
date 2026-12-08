@@ -38,7 +38,7 @@ function wrap(d, b, html) {
   var name = nameOf(d.html, d.id), id = h(b.id);
   var seg = [1, 2, 3].map(function (n) { return '<button data-act="ab-w" data-id="' + id + '" data-v="' + n + '" class="' + (b.w === n ? 'on' : '') + '" aria-pressed="' + (b.w === n) + '" aria-label="' + h(t('arr.width', { n: n })) + '">' + n + '</button>'; }).join('');
   var handle = '<button class="ab-h" data-ab-handle="' + id + '" aria-label="' + h(t('arr.drag', { name: name })) + '" title="' + h(t('arr.drag', { name: name })) + '">' + ic('grip') + '</button>';
-  var ctl = '<span class="ab-ctl"><button class="btn sm ab-eye" data-act="ab-hide" data-v="' + id + '" title="' + h(t('arr.hide')) + '" aria-label="' + h(t('arr.hide')) + '">' + ic('eye') + '</button><span class="seg ab-seg" role="group" aria-label="' + h(t('arr.cols')) + '">' + seg + '</span></span>';
+  var ctl = '<span class="ab-ctl"><button class="btn sm ab-eye" data-act="ab-hide" data-v="' + id + '" title="' + h(t('arr.hide')) + '" aria-label="' + h(t('arr.hide')) + '">' + ic('eye') + '</button><span class="ab-seg" role="group" aria-label="' + h(t('arr.cols')) + '">' + seg + '</span></span>';
   var bar = '';
   if (/<div class="sh"/.test(html) && html.indexOf('<i class="sh-line"></i>') >= 0) html = html.replace(/<div class="sh"[^>]*>/, function (m) { return m + handle; }).replace('<i class="sh-line"></i>', function () { return '<i class="sh-line"></i>' + ctl; });
   else bar = '<div class="ab-bar">' + handle + '<span class="ab-sp"></span>' + ctl + '</div>';

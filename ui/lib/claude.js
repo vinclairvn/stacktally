@@ -4,6 +4,7 @@ import { t, tn } from './i18n.js';
 import { logoImg } from './logos.js';
 import { L } from '../state.js';
 
+var CL_TONE = { ready: 'green', low: 'amber', limited: 'red' }; // the card's status chip: the same chip as everywhere else
 var CL_IC = { ready: 'check', low: 'alert', limited: 'alert', likely_reset: 'refresh', no_pct: 'search', no_data: 'search' };
 export function claudeCard(x, pick) {
   var st = x.st, pct = st.pct != null && isFinite(Number(st.pct)) ? Number(st.pct) : null, plan = x.sub ? (x.sub.tier || x.sub.plan) : null;
@@ -15,6 +16,6 @@ export function claudeCard(x, pick) {
   if (lr && lr.length) reset += '<div><span class="chip teal" title="' + h(t('cl.resets_title')) + '">' + h(tn('cl.resets_n', lr.length, { kind: lr[0].kind, date: fmtD(lr[0].expiresAt) })) + '</span></div>';
   var obs = st.obs ? t('cl.shot_date', { date: fmtD(st.obs.observedAt) }) + (st.obs._meta && st.obs._meta.status !== 'verified' ? ' · ' + t('cl.not_verified') : '') : t('cl.no_shot');
   var acts = '<span class="acts">' + copyBtn(x.email && x.email.address, t('cl.copy_email')) + extBtn('https://claude.ai/settings/usage', t('cl.open_usage')) + '<button class="ib" data-act="new-obs" data-v="' + h(x.a.id) + '" title="' + h(t('cl.new_obs')) + '" aria-label="' + h(t('cl.new_obs')) + '">' + ic('pen') + '</button></span>';
-  return '<div class="cl' + (pick ? ' pick' : '') + '" data-st="' + st.state + '" data-open="accounts:' + h(x.a.id) + '"><div class="top-row"><span class="pill">' + ic(CL_IC[st.state] || 'check') + L.cl[st.state] + '</span>' + (pick ? '<span class="use">' + t('cl.use_this') + '</span>' : '') + '</div>' +
+  return '<div class="cl' + (pick ? ' pick' : '') + '" data-st="' + st.state + '" data-open="accounts:' + h(x.a.id) + '"><div class="top-row"><span class="chip ' + (CL_TONE[st.state] || '') + '">' + ic(CL_IC[st.state] || 'check') + '<span>' + L.cl[st.state] + '</span></span>' + (pick ? '<span class="chip use">' + t('cl.use_this') + '</span>' : '') + '</div>' +
     '<div class="who">' + logoImg('claude', 'lg') + '<div style="min-width:0"><div class="em" title="' + h(name) + '">' + h(name) + '</div>' + (plan ? '<small class="plan">' + h(plan) + '</small>' : '') + '</div></div>' + bar + reset + '<div class="foot"><small class="muted" style="font-size:12px" title="' + h(st.obs && st.obs.note || '') + '">' + h(obs) + '</small>' + acts + '</div></div>';
 }
