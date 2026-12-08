@@ -27,7 +27,7 @@ function hiddenLine() {
   var names = off.map(groupName);
   return '<div class="nav-hidden" title="' + h(t('trk.hidden', { names: names.join(', ') })) + '"><span>' + h(names.length > 1 ? tn('trk.hidden_c', names.length) : t('trk.hidden', { names: names[0] })) + '</span> <a href="#/settings/track">' + h(t('trk.manage')) + '</a></div>';
 }
-// B7: the entries of a tracking group (AI, Domains, and each group of bills, insurance, ...) wear that group's colour as a small tile; the others keep a plain icon
+// the entries of a tracking group (AI, Domains, and each group of bills, insurance, ...) wear that group's colour as a small tile; the others keep a plain icon
 function navIcon(n) { var g = n[0] === 'ai' || n[0] === 'domains' ? n[0] : n[0].indexOf('g:') === 0 ? n[0].slice(2) : null; return g ? groupTile(g) : ic(n[2]); }
 var BUILTIN = ['bills', 'insurance', 'memberships', 'loans'], CUSTOM_ID = /^grp_[a-z0-9_-]+$/; // a group link is built only from a built-in group or a well-formed custom id
 var NAV_OF = { verify: 'today', cards: 'ledger', txns: 'ledger' };

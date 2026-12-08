@@ -1602,7 +1602,7 @@ var core = (function () {
     return { pending: pending, todos: todos };
   }
 
-  // ---------- price history and price rises (C3) ----------
+  // ---------- price history and price rises ----------
   // The history of a plan's price is read from what is already stored, nothing new is kept: the audit log (every change of price or
   // expectedRenewal, with the value before it), invoices linked to the plan, and bank charges linked to the plan. Points are
   // { at (ms), amount, currency, source: 'audit' | 'invoice' | 'charge' | 'plan', ref }, oldest first; a point that repeats the price before it is dropped.
@@ -1689,7 +1689,7 @@ var core = (function () {
     return { ok: true, rise: r, ops: [{ op: 'upsert', c: c, id: id, set: { priceRiseSeenAt: isoVN(r.at) }, ev: opts.ev, note: opts.note }] };
   }
 
-  // ---------- charged after cancel (C5) ----------
+  // ---------- charged after cancel ----------
   // A plan that is canceled (or canceling, once its end date has passed) and a bank charge after that date. The cancel date is cancelsAt; a canceled plan with no
   // cancelsAt uses the day the status was last recorded as canceled in the audit log; with neither it is unknown and nothing is flagged (never guessed).
   // A charge counts when it is a bank charge (not a "Paid" entry) dated more than 2 days after that date: either linked to the plan, or still unlinked but
@@ -1728,7 +1728,7 @@ var core = (function () {
     return out.sort(function (x, y) { return y.at - x.at; });
   }
 
-  // ---------- forgotten recurring charges (C5) ----------
+  // ---------- forgotten recurring charges ----------
   // Bank charges that no plan owns (no plan, domain or invoice link, not a "Paid" entry, still unmatched) and that repeat like a subscription: the same merchant,
   // at least 3 times, spaced like a week (5-9 days), a month (27-34) or a year (350-380) all the way through, with amounts within 15% of the median, and the
   // last one recent (within about two cycles). A merchant that an existing plan already explains (matchCandidates agrees on the merchant) or one the owner
@@ -1774,7 +1774,7 @@ var core = (function () {
     return [{ op: 'setting', key: 'notSubscriptions', value: list.concat([key]), note: opts && opts.note }];
   }
 
-  // ---------- trials (C4) ----------
+  // ---------- trials ----------
   // A plan with status `trial` and a `trialEndsAt` date has one event "trial_ends" on that day: { kind, sub, at, money: null, after, afterAmount, late, decision }.
   // `after` is the price charged once the trial is over (expectedRenewal, else price) and stays null when nobody has said what it is or it is 0: never guessed.
   // It has no `money`, so it is never added to a charge total (the plan's own charge event carries the money). late = the date has passed and the plan is still a trial.

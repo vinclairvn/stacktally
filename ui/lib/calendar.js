@@ -9,7 +9,7 @@ import { isEmptyWorkspace } from './setup.js';
 import { groupChip, groupsOn } from './tracking.js';
 import { S } from '../state.js';
 
-// ---------- B8: the month calendar block of Today (id "calendar"): a Mon-Sun grid, the charges of the month on their days ----------
+// the month calendar block of Today (id "calendar"): a Mon-Sun grid, the charges of the month on their days ----------
 // Payments come from the ledger, and scheduled charges and markers come from renewals.
 // S.cal = { ym, sel, cur } holds the month shown, the day picked and the day the keyboard is on.
 var MAX_LOGOS = 2;

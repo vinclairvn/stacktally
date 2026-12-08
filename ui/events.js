@@ -16,9 +16,9 @@ import { budgetPrompt, fxField, fxOpen, fxSubmit, importField, trackAct } from '
 
 // ---------- paid, match and undo (the undo toast itself is undoable() in ui/lib/api.js) ----------
 function markPaid(subId) {
-  var r = core.payOps(S.db, subId, { nowMs: now(), ev: 'ev_ui_manual', note: t('j1.note_paid') });
-  if (!r.ok) { toast(t(r.error === 'already_paid' ? 'j1.already' : 'j1.cannot')); return; }
-  undoable(r.ops, t('j1.done', { name: get('subscriptions', subId).name, date: fmtDate(r.to) }));
+  var r = core.payOps(S.db, subId, { nowMs: now(), ev: 'ev_ui_manual', note: t('paid.note_paid') });
+  if (!r.ok) { toast(t(r.error === 'already_paid' ? 'paid.already' : 'paid.cannot')); return; }
+  undoable(r.ops, t('paid.done', { name: get('subscriptions', subId).name, date: fmtDate(r.to) }));
 }
 // Cancel renewal ("end" = use it until the end of the period, "now" = stop today), and the way back. All of them can be undone from the toast.
 function cancelPlan(subId, mode) {
@@ -74,7 +74,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'showcanc') { S.showCanc = S.showCanc || {}; S.showCanc[v] = !S.showCanc[v]; render(); }
   else if (act === 'paid') { e.stopPropagation(); markPaid(a.dataset.s); }
   else if (act === 'match') { e.stopPropagation(); var tx = get('transactions', a.dataset.t), sb = get('subscriptions', a.dataset.s), mo = core.matchOps(S.db, tx.id, sb.id, { ev: 'ev_ui_manual', note: t('ev.note_match') }), adv = mo.advance ? fmtDate(mo.advance.to) : '';
-    if (confirm(mo.advance ? t('j1.confirm_match_adv', { txn: label('transactions', tx), plan: sb.name, date: adv }) : t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }))) undoable(mo.ops, mo.advance ? t('j1.matched_adv', { name: sb.name, date: adv }) : t('ev.matched')); }
+    if (confirm(mo.advance ? t('paid.confirm_match_adv', { txn: label('transactions', tx), plan: sb.name, date: adv }) : t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }))) undoable(mo.ops, mo.advance ? t('paid.matched_adv', { name: sb.name, date: adv }) : t('ev.matched')); }
   else if (act === 'sort') { var ts = tbState(a.dataset.t); if (ts.sort === a.dataset.k) { if (ts.dir > 0) ts.dir = -1; else { ts.sort = null; ts.dir = 1; } } else { ts.sort = a.dataset.k; ts.dir = 1; } tbSave(); render(); }
   else if (act === 'chip') { var tc = tbState(a.dataset.t); tc.chips[a.dataset.k] = !tc.chips[a.dataset.k]; tbSave(); render(); }
   else if (act === 'tbclear') { var tz = tbState(a.dataset.t); tz.chips = {}; (a.dataset.also || '').split(',').filter(Boolean).forEach(function (f) { tz[f] = ''; }); tbSave(); render(); }
@@ -90,8 +90,8 @@ $app.addEventListener('click', function (e) {
   }
   else if (act === 'decide') { e.stopPropagation(); var pd = a.dataset.ref.split(':'); commit(uiEvidence().concat([decideOps(pd[0], pd.slice(1).join(':'), v, a.dataset.for)]), t(v === 'keep' ? 'ev.dec_keep' : v === 'drop' ? 'ev.dec_drop' : 'ev.dec_none')); }
   else if (act === 'turned-off') { e.stopPropagation(); var po = a.dataset.ref.split(':'), ro = get(po[0], po.slice(1).join(':')); if (confirm(t('ev.confirm_off', { name: ro.name }))) { var so = po[0] === 'domains' ? { autoRenew: false } : { autoRenew: false, status: 'canceling', cancelsAt: ro.nextRenewalAt || null }; commit(uiEvidence().concat([{ op: 'upsert', c: po[0], id: ro.id, set: so, ev: 'ev_ui_manual', fieldStatus: { autoRenew: 'verified' }, note: t('ev.note_off') }]), t('ev.off_done')); } }
-  else if (act === 'rise-seen') { e.stopPropagation(); var ps = a.dataset.ref.split(':'), rr = core.priceRiseSeenOps(S.db, ps[0], ps.slice(1).join(':'), { nowMs: now(), ev: 'ev_ui_manual', note: t('c5.note_seen') }); if (rr.ok) undoable(rr.ops, t('c5.seen_done', { name: rr.rise.rec.name })); }
-  else if (act === 'notsub') { e.stopPropagation(); var sx = core.recurringSuspects(S.db, now()).filter(function (x) { return x.key === v; })[0], no = core.notSubscriptionOps(S.db, v, { note: t('c5.note_notsub') }); if (no.length) undoable(no, t('c5.notsub_done', { name: sx ? sx.merchant : v })); }
+  else if (act === 'rise-seen') { e.stopPropagation(); var ps = a.dataset.ref.split(':'), rr = core.priceRiseSeenOps(S.db, ps[0], ps.slice(1).join(':'), { nowMs: now(), ev: 'ev_ui_manual', note: t('watch.note_seen') }); if (rr.ok) undoable(rr.ops, t('watch.seen_done', { name: rr.rise.rec.name })); }
+  else if (act === 'notsub') { e.stopPropagation(); var sx = core.recurringSuspects(S.db, now()).filter(function (x) { return x.key === v; })[0], no = core.notSubscriptionOps(S.db, v, { note: t('watch.note_notsub') }); if (no.length) undoable(no, t('watch.notsub_done', { name: sx ? sx.merchant : v })); }
   else if (act === 'suspect-add') { e.stopPropagation(); var sa = core.recurringSuspects(S.db, now()).filter(function (x) { return x.key === v; })[0]; if (sa) { S.modal = { c: 'subscriptions', preset: { name: sa.merchant, providerId: sa.providerId || NEW_PROV, newProvName: sa.merchant, status: 'active', cycle: sa.cycle, price: sa.money || { amount: sa.amount, currency: reportCurrency() }, paymentMethodId: sa.paymentMethodId, nextRenewalAt: core.dayKey(sa.next) } }; render(); } }
   else if (act === 'todo-done') { e.stopPropagation(); var ptd = a.dataset.ref.split(':'); commit(uiEvidence().concat([{ op: 'upsert', c: ptd[0], id: ptd.slice(1).join(':'), set: { todo: null, todoNote: null }, ev: 'ev_ui_manual', note: t('ev.note_todo') }]), t('ev.todo_done')); }
   else if (act === 'hints-dismiss') { commit(hintsDismissOps(), t('cal.dismissed')); }

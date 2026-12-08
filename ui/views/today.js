@@ -77,7 +77,7 @@ export function vToday() {
   inCol.forEach(function (d, i) { d.stack = i === 1; blocks.push(d); });
   // a workspace with no record at all has nothing to do and nothing to save yet: those two cards come once there is data
   var cal = calendarBlock(t), todoBlock = { id: 'todo', w: saveInCol ? 3 : 2, html: blk(saveInCol ? 3 : 2, todo, tasks ? (red ? 'red' : 'amber') : '') };
-  // B8: the bottom row. A workspace with few items and nothing red puts the calendar (2) and the hints (1) there, and the to-do list waits in "Arrange page";
+  // the bottom row. A workspace with few items and nothing red puts the calendar (2) and the hints (1) there, and the to-do list waits in "Arrange page";
   // otherwise the to-do list and the hints keep their row and the calendar gets the full row under them.
   var live = S.db.subscriptions.filter(function (x) { return ['active', 'trial'].indexOf(x.status) >= 0; }).length + S.db.domains.filter(function (x) { return x.status === 'active'; }).length, few = live <= FEW && !red;
   blocks = blocks.concat(kpis);
@@ -119,7 +119,7 @@ function upcomingStrip(future, col) {
   }).join('');
   return '<div class="upt"><div class="upt-tot"><div class="upt-v num' + (col.rows.some(function (r) { return r.amount != null; }) ? '' : ' none') + '" title="' + h(fmtRep(total)) + '">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtShort(total) : tr('today.no_price_yet')) + '</div><div class="upt-s">' + tn('today.charges_in', future.length, { d: S.upDays }) + '</div></div><div class="upt-sp" aria-label="' + h(tr('dg.by_group')) + '">' + bars + '</div></div>';
 }
-// B7b: the subhead of one date group: its name, how many charges, their total in the report currency (the groups add up to the total at the foot)
+// the subhead of one date group: its name, how many charges, their total in the report currency (the groups add up to the total at the foot)
 function groupHead(g) {
   var c = core.convertColumn(S.db, g.items.map(moneyOf), reportCurrency(), null), has = c.rows.some(function (r) { return r.amount != null; });
   return '<tr class="dg dg-' + g.key + '"><th colspan="6" scope="colgroup"><div class="dg-in"><span class="dg-t">' + h(tr('dg.' + g.key)) + '</span><span class="dg-n">' + tn('dg.n', g.items.length) + '</span><span class="dg-v num">' + (has ? h(approx(c.total) + fmtRep(c.total.amount)) : '') + '</span></div></th></tr>';
@@ -137,7 +137,7 @@ function renewalRow(e, conv, later) {
   return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '" class="' + (e.kind === 'overdue' ? 'over ' : '') + (later ? 'later' : '') + '"><td class="first"><div class="row" style="gap:10px;flex-wrap:nowrap">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm" title="' + h(name) + '">' + nameHtml(name) + '</span><small class="gsm">' + gchip(e) + '<span>' + h(what) + unv + '</span></small></div></div></td>' +
     '<td class="nw"><span class="num" style="font-weight:800">' + fmtDate(e.at) + '</span></td><td>' + dueChip(e.at) + paidBtn(e, later) + '</td><td class="r">' + orig + '</td><td class="r">' + repCell(cv) + '</td><td>' + pmChip(s ? s.paymentMethodId : d.paymentMethodId, true) + '</td></tr>';
 }
-// B8: a hint that was dismissed stays hidden (settings.ui.hintsDismissed, a list of "kind:id")
+// a hint that was dismissed stays hidden (settings.ui.hintsDismissed, a list of "kind:id")
 export function hintKey(x) { return x.kind + ':' + (x.sub || x.domain).id; }
 function dismissedHints() { var u = S.db.settings && S.db.settings.ui; return u && Array.isArray(u.hintsDismissed) ? u.hintsDismissed : []; }
 export function hintsDismissOps() {

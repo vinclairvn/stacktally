@@ -247,7 +247,7 @@ test('toCsvText quotes what needs it, and the core reads it back', () => {
 });
 
 test('the dialog texts exist in both languages, with plural pairs', () => {
-  const keys = Object.keys(en).filter((k) => k.startsWith('j5.'));
+  const keys = Object.keys(en).filter((k) => k.startsWith('csvin.'));
   assert.ok(keys.length > 60);
   for (const k of keys) assert.ok(vi[k] && vi[k].length, 'vi ' + k);
   for (const k of keys.filter((x) => /\.one$/.test(x))) assert.ok(en[k.replace(/\.one$/, '.other')], k + ' has an .other');

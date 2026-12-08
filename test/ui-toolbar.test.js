@@ -94,9 +94,9 @@ test('Vietnamese: the new texts exist in both languages', () => {
   setLang('en');
 });
 
-test('CSS: the M1M2 block sizes tabs and chips through the role tokens and wraps on a phone', () => {
+test('CSS: the toolbar block sizes tabs and chips through the role tokens and wraps on a phone', () => {
   const css = fs.readFileSync(new URL('../ui/app.css', import.meta.url), 'utf8');
-  const from = css.indexOf('/* M1M2'), to = css.indexOf('/*', from + 10), block = css.slice(from, to < 0 ? undefined : to);
+  const from = css.indexOf('/* Plans and Domains toolbars'), to = css.indexOf('/*', from + 10), block = css.slice(from, to < 0 ? undefined : to);
   assert.ok(block.length > 100);
   assert.match(block, /\.utabs button\{[^}]*min-height:var\(--h-seg\)[^}]*padding:0 var\(--px-seg\)[^}]*font-size:var\(--fs-seg\)/);
   assert.match(block, /\.utabs\{[^}]*flex-wrap:wrap/);

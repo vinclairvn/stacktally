@@ -143,9 +143,9 @@ test('ranking: other merchants work by the same words, amount and date; a prepar
 test('the match button names the plan, in both languages', async () => {
   const [en, vi] = await Promise.all([import('../ui/i18n/en.js'), import('../ui/i18n/vi.js')]);
   const E = en.default || en.en || Object.values(en)[0], V = vi.default || vi.vi || Object.values(vi)[0];
-  assert.match(E['j6.match_to'], /\{name\}/); assert.match(V['j6.match_to'], /\{name\}/);
-  assert.equal(E['j6.match_to'].replace('{name}', 'ChatGPT Plus'), 'Match to ChatGPT Plus');
-  assert.equal(V['j6.match_to'].replace('{name}', 'ChatGPT Plus'), 'Khớp với ChatGPT Plus');
+  assert.match(E['match.match_to'], /\{name\}/); assert.match(V['match.match_to'], /\{name\}/);
+  assert.equal(E['match.match_to'].replace('{name}', 'ChatGPT Plus'), 'Match to ChatGPT Plus');
+  assert.equal(V['match.match_to'].replace('{name}', 'ChatGPT Plus'), 'Khớp với ChatGPT Plus');
 });
 
 // ---------- cancel renewal, renew again, reactivate ----------

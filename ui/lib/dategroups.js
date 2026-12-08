@@ -1,4 +1,4 @@
-// ---------- B7b: the date groups of the Upcoming charges list on Today (pure: no DOM) ----------
+// the date groups of the Upcoming charges list on Today (pure: no DOM) ----------
 // Weeks run Monday to Sunday. A charge is in "week" when it falls in the current week, in "next_week" in the week after, then "month" = later
 // the same calendar month, "next_month" = the month after, "later" = anything further. Overdue charges come first, in their own group.
 export var DATE_GROUPS = ['overdue', 'week', 'next_week', 'month', 'next_month', 'later'];

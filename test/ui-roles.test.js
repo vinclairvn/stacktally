@@ -1,4 +1,4 @@
-// Owner rule: elements with the same role have the same height, font size, padding, border and lip. ui/app.css declares one token set per role
+// Rule: elements with the same role have the same height, font size, padding, border and lip. ui/app.css declares one token set per role
 // (the table in the comment at the top of :root) and the role's own rules read it. This test keeps that true: the tokens exist, the role rules use them,
 // and no other rule re-sizes a role element with a literal number.
 import test from 'node:test';

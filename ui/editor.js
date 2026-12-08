@@ -56,7 +56,7 @@ function inputOf(c, f, r) {
   else if (ty === 'datetime') inp = '<input type="datetime-local" name="' + k + '"' + ra + ' value="' + h(v ? core.isoVN(core.parseT(v)).slice(0, 16) : '') + '">';
   else if (ty === 'list') inp = '<input name="' + k + '" value="' + h((v || []).join(', ')) + '">';
   else inp = '<input name="' + k + '" type="' + (ty === 'number' ? 'number' : 'text') + '"' + ra + (ty === 'number' ? ' step="any"' : '') + (c === 'subscriptions' && k === 'name' ? ' list="tpl-names" autocomplete="off"' : '') + ' value="' + h(v) + '">';
-  // C4: the trial end date is asked only while the plan is a trial (the status select shows and hides it, see ui/events.js)
+  // the trial end date is asked only while the plan is a trial (the status select shows and hides it, see ui/events.js)
   if (c === 'subscriptions' && k === 'trialEndsAt') return '<label class="' + full + '" data-trial-box="1"' + (r.status === 'trial' ? '' : ' style="display:none"') + '>' + lab + inp + '</label>';
   return '<label class="' + full + '">' + lab + inp + '</label>';
 }

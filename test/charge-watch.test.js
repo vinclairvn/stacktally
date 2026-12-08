@@ -1,4 +1,4 @@
-// C5 "never charged by surprise": charged after you canceled, bank charges that repeat like a subscription, the dismissal setting, the CLI and the pages.
+// "never charged by surprise": charged after you canceled, bank charges that repeat like a subscription, the dismissal setting, the CLI and the pages.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -155,7 +155,7 @@ test('invertOps: a setting change is undone too', () => {
 
 // ---------- the CLI ----------
 test('CLI: `risks` and `summary` list a charge after cancel', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-c5-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-watch-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   ensureWorkspace(dir);
   const day = (n) => core.dayKey(Date.now() - n * DAY);
   applyAndWrite(dir, BASE.concat([plan('sub_gone', 'prov_stream', { status: 'canceled', cancelsAt: day(40) }), txn('txn_late', { txnAt: day(10), subscriptionId: 'sub_gone', recon: 'matched', original: usd(12) })]), 'test', 0);

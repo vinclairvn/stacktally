@@ -24,26 +24,26 @@ export function groupSlices(rows, plans, currency) {
 }
 
 export function spendDonut({ slices, total, scale }, month, totalLabel) {
-  const nameOf = slice => slice.id == null ? t('m3.other_group') : groupName(slice.id);
+  const nameOf = slice => slice.id == null ? t('spend.other_group') : groupName(slice.id);
   const toneOf = slice => slice.id == null ? 'custom' : groupTone(slice.id);
   const magnitude = slices.reduce((sum, slice) => sum + Math.abs(slice.amount), 0);
   const share = slice => magnitude ? Math.abs(slice.amount) / magnitude : 0;
-  const summary = t('m3.group_summary', { month, total: totalLabel }) + (slices.length
+  const summary = t('spend.group_summary', { month, total: totalLabel }) + (slices.length
     ? ' · ' + slices.map(slice => nameOf(slice) + ': ' + fmtRep(slice.amount / scale)).join(', ') : '');
   let offset = 0;
   const arcs = slices.filter(slice => slice.amount !== 0).map(slice => {
     const length = share(slice) * 100;
-    const arc = '<circle class="m3-arc g-' + h(toneOf(slice)) + '" cx="80" cy="80" r="64" pathLength="100" stroke-dasharray="' +
+    const arc = '<circle class="lc-arc g-' + h(toneOf(slice)) + '" cx="80" cy="80" r="64" pathLength="100" stroke-dasharray="' +
       length + ' 100" stroke-dashoffset="' + -offset + '"/>';
     offset += length;
     return arc;
   }).join('');
-  const svg = '<div class="m3-donut"><svg viewBox="0 0 160 160" role="img" aria-label="' + h(summary) +
-    '"><circle class="m3-ring" cx="80" cy="80" r="64"/><g transform="rotate(-90 80 80)">' + arcs +
-    '</g></svg><span class="m3-donut-total num" aria-hidden="true">' + h(totalLabel) + '</span></div>';
-  const legend = '<ul class="m3-legend">' + slices.map(slice => '<li><i class="gdot g-' + h(toneOf(slice)) +
+  const svg = '<div class="lc-donut"><svg viewBox="0 0 160 160" role="img" aria-label="' + h(summary) +
+    '"><circle class="lc-ring" cx="80" cy="80" r="64"/><g transform="rotate(-90 80 80)">' + arcs +
+    '</g></svg><span class="lc-donut-total num" aria-hidden="true">' + h(totalLabel) + '</span></div>';
+  const legend = '<ul class="lc-legend">' + slices.map(slice => '<li><i class="gdot g-' + h(toneOf(slice)) +
     '" aria-hidden="true"></i><span>' + h(nameOf(slice)) + '</span><span class="num muted">' + h(fmtPercent(share(slice))) +
     '</span><b class="num">' + h(fmtRep(slice.amount / scale)) + '</b></li>').join('') + '</ul>';
-  return svg + (slices.length ? legend : '<p class="muted">' + t('m3.no_spend') + '</p>') +
-    (magnitude > Math.abs(total) ? '<p class="muted">' + t('m3.refund_shares') + '</p>' : '');
+  return svg + (slices.length ? legend : '<p class="muted">' + t('spend.no_spend') + '</p>') +
+    (magnitude > Math.abs(total) ? '<p class="muted">' + t('spend.refund_shares') + '</p>' : '');
 }

@@ -11,7 +11,7 @@
   --outline:2.5px solid var(--navy);--lip:#D5DBE3;--side:#14213D;--side-ink:#C9D1E3;--side-on:#22325A;
   --r:10px;--r-sm:8px;--fs-xs:12px;--fs-sm:13px;--fs:14px;--fs-md:16px;--fs-h3:20px;--fs-h2:26px;--fs-kpi:30px;
   --shadow:0 12px 32px -14px rgba(20,33,61,.28);
-  /* ROLE TOKENS. Owner rule: elements with the same role have the same height, font size, padding, border and lip; colour carries one meaning only (status OR group), never "recommended". A role's rule uses these tokens and nothing else for its size; test/ui-roles.test.js checks it.
+  /* ROLE TOKENS. Rule: elements with the same role have the same height, font size, padding, border and lip; colour carries one meaning only (status OR group), never "recommended". A role's rule uses these tokens and nothing else for its size; test/ui-roles.test.js checks it.
      role                     height            font size        padding-x       border / lip
      status chip, group chip  --h-chip 24       --fs-chip 12.5   --px-chip 9     none (the .out variant has a 1.5px line)
      count pill (.cnt)        --h-chip          --fs-chip        --px-chip       none
@@ -34,7 +34,7 @@
   --h-search:32px;
   --h-ib:28px;--fs-ib:18px;
   --h-field:40px;--fs-field:14px;--px-field:10px;
-  /* B7: one hue per tracking group (Radix scales). -ink on -soft is text (4.5:1); -solid is a tile or a bar (3:1 on the card, a white icon on it 3:1); see test/ui-tones.test.js */
+  /* one hue per tracking group (Radix scales). -ink on -soft is text (4.5:1); -solid is a tile or a bar (3:1 on the card, a white icon on it 3:1); see test/ui-tones.test.js */
   --g-apps-ink:#0d3c48;--g-apps-soft:#def7f9;--g-apps-solid:#0b9bbe;
   --g-ai-ink:#3a5bc7;--g-ai-soft:#edf2fe;--g-ai-solid:#3e63dd;
   --g-domains-ink:#815e46;--g-domains-soft:#f6eee7;--g-domains-solid:#ad7f58;
@@ -418,7 +418,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(-
 .cstrip button.on{box-shadow:inset 0 0 0 3px var(--amber)}
 .clegend{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:12.5px;color:var(--muted);font-weight:700}.clegend b{color:var(--text)}
 @media (max-width:1280px){.cwrap{grid-template-columns:1fr}.cstat{border-left:0;padding-left:0}}
-/* B7: the spend strip is coloured by group: a category takes the hue of the group it belongs to (ai, domains, apps); the apps categories are told apart by depth */
+/* the spend strip is coloured by group: a category takes the hue of the group it belongs to (ai, domains, apps); the apps categories are told apart by depth */
 .k-ai{background:var(--g-ai-solid);color:#fff}.k-domain{background:var(--g-domains-solid);color:#fff}.k-hosting{background:var(--g-domains-soft);color:var(--g-domains-ink);box-shadow:inset 0 0 0 2px var(--g-domains-solid)}
 .k-saas{background:var(--g-apps-solid);color:#fff}.k-wp{background:color-mix(in srgb,var(--g-apps-solid) 62%,var(--card));color:var(--text)}.k-email{background:color-mix(in srgb,var(--g-apps-solid) 38%,var(--card));color:var(--text)}.k-social{background:color-mix(in srgb,var(--g-apps-solid) 20%,var(--card));color:var(--text)}
 .k-other,.k-none{background:var(--g-custom-soft);color:var(--g-custom-ink);box-shadow:inset 0 0 0 2px var(--g-custom-solid)}
@@ -1009,7 +1009,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 /* step 3 of the wizard: two-line titles keep the subtitles on one line across the row */
 .wz-grid>.wz-tile>b{min-height:2.4em;display:flex;align-items:center;justify-content:center}
 .dirpath{overflow-wrap:anywhere}
-/* J2: backups list and delete-all block in Settings; J4: rate form date, warning and "rates in use" */
+/* backups list and delete-all block in Settings; rate form date, warning and "rates in use" */
 .bklist{max-height:320px;overflow:auto;margin:0 -4px;padding:0 4px}
 .bkrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)}
 .bkrow:last-child{border-bottom:0}
@@ -1031,7 +1031,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .fxuse{margin:0 0 12px}
 .fxdate{display:grid;gap:4px;font-weight:700}
 .fxdate input{border-radius:var(--r-sm);background:var(--card);font-weight:700}
-/* ---- J5: bank CSV import dialog ---- */
+/* bank CSV import dialog ---- */
 .csvm{width:min(1000px,96vw)}
 .csv-body{display:block;padding:6px 20px 18px;overflow:auto}
 .csv-drop{border:2.5px dashed var(--line-2);border-radius:12px;padding:36px 20px;margin-top:14px;text-align:center;display:grid;gap:10px;justify-items:center}
@@ -1058,7 +1058,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 @media (max-width:760px){.csv-grid{grid-template-columns:minmax(0,1fr)}}
 .csvm{max-width:100%}
 
-/* fix-021: cancel choice, canceled plans, sidebar version chip, narrow widths (360px = 400% zoom) */
+/* cancel choice, canceled plans, sidebar version chip, narrow widths (360px = 400% zoom) */
 .btn[disabled]{opacity:.65}
 .btn.danger[disabled]{opacity:1;color:var(--text-2);background:var(--well);border-color:var(--line-2);box-shadow:none}
 .ask{margin-top:12px;padding:12px;border:2.5px solid var(--navy);border-radius:12px;display:grid;gap:8px}
@@ -1111,7 +1111,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
   .upt-t tfoot td:empty{display:none}
 }
 
-/* fix-021c: the table toolbar wraps on a phone (filter box, then count and export, then chips) */
+/* the table toolbar wraps on a phone (filter box, then count and export, then chips) */
 .tb2>.tb-r{flex-wrap:wrap;min-width:0}
 @media (max-width:560px){
   .tb2{grid-template-columns:minmax(0,1fr)}
@@ -1121,7 +1121,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
   .tb2 .tb-chips{grid-row:3}
 }
 
-/* fix-022a: disabled primary button, CSV dialog title row, top bar on a phone */
+/* disabled primary button, CSV dialog title row, top bar on a phone */
 .btn.pri[disabled],.btn.pri[disabled]:hover{opacity:1;color:var(--text-2);background:var(--well);border-color:var(--line-2);box-shadow:none}
 .csvm .drawer-h{flex-wrap:nowrap}
 .csvm .drawer-h>div{flex:1 1 auto;min-width:0}
@@ -1130,7 +1130,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
   .search{flex:1 1 96px;min-width:0}
 }
 
-/* ---------- B7: group hues are accents only (icon tiles, chips, share bars, legend dots); no tinted sections, no row bars ---------- */
+/* group hues are accents only (icon tiles, chips, share bars, legend dots); no tinted sections, no row bars ---------- */
 .g-apps{--gi:var(--g-apps-ink);--gs:var(--g-apps-soft);--gx:var(--g-apps-solid)}
 .g-ai{--gi:var(--g-ai-ink);--gs:var(--g-ai-soft);--gx:var(--g-ai-solid)}
 .g-domains{--gi:var(--g-domains-ink);--gs:var(--g-domains-soft);--gx:var(--g-domains-solid)}
@@ -1153,7 +1153,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .sm2 .gchip{flex:none}
 /* status chips: amber = within 3 days, neutral = later, red = overdue, green = fine; every one has an icon */
 .chip>span{min-width:0}
-/* B7b: the date subheads of the Upcoming charges list */
+/* the date subheads of the Upcoming charges list */
 .upt-t tr.dg{cursor:default}
 .upt-t tr.dg th{padding:14px 8px 4px;border-bottom:0;background:transparent;text-transform:none;letter-spacing:0;white-space:normal}
 .upt-t tr.dg:first-child th{padding-top:6px}
@@ -1165,7 +1165,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .btn.quiet{border:0;box-shadow:none;background:transparent;color:var(--teal);height:var(--h-btn-link);padding:0 var(--px-btn-link);font-size:var(--fs-btn-sm);gap:4px}
 .btn.quiet:hover{background:var(--well)}.btn.quiet:active{transform:none}
 .paidw{margin-top:4px}
-/* ---------- B8: the Calendar block ---------- */
+/* the Calendar block ---------- */
 .blk.cal{container-type:inline-size}
 .blk.cal>.sh{margin-bottom:14px}
 .cal-bar{display:flex;align-items:center;gap:8px;margin:0 0 12px}
@@ -1227,7 +1227,7 @@ button.cal-d:hover{background:var(--hover)}
   .cal-mk{width:22px;height:22px}.cal-mk .ic{width:13px;height:13px}
 }
 
-/* M1M2: Plans and Domains toolbars. One tab component (icon or logo, label, count; teal tint and teal underline), one filter chip (icon, label, count; on = teal outline, tint and x), page-head buttons in one order (Arrange page first, the amber primary last). Sizes come from the role tokens. */
+/* Plans and Domains toolbars. One tab component (icon or logo, label, count; teal tint and teal underline), one filter chip (icon, label, count; on = teal outline, tint and x), page-head buttons in one order (Arrange page first, the amber primary last). Sizes come from the role tokens. */
 .ph .acts>[data-act=arrange]{order:-1}
 .ph .acts>.btn.pri{order:9}
 .fchip{display:inline-flex;align-items:center;gap:6px}
@@ -1266,7 +1266,7 @@ button.cal-d:hover{background:var(--hover)}
   .tb2 .tb-sw .utabs button{flex:1 1 0;justify-content:center}
 }
 
-/* M4M5: arrange mode (remove, S/M/L, Add block panel) and the hairline after every section title */
+/* arrange mode (remove, S/M/L, Add block panel) and the hairline after every section title */
 :root{--tile:#005267}
 [data-theme=dark]{--tile:#2B8A99}
 .sh-line{display:block;flex:1 1 24px;min-width:24px;height:0;border-top:1px solid var(--line)}
@@ -1298,35 +1298,35 @@ button.cal-d:hover{background:var(--hover)}
 .abd-on{white-space:nowrap}
 .abd-on .ic{width:13px;height:13px}
 @media (max-width:560px){.ab-top-a{margin-left:0;width:100%}.abd-row{grid-template-columns:40px minmax(0,1fr)}.abd-row>.btn,.abd-row>.chip{grid-column:2;justify-self:start}}
-/* M3 */
-.m3-month-total{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px}
-.m3-chart .ax,.m3-chart .v{pointer-events:none}
-.m3-chart .ax{font-size:10px}
-.m3-bracket{fill:none;stroke:var(--muted);stroke-width:1}
-.m3-chart .bg:hover .hit{fill:transparent}
-.m3-chart .bg :focus-visible{outline:none}
-.m3-chart .bg :focus-visible .hit{stroke:var(--teal);stroke-width:1.5;fill:var(--hover);fill-opacity:.45}
-.m3-bar-tip{visibility:hidden;pointer-events:none}
+/* spend charts */
+.lc-month-total{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px}
+.lc-chart .ax,.lc-chart .v{pointer-events:none}
+.lc-chart .ax{font-size:10px}
+.lc-bracket{fill:none;stroke:var(--muted);stroke-width:1}
+.lc-chart .bg:hover .hit{fill:transparent}
+.lc-chart .bg :focus-visible{outline:none}
+.lc-chart .bg :focus-visible .hit{stroke:var(--teal);stroke-width:1.5;fill:var(--hover);fill-opacity:.45}
+.lc-bar-tip{visibility:hidden;pointer-events:none}
 /* Narrow screens: the chart keeps a readable width and scrolls sideways (opened at the current month, see render.js); each tooltip sits next to its own bar */
 .chart-scroll{overflow-x:auto;overscroll-behavior-x:contain}
 @media (max-width:560px){
-  .chart-scroll .m3-chart{width:auto;min-width:520px;max-width:none;display:block}
-  .chart-scroll .m3-bar-tip{x:var(--tip-x);width:200px}
+  .chart-scroll .lc-chart{width:auto;min-width:520px;max-width:none;display:block}
+  .chart-scroll .lc-bar-tip{x:var(--tip-x);width:200px}
 }
-.m3-chart .bg:hover .m3-bar-tip,.m3-chart:not(:has(.bg:hover)) .bg:focus-within .m3-bar-tip{visibility:visible}
-.m3-bar-tip div{border:1px solid var(--line-2);border-radius:6px;background:var(--card);color:var(--text);width:max-content;max-width:100%;padding:3px 6px;font-size:10px;font-weight:800}
-.m3-donut{position:relative;width:min(100%,180px);margin:0 auto 12px}
-.m3-donut svg{display:block;width:100%;height:auto;fill:none;stroke-width:18}
-.m3-ring{stroke:var(--well)}
-.m3-arc{stroke:var(--gx)}
-.m3-donut-total{position:absolute;inset:26%;display:grid;place-items:center;text-align:center;overflow-wrap:anywhere;font-weight:900}
-.m3-legend,.m3-providers{list-style:none;margin:0;padding:0}
-.m3-legend li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0}
-.m3-legend li>span:nth-child(2){overflow-wrap:anywhere}
-.m3-providers li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 0}
-.m3-providers a{overflow-wrap:anywhere;font-weight:800}
-.m3-provider-meter{grid-column:2/-1;height:6px;border-radius:999px;background:var(--well);overflow:hidden}
-.m3-provider-meter span{display:block;height:100%;border-radius:inherit;background:var(--teal)}
+.lc-chart .bg:hover .lc-bar-tip,.lc-chart:not(:has(.bg:hover)) .bg:focus-within .lc-bar-tip{visibility:visible}
+.lc-bar-tip div{border:1px solid var(--line-2);border-radius:6px;background:var(--card);color:var(--text);width:max-content;max-width:100%;padding:3px 6px;font-size:10px;font-weight:800}
+.lc-donut{position:relative;width:min(100%,180px);margin:0 auto 12px}
+.lc-donut svg{display:block;width:100%;height:auto;fill:none;stroke-width:18}
+.lc-ring{stroke:var(--well)}
+.lc-arc{stroke:var(--gx)}
+.lc-donut-total{position:absolute;inset:26%;display:grid;place-items:center;text-align:center;overflow-wrap:anywhere;font-weight:900}
+.lc-legend,.lc-providers{list-style:none;margin:0;padding:0}
+.lc-legend li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0}
+.lc-legend li>span:nth-child(2){overflow-wrap:anywhere}
+.lc-providers li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 0}
+.lc-providers a{overflow-wrap:anywhere;font-weight:800}
+.lc-provider-meter{grid-column:2/-1;height:6px;border-radius:999px;background:var(--well);overflow:hidden}
+.lc-provider-meter span{display:block;height:100%;border-radius:inherit;background:var(--teal)}
 #ledger-table{scroll-margin-top:80px}
 /* reminders */
 .reminders { display: grid; gap: 12px; min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
@@ -1337,7 +1337,7 @@ button.cal-d:hover{background:var(--hover)}
 .reminders small { overflow-wrap: anywhere; }
 .reminders label.form { display: flex; margin: 4px 0; padding: 0; }
 .reminders button { justify-self: start; }
-/* calendar-past */
+/* past months */
 .cal-body{align-items:start}
 .cal-body.cal-single{grid-template-columns:minmax(0,1fr)}
 .cal-single .cal-side{border-left:0;padding-left:0}
@@ -1345,7 +1345,7 @@ button.cal-d:hover{background:var(--hover)}
 .cal-paid{position:relative;display:inline-flex}
 .cal-paid .ic{position:absolute;right:0;bottom:0;width:11px;height:11px;border-radius:50%;background:var(--card);color:var(--green)}
 .cal-foot+.cal-foot{margin-top:0;padding-top:6px;border-top:0}
-/* import-polish */
+/* import preview */
 .import-preview{margin:0;padding:0;color:inherit;max-width:none}
 .import-preview:not([open]){display:none}
 .import-preview::backdrop{background:rgba(10,15,28,.62)}

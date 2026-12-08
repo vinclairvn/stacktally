@@ -1,4 +1,4 @@
-// B7: the group hues. The tokens in ui/app.css must be readable: -ink on -soft is text (4.5:1); -solid is a tile or a bar (3:1 against the card)
+// the group hues. The tokens in ui/app.css must be readable: -ink on -soft is text (4.5:1); -solid is a tile or a bar (3:1 against the card)
 // and carries a white icon (3:1). Every tracking group has a tone; the chips, bars and charts read tokens, never a hex colour.
 import test from 'node:test';
 import assert from 'node:assert/strict';

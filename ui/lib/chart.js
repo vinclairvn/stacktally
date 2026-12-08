@@ -79,7 +79,7 @@ function drawChart(cols, sel, current, avg) {
   const bars = cols.map((col, i) => {
     const cx = center(i), on = i === selected, at = y(col.total), zero = y(0);
     const amount = col.hasData ? approx(col) + fmtRep(col.total) : '—';
-    const tip = monthText(col.ym) + ': ' + amount + (col.future ? ' · ' + tr('m3.forecast') : '') +
+    const tip = monthText(col.ym) + ': ' + amount + (col.future ? ' · ' + tr('spend.forecast') : '') +
       (col.noRate ? ' · ' + tn('chart.tip_nofx', col.noRate) : '');
     const x = cx - bw / 2;
     const bar = col.hasData ? '<rect x="' + x + '" y="' + (col.total < 0 ? zero : Math.min(at, zero - 2)) +
@@ -91,17 +91,17 @@ function drawChart(cols, sel, current, avg) {
     const target = col.future ? '<g role="img" tabindex="0"' + attrs + '>' + hit + '</g>' :
       '<a href="#/ledger" data-act="lf" data-k="m" data-v="' + col.ym + '"' + attrs + (on ? ' aria-current="date"' : '') + '>' + hit + '</a>';
     return '<g class="bg' + (col.future ? ' fut' : '') + (on ? ' on' : '') + '">' + bar + axes + target +
-      '<foreignObject class="m3-bar-tip" style="--tip-x:' + tipX(cx, x0, right) + 'px" x="' + x0 + '" y="0" width="' + (right - x0) + '" height="32" aria-hidden="true"><div>' +
+      '<foreignObject class="lc-bar-tip" style="--tip-x:' + tipX(cx, x0, right) + 'px" x="' + x0 + '" y="0" width="' + (right - x0) + '" height="32" aria-hidden="true"><div>' +
       h(tip) + '</div></foreignObject></g>';
   }).join('');
   const start = cols.findIndex(col => col.future);
   let forecast = '';
   if (start >= 0) {
     const left = center(start) - bw / 2, end = center(cols.length - 1) + bw / 2;
-    forecast = '<path class="m3-bracket" d="M' + left + ' 229v4H' + end + 'v-4"/>' +
-      text((left + end) / 2, 245, tr('m3.forecast'), 'ax f');
+    forecast = '<path class="lc-bracket" d="M' + left + ' 229v4H' + end + 'v-4"/>' +
+      text((left + end) / 2, 245, tr('spend.forecast'), 'ax f');
   }
-  return '<svg viewBox="0 0 ' + width + ' ' + height + '" class="chart m3-chart" role="group" aria-label="' + h(tr('chart.aria')) + '">' +
+  return '<svg viewBox="0 0 ' + width + ' ' + height + '" class="chart lc-chart" role="group" aria-label="' + h(tr('chart.aria')) + '">' +
     grid + (average ? line(avgY, 'avg') + text(average.x, average.y, tr('chart.avg'), 'avg-t', 'end') : '') + bars +
     labels.map(label => text(label.x, label.y, cols[label.index].label, 'v')).join('') + forecast + '</svg>';
 }
@@ -141,13 +141,13 @@ export function spendChart(f, keep, catName) {
   var delta = monthDelta(sb.total, previous);
   var deltaLabel = delta ? [delta.icon, fmtPercent(delta.rate, { signDisplay: delta.rate ? 'always' : 'auto', maximumFractionDigits: 1 })].filter(Boolean).join(' ') : '—';
   var deltaChip = '<span class="chip' + (delta && delta.tone ? ' ' + delta.tone : '') + '" aria-label="' +
-    h(deltaLabel + ' ' + tr('m3.vs_previous')) + '">' + h(deltaLabel) + '</span>';
+    h(deltaLabel + ' ' + tr('spend.vs_previous')) + '">' + h(deltaLabel) + '</span>';
   var svg = drawChart(cols, sel, current, avg);
   var curOpen = sel === current, noFacet = !(f.pm || f.cat || f.prov || f.scope || f.proj), fmTot = curOpen ? core.forecastMonth(S.db, p.y, p.m, t).total : null;
   var diff = avg != null ? sb.total - avg : null, futSum = fut.reduce(function (s, b) { return s + b.total; }, 0);
   var stat = '<div class="cstat"><div class="k">' + (f.m ? monthText(sel) : tr('chart.this_month', { m: ymLabel(sel) })) +
-    '</div><div class="m3-month-total"><span class="big num">' + h(approx(sb) + fmtRep(sb.total)) + '</span>' + deltaChip +
-    '<span class="muted">' + tr('m3.vs_previous') + '</span></div><div class="muted" style="font-weight:700">' + tn('chart.items', sb.count) + '</div>' +
+    '</div><div class="lc-month-total"><span class="big num">' + h(approx(sb) + fmtRep(sb.total)) + '</span>' + deltaChip +
+    '<span class="muted">' + tr('spend.vs_previous') + '</span></div><div class="muted" style="font-weight:700">' + tn('chart.items', sb.count) + '</div>' +
     (diff == null ? '<div class="muted cmp">' + tr('chart.cmp_none') + '</div>' : curOpen ? (noFacet ? '<div class="cmp ' + (fmTot > avg ? 'up' : 'down') + '">' + tr(fmTot > avg ? 'chart.cmp_open_more' : 'chart.cmp_open_less', { fc: fmtShort(fmTot), diff: fmtShort(Math.abs(fmTot - avg)), avg: fmtShort(avg) }) + '</div>' : '<div class="muted cmp">' + tr('chart.cmp_open_none') + '</div>') : '<div class="cmp ' + (diff > 0 ? 'up' : 'down') + '">' + tr(diff > 0 ? 'chart.cmp_more' : 'chart.cmp_less', { diff: fmtShort(Math.abs(diff)), avg: fmtShort(avg) }) + '</div>') +
     (fut.length ? '<div class="fc">' + tr('chart.next3') + ' <b class="num">' + fmtShort(futSum) + '</b><small>' + tr('chart.next3_note') + '</small></div>' : '') + '</div>';
   var keys = Object.keys(sb.by).sort(function (a, b) { return ((a === 'none') - (b === 'none')) || sb.by[b] - sb.by[a]; }), tot = sb.total || 1;

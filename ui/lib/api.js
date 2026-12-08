@@ -51,14 +51,14 @@ export function commit(ops, msg, opt) {
 // ---------- undo ----------
 // Writes ops through the normal path and offers "Undo" for a few seconds: the undo ops are worked out first, from the records as they are now.
 export function undoable(ops, msg, opt) {
-  var back = core.invertOps(S.db, ops).map(function (o) { o.note = t('j1.note_undo'); return o; });
+  var back = core.invertOps(S.db, ops).map(function (o) { o.note = t('paid.note_undo'); return o; });
   if (!commit(opt && opt.plain ? ops : uiEvidence().concat(ops), null)) return false; // opt.plain: no evidence record (a page layout change)
   var written = S.db;
   var old = document.querySelector('.toast.undo'); if (old) old.remove();
   var el = document.createElement('div'), b = document.createElement('button');
   el.className = 'toast undo'; el.appendChild(document.createTextNode(msg + ' '));
-  b.type = 'button'; b.textContent = t('j1.undo'); b.style.cssText = 'margin-left:10px;background:none;border:0;padding:0;font:inherit;font-weight:800;color:var(--amber);text-decoration:underline;cursor:pointer';
-  b.onclick = function () { el.remove(); if (!core.canUndo(written, S.db, back)) { toast(t('undo.changed')); return; } commit(back, t('j1.undone')); };
+  b.type = 'button'; b.textContent = t('paid.undo'); b.style.cssText = 'margin-left:10px;background:none;border:0;padding:0;font:inherit;font-weight:800;color:var(--amber);text-decoration:underline;cursor:pointer';
+  b.onclick = function () { el.remove(); if (!core.canUndo(written, S.db, back)) { toast(t('undo.changed')); return; } commit(back, t('paid.undone')); };
   el.appendChild(b); document.body.appendChild(el); setTimeout(function () { el.remove(); }, 9000);
   return true;
 }

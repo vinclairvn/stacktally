@@ -65,7 +65,7 @@ Update `CHANGELOG.md`, push a tag `vX.Y.Z`. The release workflow runs the tests,
 
 ## Using an AI coding tool
 
-Claude Code, Codex, Copilot and Cursor read [AGENTS.md](../AGENTS.md) on their own. Gemini CLI and Aider users: point your tool at `AGENTS.md`.
+Most coding agents read [AGENTS.md](../AGENTS.md) on their own. Gemini CLI and Aider users: point your tool at `AGENTS.md`.
 
 ## Security issues
 

@@ -52,10 +52,10 @@ export function toolbar(key, chips, unit, extra, o) {
   o = o || {};
   var st = tbState(key), n = S.tbls[key] ? S.tbls[key].rows.length : 0, list = chips || [];
   var any = list.some(function (c) { return st.chips[c.k]; }) || (o.also || []).some(function (k) { return st[k]; });
-  var clear = any ? '<button class="linkbtn" data-act="tbclear" data-t="' + key + '" data-also="' + h((o.also || []).join(',')) + '">' + h(tr('m1m2.clear')) + '</button>' : '';
+  var clear = any ? '<button class="linkbtn" data-act="tbclear" data-t="' + key + '" data-also="' + h((o.also || []).join(',')) + '">' + h(tr('filt.clear')) + '</button>' : '';
   var row = list.map(function (c) { return fchip('data-act="chip" data-t="' + key + '" data-k="' + c.k + '"', c.ic, c.label, c.n, !!st.chips[c.k], c.tone); }).join('') + (extra || '') + clear;
   return '<div class="tb tb2"><div class="tb-l"><label class="tq">' + ic('search') + '<input id="tq-' + key + '" data-tq="' + key + '" placeholder="' + h(tr('tb.filter')) + '" value="' + h(st.q) + '" autocomplete="off"></label>' + (o.tabs || '') + (o.sw ? '<div class="tb-sw">' + o.sw + '</div>' : '') +
-    (row ? '<div class="tb-chips" role="group" aria-label="' + h(tr('m1m2.filters')) + '">' + row + '</div>' : '') + '</div>' +
+    (row ? '<div class="tb-chips" role="group" aria-label="' + h(tr('filt.filters')) + '">' + row + '</div>' : '') + '</div>' +
     (o.head ? '' : '<div class="tb-r"><span class="muted cnt-l">' + tn(unit, n) + '</span>' + (S.tbls[key] && S.tbls[key].sp.csv ? '<button class="btn sm" data-act="csv" data-t="' + key + '">' + ic('download') + tr('tb.csv') + '</button>' : '') + '</div>') + '</div>';
 }
 export function bulkSelect(key, field, ph, opts) { return '<select class="bsel" data-bulk="' + key + '.' + field + '" aria-label="' + h(ph) + '"><option value="">' + h(ph) + '</option>' + opts.map(function (o) { return '<option value="' + h(o[0]) + '">' + h(o[1]) + '</option>'; }).join('') + '</select>'; }

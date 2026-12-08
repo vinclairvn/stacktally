@@ -36,7 +36,7 @@ const ids = () => LY.savedFor(S.db.settings && S.db.settings.ui, 'settings').map
 const entry = (id) => LY.savedFor(S.db.settings.ui, 'settings').find((b) => b.id === id);
 const page = () => els.app.innerHTML;
 const toastOf = () => created.filter((e) => e.className === 'toast undo').pop();
-const undoBtn = () => toastOf().kids.find((k) => k.textContent === t('j1.undo'));
+const undoBtn = () => toastOf().kids.find((k) => k.textContent === t('paid.undo'));
 const click = (act, data) => assert.equal(A.arrangeAct(act, { dataset: data || {} }), true);
 const count = (html, re) => (html.match(re) || []).length;
 

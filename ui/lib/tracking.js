@@ -19,7 +19,7 @@ export function groupsOn() { var tr = tracking(); return core.TRACK_GROUPS.filte
 export function groupsOff() { var tr = tracking(); return core.TRACK_GROUPS.concat(tr.custom.map(function (c) { return c.id; })).filter(function (g) { return tr.groups.indexOf(g) < 0; }); }
 // does a plan belong to this group (a custom group by groupId, else by its category)
 export function inGroup(s, g) { return core.groupOfPlan(s) === g; }
-// ---------- B7: the colour of each group (tokens --g-<tone>-ink/-soft/-solid in app.css; a custom group has no hue of its own) ----------
+// the colour of each group (tokens --g-<tone>-ink/-soft/-solid in app.css; a custom group has no hue of its own) ----------
 export var GROUP_TONE = { apps: 'apps', ai: 'ai', domains: 'domains', bills: 'bills', insurance: 'insurance', memberships: 'memberships', loans: 'loans' };
 export var CUSTOM_TONE = 'custom';
 export function groupTone(g) { return GROUP_TONE[g] || CUSTOM_TONE; }

@@ -16,14 +16,14 @@ function clip(s) { s = String(s || ''); return s.length > 26 ? s.slice(0, 25) + 
 // The app handles Ledger filters on its root before this listener runs.
 if (typeof document !== 'undefined') document.addEventListener('click', function (e) {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-  var link = e.target.closest('.m3-chart a, [data-m3-ledger-table]');
+  var link = e.target.closest('.lc-chart a, [data-lc-ledger-table]');
   if (!link) return;
   e.preventDefault();
-  if (link.hasAttribute('data-m3-ledger-table')) {
+  if (link.hasAttribute('data-lc-ledger-table')) {
     var table = document.getElementById('ledger-table');
     if (table) { table.focus({ preventScroll: true }); table.scrollIntoView(); }
   } else {
-    document.querySelector('.m3-chart a[data-v="' + link.dataset.v + '"]')?.focus({ preventScroll: true });
+    document.querySelector('.lc-chart a[data-v="' + link.dataset.v + '"]')?.focus({ preventScroll: true });
   }
 });
 
@@ -44,16 +44,16 @@ export function vLedger() {
   var monthRows = all.filter(function (r) { return r.at >= range.from && r.at < range.to && keep(r, 'unm'); });
   var groups = groupSlices(monthRows, S.db.subscriptions, reportCurrency());
   var paid = core.spendByMonth(S.db, range.from, range.to, 'providerId', function (r) { return keep(r, 'unm'); })[0];
-  var byGroup = sectionHead('tag', tr('m3.by_group'), null, '', null, null, 'money') +
+  var byGroup = sectionHead('tag', tr('spend.by_group'), null, '', null, null, 'money') +
     spendDonut(groups, monthText(selectedMonth), approx(paid) + fmtShort(groups.total / groups.scale));
   var providers = topProviders(paid.by);
-  var top = sectionHead('grid', tr('m3.top_providers'), null, '', '<a class="linkbtn" href="#/ledger" data-m3-ledger-table>' + tr('m3.view_all') + '</a>', null, 'money');
-  top += providers.length ? '<ol class="m3-providers">' + providers.map(function (provider) {
+  var top = sectionHead('grid', tr('spend.top_providers'), null, '', '<a class="linkbtn" href="#/ledger" data-lc-ledger-table>' + tr('spend.view_all') + '</a>', null, 'money');
+  top += providers.length ? '<ol class="lc-providers">' + providers.map(function (provider) {
     var filter = f.prov === provider.id ? '' : ' data-act="lf" data-k="prov" data-v="' + h(provider.id) + '"';
-    return '<li>' + provTile(provider.id) + '<a href="#/ledger" data-m3-ledger-table' + filter + '>' + h(provName(provider.id)) +
-      '</a><b class="num">' + h(fmtRep(provider.amount)) + '</b><div class="m3-provider-meter" aria-hidden="true"><span style="width:' +
+    return '<li>' + provTile(provider.id) + '<a href="#/ledger" data-lc-ledger-table' + filter + '>' + h(provName(provider.id)) +
+      '</a><b class="num">' + h(fmtRep(provider.amount)) + '</b><div class="lc-provider-meter" aria-hidden="true"><span style="width:' +
       (100 * provider.amount / providers[0].amount) + '%"></span></div></li>';
-  }).join('') + '</ol>' : '<p class="muted">' + tr('m3.no_providers') + '</p>';
+  }).join('') + '</ol>' : '<p class="muted">' + tr('spend.no_providers') + '</p>';
   var B = [
     { id: 'chart', w: 2, stretch: true, html: blk(2, sc.head + (sc.open ? sc.stat + sc.main : ''), 'hero') },
     { id: 'bygroup', w: 1, html: blk(1, byGroup) },
@@ -63,14 +63,14 @@ export function vLedger() {
   var um = sectionHead('txns', L.recon.unmatched, unm.length || null, unm.length ? 'amber' : 'green', unm.length ? '<button class="linkbtn" data-act="lf" data-k="unm" data-v="1">' + tr(f.unm ? 'led.show_all' : 'led.show_unmatched') + '</button>' : '', null, 'money') +
     (unm.length ? unm.slice(0, 5).map(function (x) {
       var cand = core.matchCandidates(S.db, x, mp)[0], m = x.original || (x.chargedVND != null ? { amount: x.chargedVND, currency: 'VND' } : null);
-      return lrow('<span class="tile" style="background:var(--well);color:var(--muted)">' + ic('txns') + '</span>', h(x.merchant || '—'), h(fmtD(x.postedAt || x.txnAt)) + (cand ? '' : ' · ' + tr('led.no_guess')), (m ? h(fmtMoney(m)) : '—') + (cand ? '<small><button class="btn sm" data-act="match" data-t="' + h(x.id) + '" data-s="' + h(cand.sub.id) + '" title="' + h(tr('led.match_with', { name: cand.sub.name, why: whyText(cand.why) })) + '">' + tr('j6.match_to', { name: clip(cand.sub.name) }) + '</button></small>' : ''), 'transactions:' + x.id);
+      return lrow('<span class="tile" style="background:var(--well);color:var(--muted)">' + ic('txns') + '</span>', h(x.merchant || '—'), h(fmtD(x.postedAt || x.txnAt)) + (cand ? '' : ' · ' + tr('led.no_guess')), (m ? h(fmtMoney(m)) : '—') + (cand ? '<small><button class="btn sm" data-act="match" data-t="' + h(x.id) + '" data-s="' + h(cand.sub.id) + '" title="' + h(tr('led.match_with', { name: cand.sub.name, why: whyText(cand.why) })) + '">' + tr('match.match_to', { name: clip(cand.sub.name) }) + '</button></small>' : ''), 'transactions:' + x.id);
     }).join('') + (unm.length > 5 ? '<p class="muted" style="margin:10px 0 0;font-weight:700">' + tn('led.more_below', unm.length - 5) + '</p>' : '') : okLine(tr('led.all_matched')));
-  // C5: bank charges that repeat like a subscription and belong to no plan; the owner adds a plan or says it is not one (nothing is created on its own)
+  // bank charges that repeat like a subscription and belong to no plan; the owner adds a plan or says it is not one (nothing is created on its own)
   var sus = core.recurringSuspects(S.db, t);
-  if (sus.length) um += '<div class="tg-h">' + ic('refresh') + '<b>' + tr('c5.sus_title') + '</b><span class="cnt sm amber">' + sus.length + '</span></div>' + sus.slice(0, 3).map(function (x) {
+  if (sus.length) um += '<div class="tg-h">' + ic('refresh') + '<b>' + tr('watch.sus_title') + '</b><span class="cnt sm amber">' + sus.length + '</span></div>' + sus.slice(0, 3).map(function (x) {
     var m = x.money || { amount: x.amount, currency: reportCurrency() };
-    return lrow('<span class="tile" style="background:var(--well);color:var(--muted)">' + ic('refresh') + '</span>', h(x.merchant), h(tn('c5.sus_sub', x.n, { cycle: tr('c5.cycle.' + x.cycle), date: fmtDate(x.last) })), h(fmtMoney(m)) + '<small><button class="btn sm" data-act="suspect-add" data-v="' + h(x.key) + '">' + tr('c5.sus_add') + '</button> <button class="btn sm ghost" data-act="notsub" data-v="' + h(x.key) + '">' + tr('c5.sus_no') + '</button></small>');
-  }).join('') + (sus.length > 3 ? '<p class="muted" style="margin:10px 0 0;font-weight:700">' + tn('c5.sus_more', sus.length - 3) + '</p>' : '');
+    return lrow('<span class="tile" style="background:var(--well);color:var(--muted)">' + ic('refresh') + '</span>', h(x.merchant), h(tn('watch.sus_sub', x.n, { cycle: tr('watch.cycle.' + x.cycle), date: fmtDate(x.last) })), h(fmtMoney(m)) + '<small><button class="btn sm" data-act="suspect-add" data-v="' + h(x.key) + '">' + tr('watch.sus_add') + '</button> <button class="btn sm ghost" data-act="notsub" data-v="' + h(x.key) + '">' + tr('watch.sus_no') + '</button></small>');
+  }).join('') + (sus.length > 3 ? '<p class="muted" style="margin:10px 0 0;font-weight:700">' + tn('watch.sus_more', sus.length - 3) + '</p>' : '');
   var cardsRail = S.db.paymentMethods.map(function (pm) {
     var per = core.statementPeriod(pm, t), n = S.db.transactions.filter(function (x) { return x.paymentMethodId === pm.id && x.recon !== 'matched'; }).length;
     var up30 = core.renewals(S.db, t, t + 30 * core.DAY).filter(function (e) { return (e.sub ? e.sub.paymentMethodId : e.domain.paymentMethodId) === pm.id && e.kind !== 'cancels'; }).reduce(function (s, e) { return s + (e.amount || 0); }, 0);
@@ -101,12 +101,12 @@ export function vLedger() {
         if (r.fromInvoice) return '<span class="chip" title="' + h(tr('led.inv_title')) + '">' + tr('led.no_statement') + '</span>';
         if (r.recon === 'matched') return '<span class="chip green">' + ic('check') + L.recon.matched + '</span>';
         var cand = core.matchCandidates(S.db, r.src, mp)[0];
-        return '<span class="chip ' + (r.recon === 'disputed' ? 'red' : 'amber') + '">' + (L.recon[r.recon] || L.recon.unmatched) + '</span>' + (cand ? '<div style="margin-top:4px"><button class="btn sm" data-act="match" data-t="' + h(r.src.id) + '" data-s="' + h(cand.sub.id) + '" title="' + h(tr('led.match_with', { name: cand.sub.name, why: whyText(cand.why) })) + '">' + tr('j6.match_to', { name: clip(cand.sub.name) }) + '</button></div>' : ''); } }],
+        return '<span class="chip ' + (r.recon === 'disputed' ? 'red' : 'amber') + '">' + (L.recon[r.recon] || L.recon.unmatched) + '</span>' + (cand ? '<div style="margin-top:4px"><button class="btn sm" data-act="match" data-t="' + h(r.src.id) + '" data-s="' + h(cand.sub.id) + '" title="' + h(tr('led.match_with', { name: cand.sub.name, why: whyText(cand.why) })) + '">' + tr('match.match_to', { name: clip(cand.sub.name) }) + '</button></div>' : ''); } }],
     total: function (rs) { var c = ledgerColumn(rs); return { what: '<b>' + tr('led.total') + '</b> <small>' + tn('tb.u.item', rs.length) + '</small>', rep: '<b class="num">' + h(totalText(c.total)) + '</b>' + (c.total.partial ? '<small>' + h(partialNote(c.total)) + '</small>' : '') + (c.total.unknown ? '<small>' + tn('chart.tip_nofx', c.total.unknown) + '</small>' : '') }; },
     bulk: [bulkSelect('ledger', 'scope', tr('bulk.scope'), [['business', L.scope.business], ['personal', L.scope.personal]])],
     empty: S.db.transactions.length || S.db.invoices.length ? 'led.empty_filter' : 'led.empty' });
-  B.push({ id: 'ledger', w: 3, html: blk(3, sectionHead('ledger', tr('led.paid'), rows.length, '', '<span class="sh-a" style="color:var(--text)">' + (f.m ? monthText(f.m) : tr('fmt.allMonths')) + ': <b class="num">' + h(totalText(ledgerColumn(rows).total)) + '</b>' + (ledgerColumn(rows).total.partial ? ' <small>' + h(partialNote(ledgerColumn(rows).total)) + '</small>' : '') + '</span><button class="btn sm" data-act="csv-open">' + tr('j5.open_btn') + '</button>', null, 'money') + '<div class="tb" style="padding:0 18px">' + filters + '</div>' + toolbar('ledger', [], 'tb.u.item') + table, 'flat', ' id="ledger-table" tabindex="-1"') });
-  // J5: bank CSV import opens a dialog (ui/csvimport.js)
-  B.push({ id: 'import', w: 3, html: blk(3, sectionHead('download', tr('led.import'), (S.db.settings.csvProfiles || []).length || null, '', '<button class="btn sm" data-act="csv-open">' + tr('j5.open_btn') + '</button>') + '<p class="muted" style="margin:8px 0 0">' + tr('j5.blk_lede') + '</p>') });
+  B.push({ id: 'ledger', w: 3, html: blk(3, sectionHead('ledger', tr('led.paid'), rows.length, '', '<span class="sh-a" style="color:var(--text)">' + (f.m ? monthText(f.m) : tr('fmt.allMonths')) + ': <b class="num">' + h(totalText(ledgerColumn(rows).total)) + '</b>' + (ledgerColumn(rows).total.partial ? ' <small>' + h(partialNote(ledgerColumn(rows).total)) + '</small>' : '') + '</span><button class="btn sm" data-act="csv-open">' + tr('csvin.open_btn') + '</button>', null, 'money') + '<div class="tb" style="padding:0 18px">' + filters + '</div>' + toolbar('ledger', [], 'tb.u.item') + table, 'flat', ' id="ledger-table" tabindex="-1"') });
+  // bank CSV import opens a dialog (ui/csvimport.js)
+  B.push({ id: 'import', w: 3, html: blk(3, sectionHead('download', tr('led.import'), (S.db.settings.csvProfiles || []).length || null, '', '<button class="btn sm" data-act="csv-open">' + tr('csvin.open_btn') + '</button>') + '<p class="muted" style="margin:8px 0 0">' + tr('csvin.blk_lede') + '</p>') });
   return html + arrange('ledger', B);
 }

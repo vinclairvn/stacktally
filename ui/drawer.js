@@ -109,7 +109,7 @@ function cancelAsk(c, r, d) {
     (nr ? '<button class="btn opt" data-act="cancel-go" data-s="' + h(r.id) + '" data-v="end"><span><b>' + h(t('cancel.use_until', { date: fmtDate(nr) })) + '</b><small>' + h(t('cancel.use_until_sub')) + '</small></span></button>' : '') +
     '<button class="btn opt danger" data-act="cancel-go" data-s="' + h(r.id) + '" data-v="now"><span><b>' + h(t('cancel.stop_now')) + '</b></span></button><button class="btn sm txt" data-act="cancel-no">' + h(t('cancel.keep')) + '</button></div>';
 }
-// C3: the price of a plan over time, newest first (core.priceHistory: audit log, invoices, bank charges); shown from two points on
+// the price of a plan over time, newest first (core.priceHistory: audit log, invoices, bank charges); shown from two points on
 export function priceHistoryList(r) {
   var ph = core.priceHistory(S.db, r.id); if (ph.length < 2) return '';
   return '<div class="sec"><h3>' + h(t('ph.title')) + ' <span class="chip">' + ph.length + '</span></h3><ul class="mini">' + ph.map(function (p, i) {

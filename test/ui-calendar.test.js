@@ -1,4 +1,4 @@
-// B7b date groups on Today and B8 the Calendar block: grouping and totals, the month grid, the cells (two logos and "+N"), markers, the day list,
+// Date groups on Today and the Calendar block: grouping and totals, the month grid, the cells (two logos and "+N"), markers, the day list,
 // the keyboard, the empty state (one "Add your first plan" on the page) and the dismissed hints.
 import test from 'node:test';
 import assert from 'node:assert/strict';

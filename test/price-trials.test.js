@@ -1,4 +1,4 @@
-// C3 price history and "price went up"; C4 trials (trialEndsAt): core, CLI summary text, and the string-rendered Today list, drawer and editor.
+// Price history and "price went up"; trials (trialEndsAt): core, CLI summary text, and the string-rendered Today list, drawer and editor.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { core } from '../src/core/index.js';
@@ -165,7 +165,7 @@ test('editor: the trial end date is there only while the status is trial', () =>
   S.modal = null;
 });
 
-// ---------- C3 follow-ups: domain price rises, "Got it", trial calendar event ----------
+// ---------- domain price rises, "Got it", trial calendar event ----------
 const dom = (id, set) => ({ op: 'upsert', c: 'domains', id, set: Object.assign({ name: id.replace('dom_', '') + '.example', status: 'active', registrarId: 'prov_a' }, set), ev: 'ev_t' });
 
 test('priceRises: a domain renewalPrice that went up counts; a domain paid through a plan, or not active, does not', () => {
