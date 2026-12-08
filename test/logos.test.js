@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { validateSvg, bakeColor, inkFor, luminance, contrastOnWhite, addLogo, findLogo, slugOf, LogoError, BUNDLED_DIR, MAX_SVG_BYTES } from '../src/server/logos.js';
+import { validateSvg, bakeColor, inkFor, luminance, contrastOnWhite, addLogo, findLogo, listLogos, slugOf, LogoError, BUNDLED_DIR, MAX_SVG_BYTES } from '../src/server/logos.js';
 import { createServer } from '../src/server/server.js';
 import { ensureWorkspace, applyAndWrite, readDb, paths } from '../src/server/store.js';
 import { core } from '../src/core/index.js';
@@ -123,6 +123,15 @@ test('findLogo prefers the workspace file, falls back to the bundled one, refuse
   fs.mkdirSync(path.join(dir, 'logos')); fs.writeFileSync(path.join(dir, 'logos', 'visa.svg'), GOOD);
   assert.equal(findLogo(dir, 'visa').where, 'workspace');
   for (const s of ['../visa', 'Visa', 'visa.svg', '', null, 'a/b', '-x']) assert.equal(findLogo(dir, s), null, String(s));
+});
+
+test('listLogos lists the workspace and bundled slugs once each, and skips files that are not slugs', () => {
+  const dir = ws();
+  fs.mkdirSync(path.join(dir, 'logos')); fs.writeFileSync(path.join(dir, 'logos', 'visa.svg'), GOOD); fs.writeFileSync(path.join(dir, 'logos', 'mine.svg'), GOOD); fs.writeFileSync(path.join(dir, 'logos', 'Bad Name.svg'), GOOD); fs.writeFileSync(path.join(dir, 'logos', 'note.txt'), 'x');
+  const list = listLogos(dir);
+  assert.ok(list.includes('mine') && list.includes('visa') && list.includes('claude'));
+  assert.equal(list.filter((x) => x === 'visa').length, 1);
+  assert.ok(!list.includes('openai') && !list.includes('Bad Name') && !list.includes('note'));
 });
 
 test('providers.logo must be a plain file name', () => {

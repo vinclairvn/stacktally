@@ -112,13 +112,36 @@ export function guessDecimal(values) {
   return comma > dot ? ',' : '.';
 }
 
-// day first or month first. A first number above 12 settles it; so does a second one. Unsure: fallback (default day first).
-export function guessDateFormat(values, fallback) {
+// day first or month first. A first number above 12 settles it; so does a second one. Unsure: dayHint (true = day first, from the file's own
+// look: semicolons or a decimal comma), else the fallback (default day first).
+export function guessDateFormat(values, fallback, dayHint) {
   var dayFirst = 0, monthFirst = 0;
   values.forEach(function (v) { var m = String(v == null ? '' : v).trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-]\d{4}/); if (!m) return; if (+m[1] > 12) dayFirst++; else if (+m[2] > 12) monthFirst++; });
   if (dayFirst && !monthFirst) return 'DD/MM/YYYY';
   if (monthFirst && !dayFirst) return 'MM/DD/YYYY';
+  if (dayHint) return 'DD/MM/YYYY';
   return fallback === 'MM/DD/YYYY' ? 'MM/DD/YYYY' : 'DD/MM/YYYY';
+}
+// The first date that reads two ways ("01/12/2026": 1 Dec or Jan 12), as { text, a, b } with a = the first number and b = the second, or null when the file settles it:
+// some row has a part above 12, or no row has two different parts of 12 or less.
+export function dateAmbiguity(values) {
+  var ex = null;
+  for (var i = 0; i < values.length; i++) {
+    var m = String(values[i] == null ? '' : values[i]).trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/); if (!m) continue;
+    var a = +m[1], b = +m[2]; if (a > 12 || b > 12) return null;
+    if (!ex && a !== b) ex = { text: m[0], a: a, b: b };
+  }
+  return ex;
+}
+// VND files: a decimal comma, thousands dots (500.000,00) and no cents anywhere. A euro or pound file has cents, so it does not match.
+function looksVND(values) {
+  var dots = false;
+  for (var i = 0; i < values.length; i++) {
+    var s = String(values[i] == null ? '' : values[i]).replace(/[^\d.,]/g, ''); if (!/\d/.test(s)) continue;
+    var c = s.lastIndexOf(','); if (c >= 0 && /[1-9]/.test(s.slice(c + 1))) return false;
+    if (/^\d{1,3}(\.\d{3})+(,\d*)?$/.test(s)) dots = true;
+  }
+  return dots;
 }
 
 var SYMBOLS = [[/\u20ab|vnd|\u0111/i, 'VND'], [/\$|usd/i, 'USD'], [/\u20ac|eur/i, 'EUR'], [/\u00a3|gbp/i, 'GBP']];
@@ -136,9 +159,11 @@ export function guessMapping(text, opt) {
   var money = cols.amount != null ? column(data, cols.amount) : column(data, cols.debit).concat(column(data, cols.credit));
   var two = cols.amount == null && (cols.debit != null || cols.credit != null);
   // The core reads a credit amount as a refund. Money coming in (pay, a transfer) is not a refund, so the credit column is left unmapped; the page offers it.
-  var creditSeen = two && cols.credit != null; if (two) cols.credit = null;
-  return { delimiter: delimiter, skipRows: skipRows, decimal: guessDecimal(money), dateFormat: guessDateFormat(column(data, cols.date), opt.dateFallback), sign: 'auto',
-    currency: cols.currency == null ? guessCurrency(money) : '', mode: two ? 'two' : 'one', cols: cols, headerCount: rows.length, creditSeen: creditSeen };
+  var creditSeen = two && cols.credit != null, creditCol = creditSeen ? cols.credit : null; if (two) cols.credit = null;
+  var decimal = guessDecimal(money), dateFormat = guessDateFormat(column(data, cols.date), opt.dateFallback, !opt.dateKeep && (delimiter === ';' || decimal === ','));
+  var currency = cols.currency != null ? '' : guessCurrency(money) || (decimal === ',' && dateFormat === 'DD/MM/YYYY' && looksVND(money) ? 'VND' : '');
+  return { delimiter: delimiter, skipRows: skipRows, decimal: decimal, dateFormat: dateFormat, sign: 'auto', currency: currency, mode: two ? 'two' : 'one', cols: cols,
+    headerCount: rows.length, creditSeen: creditSeen, creditCol: creditCol };
 }
 
 // ---------- profile <-> mapping ----------
@@ -182,6 +207,7 @@ export function toCsvText(rows, delim) {
 // Runs the core on the file as a dry run. N new + M duplicates + K skipped = every row after the header.
 // Duplicates are the rows the core read fine but whose import key is already in the data (the core does not list them, so they are counted here).
 // opt.last4: only the rows of this card (the other rows are counted as `otherCard`).
+// opt.creditCol: the credit column left unmapped on purpose (money in is not a refund); a row with an amount only there counts as income, not as unreadable.
 export function dryRun(db, text, profile, opt) {
   opt = opt || {};
   var rows = core.parseCSV(text, profile.delimiter), skip = profile.skipRows == null ? 1 : profile.skipRows, other = 0, use = text;
@@ -190,7 +216,12 @@ export function dryRun(db, text, profile, opt) {
     other = rows.length - keep.length; rows = keep; use = toCsvText(keep, profile.delimiter);
   }
   var res = core.csvToOps(db, use, profile, opt.evId || null), total = Math.max(0, rows.length - skip);
-  var income = 0, unreadable = 0; res.skippedReasons.forEach(function (r) { if (r.reason === 'income') income++; else unreadable++; });
+  var income = 0, unreadable = 0, cc = opt.creditCol, two = profile.cols.amount == null && profile.cols.credit == null && cc != null, dc = profile.cols.debit;
+  var filled = function (v) { v = String(v == null ? '' : v).trim(); return v !== '' && NUM_RE.test(v) && /[1-9]/.test(v); };
+  res.skippedReasons.forEach(function (r) {
+    var row = rows[r.line - 1];
+    if (r.reason === 'income' || (two && row && !(dc != null && filled(row[dc])) && filled(row[cc]) && isDateCell(String(row[profile.cols.date] || '')))) income++; else unreadable++;
+  });
   var skipped = res.skippedReasons.length;
   return { ops: res.ops, total: total, nNew: res.ops.length, nDup: Math.max(0, total - skipped - res.ops.length), skipped: skipped, income: income, unreadable: unreadable, otherCard: other, sign: res.sign };
 }

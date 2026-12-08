@@ -1,4 +1,5 @@
 import { toast } from './dom.js';
+import { setLogoSet } from './logos.js';
 import { errText, locale, pickLang, setLang, t } from './i18n.js';
 import { now, setReportCurrency } from './format.js';
 import { get } from './records.js';
@@ -28,7 +29,8 @@ export function loadText(text, mod, mode) {
 }
 function recompute() { S.db = S.pending.length ? core.applyOps(S.base, S.pending, 'ui').db : S.base; S._ix = null; core.configure(S.db.settings || {}); setReportCurrency(core.reportCurrencyOf(S.db)); setLang(pickLang(S.db.settings && S.db.settings.lang, navigator.language)); }
 export function loadFromServer() {
-  return api('/api/db').then(function (j) {
+  // /api/info first: it lists the logo files the server has, so the page asks for no other logo. A failure here is not fatal (the db call below reports a lost server).
+  return api('/api/info').then(function (i) { if (i._status === 200) { S.info = i; setLogoSet(i.logos); } }).catch(function () { }).then(function () { return api('/api/db'); }).then(function (j) {
     if (j._status !== 200) { S.err = j.error || t('api.unreadable'); render(); return; }
     S.offline = false; var keep = S.drawer; loadText(j.text, j.rev, 'rw'); S.drawer = keep; render();
   }).catch(function () { S.offline = true; S.err = t('api.offline'); render(); });

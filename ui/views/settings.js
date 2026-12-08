@@ -116,7 +116,7 @@ function bkLoad() {
 }
 function keepParams() { var k = bk().keep || {}; return { n: k.backups || 30, days: k.days || 14, weeks: k.weeks || 8 }; }
 // the time in the name of a backup is the local time of this computer, which is also the browser's
-function bkWhen(ms) { try { return new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return new Date(ms).toISOString(); } }
+function bkWhen(ms) { return fmtDT(ms); }
 function bkSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toLocaleString(locale(), { maximumFractionDigits: 1 }) + ' KB' : (n / 1048576).toLocaleString(locale(), { maximumFractionDigits: 1 }) + ' MB'; }
 function wipeWord() { return tr('bk.wipe_word'); }
 // "xoa" and the accented word count the same

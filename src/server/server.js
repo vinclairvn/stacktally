@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { ensureWorkspace, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError, backupInfo, restoreBackup, wipeData, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from './store.js';
 import { core } from '../core/index.js';
-import { readLogo } from './logos.js';
+import { listLogos, readLogo } from './logos.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const DEFAULT_PORT = 4747;
@@ -72,7 +72,7 @@ export function createServer(dir, opts = {}) {
         if (p === '/api/health' && req.method === 'GET') return send(res, 200, { name: 'stacktally', version: VERSION, pid: process.pid, dataDir: dir });
         if (!same(cookieToken(req), token) && !same(req.headers['x-stacktally-token'], token)) return send(res, 401, { error: t('srvSession') });
         if (req.method !== 'GET' && req.headers['x-stacktally'] !== '1') return send(res, 403, { error: t('srvHeader') });
-        if (p === '/api/info' && req.method === 'GET') return send(res, 200, Object.assign({ name: 'stacktally', version: VERSION }, workspaceInfo(dir)));
+        if (p === '/api/info' && req.method === 'GET') return send(res, 200, Object.assign({ name: 'stacktally', version: VERSION }, workspaceInfo(dir), { logos: listLogos(dir) }));
         if (p === '/api/rev' && req.method === 'GET') { try { return send(res, 200, { rev: core.migrate(JSON.parse(readText(dir))).meta.revision }); } catch { return send(res, 500, { error: t('srvDataBroken') }); } }
         if (p === '/api/db' && req.method === 'GET') { const r = readDb(dir); return send(res, 200, { text: readText(dir), rev: r.db.meta.revision, ok: r.ok, errors: r.errors.slice(0, 20) }); }
         if (p === '/api/ops' && req.method === 'POST') {
