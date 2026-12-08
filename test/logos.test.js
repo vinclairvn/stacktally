@@ -144,7 +144,7 @@ test('providers.logo must be a plain file name', () => {
   }
 });
 
-test('the server serves /logos/<slug>.svg: workspace first, then bundled, svg only, with a locked-down CSP, no traversal', async () => {
+test('workspace logos need a credential (/api/logos/<slug>.svg); public /logos/ serves bundled files only; svg only, locked-down CSP, no traversal', async () => {
   const dir = ws(); fs.mkdirSync(path.join(dir, 'logos'));
   fs.writeFileSync(path.join(dir, 'logos', 'acme.svg'), GOOD);
   fs.writeFileSync(path.join(dir, 'logos', 'evil.svg'), wrap('<script>alert(1)</script>'));
@@ -152,19 +152,25 @@ test('the server serves /logos/<slug>.svg: workspace first, then bundled, svg on
   fs.writeFileSync(path.join(dir, 'logos', 'visa.svg'), GOOD.replace('Acme', 'MyVisa'));
   fs.writeFileSync(path.join(dir, 'secret.txt'), 'secret');
   const s = createServer(dir), port = await s.start(0), url = `http://127.0.0.1:${port}`;
+  const auth = { headers: { 'x-stacktally-token': s.token } };
   try {
-    const r = await fetch(url + '/logos/acme.svg');
+    assert.equal((await fetch(url + '/logos/acme.svg')).status, 404, 'a workspace logo is not public');
+    assert.equal((await fetch(url + '/api/logos/acme.svg')).status, 401, 'no credential, no workspace logo');
+    const r = await fetch(url + '/api/logos/acme.svg', auth);
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('content-type'), 'image/svg+xml');
     assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
     assert.match(r.headers.get('content-security-policy'), /default-src 'none'.*sandbox/);
     assert.equal(await r.text(), GOOD);
-    assert.match(await (await fetch(url + '/logos/visa.svg')).text(), /MyVisa/, 'workspace file wins over the bundled one');
+    assert.doesNotMatch(await (await fetch(url + '/logos/visa.svg')).text(), /MyVisa/, 'the public route never serves the workspace file');
+    assert.match(await (await fetch(url + '/api/logos/visa.svg', auth)).text(), /MyVisa/);
     const bundled = await fetch(url + '/logos/mastercard.svg');
     assert.equal(bundled.status, 200); assert.match(await bundled.text(), /<svg/);
+    for (const p of ['/api/logos/evil.svg', '/api/logos/missing.svg', '/api/logos/notes.svg', '/api/logos/mastercard.svg'])
+      assert.equal((await fetch(url + p, auth)).status, 404, p);
     for (const p of ['/logos/evil.svg', '/logos/missing.svg', '/logos/notes.txt', '/logos/notes.svg', '/logos/../secret.txt', '/logos/%2e%2e/secret.txt', '/logos/..%2fsecret.txt', '/logos/acme.svg/', '/logos/ACME.svg', '/logos/acme.SVG', '/logos//acme.svg', '/logos/..%5csecret.txt'])
       assert.equal((await fetch(url + p)).status, 404, p);
-    assert.equal((await fetch(url + '/logos/acme.svg', { method: 'POST' })).status, 405);
+    assert.equal((await fetch(url + '/logos/mastercard.svg', { method: 'POST' })).status, 405);
     assert.equal((await fetch(url + '/assets/logos/visa.svg')).headers.get('content-security-policy') !== null, true);
   } finally { await close(s); }
 });

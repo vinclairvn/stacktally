@@ -41,7 +41,7 @@ Use a local filesystem that enforces these permissions. Choose workspace and exp
   imports/             files you drop in (statements, invoices); imports/inbox is listed by `stacktally inbox`
   exports/             CSV files written by `stacktally export`
   logos/               logos added with `stacktally logo add`
-  .stacktally/         server.json: pid, port, session token of the running server
+  .stacktally/         server.json: pid, port, private CLI control credential, start time
 ```
 
 The default workspace is `%LOCALAPPDATA%\StackTally` on Windows and `~/.stacktally` elsewhere. `--data <dir>` or the `STACKTALLY_DATA` environment variable overrides it.
@@ -69,7 +69,9 @@ Every write does the same steps, in `applyAndWrite` in the store:
 
 - Binds `127.0.0.1` only. The default port is 4747; if it is busy, the next free port up to 20 ports away is used. A busy port belongs to another program and is left alone.
 - Every request must carry a `Host` of `127.0.0.1:<port>` or `localhost:<port>`, and any `Origin` must be the same. This blocks other websites and DNS rebinding.
-- Every `/api/` route except `GET /api/health` needs the session token, reads included (without it: 401). Writes (any method other than GET) also need the header `x-stacktally: 1`. The browser gets the token as an HttpOnly, SameSite=Strict cookie when it loads the page. The CLI reads the token from `.stacktally/server.json` and sends it in the `x-stacktally-token` header. A request body over the size limit gets 413.
+- The CLI reads the port and a fresh 32-byte control credential from the private state file. It challenges the listener with a random 16-byte nonce, checks its HMAC-SHA256 proof, and uses the same connection to send `x-stacktally-token`. It checks the workspace path before sending operations.
+- Each browser launch gets a single-use code in the URL fragment. The page removes it from browser history, exchanges it within 60 seconds and keeps its browser credential in origin-scoped local storage. Workspace API requests carry `x-stacktally-auth`. The client uses relative API paths and refuses redirects. A restart invalidates both credentials and all pending codes.
+- Workspace reads and writes require authentication. Every write also needs `x-stacktally: 1`. The server issues no cookies. An unpaired visitor sees instructions to run `stacktally open`.
 - No CORS, no default password, no CDN, no remote fonts, no analytics. The page is served with a Content-Security-Policy that allows only its own origin.
 - Responses are `no-store`.
 
@@ -77,7 +79,11 @@ Every write does the same steps, in `applyAndWrite` in the store:
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/health` | `{ name, version, pid, dataDir }`; the one route that needs no token; used to find a running server |
+| `GET /api/health?nonce=…` | Public discovery challenge returning only `{ name, proof }` |
+| `GET /api/control` | CLI-only PID, version and workspace path |
+| `POST /api/pair/new` | CLI-only issuance of a fresh bootstrap code |
+| `POST /api/pair` | Exchanges `{ code }` exactly once for a browser credential |
+| `GET /api/logos/<slug>.svg` | Authenticated, validated workspace SVG |
 | `GET /api/info` | Version plus workspace facts (data folder, backup count, `.env` present) |
 | `GET /api/rev` | Current `meta.revision` |
 | `GET /api/db` | The database text, its revision, and validation errors |
@@ -85,22 +91,22 @@ Every write does the same steps, in `applyAndWrite` in the store:
 | `GET /api/backups` | The backup list, newest first (`file`, `at`, `revision`, `bytes`), and the keep numbers (last 30, daily 14 days, weekly 8 weeks) |
 | `POST /api/restore` | Body `{ file, baseRev }`, a name from the backup list (anything else is 404). Checks the confirmed revision under the write lock (409 on mismatch), flushes a safety copy, then restores at a higher revision |
 | `POST /api/wipe` | Body `{ confirm: "delete", baseRev }` (400 without it). Checks the confirmed revision under the write lock (409 on mismatch), flushes a safety copy, then writes an empty workspace at the next revision and keeps `settings.lang` |
-| `POST /api/shutdown` | Stop the server |
+| `POST /api/shutdown` | Stop the server with the CLI control credential |
 
 Static routes (GET only; anything else gets 405):
 
 | Path | File |
 |---|---|
-| `/` and `/index.html` | `ui/index.html` (sets the session cookie) |
+| `/` and `/index.html` | Public app shell |
 | `/boot.js` | `ui/boot.js` |
 | `/app.js` | `ui/app.js` |
 | `/<name>.js`, `/lib/<name>.js`, `/views/<name>.js` | the same path under `ui/` (name is `a-z0-9-` only, so no path leaves `ui/`) |
 | `/app.css` | `ui/app.css` |
 | `/core.js` | `src/core/index.js` |
 | `/assets/*` | files under `assets/` (brand, fonts, bundled logos) |
-| `/logos/<slug>.svg` | the workspace's own logo first, then the bundled one; slug is `a-z0-9-` only |
+| `/logos/<slug>.svg` | Bundled logo from `assets/logos/` |
 
-Every other path is 404. Every `/api/` route needs the token, and mutating methods also need the header, as described above.
+Unknown routes return 404 after any applicable authentication checks.
 
 ## UI
 

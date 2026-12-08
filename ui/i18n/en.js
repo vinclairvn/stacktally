@@ -1624,4 +1624,6 @@ export default {
   'import.replace_settings': 'Replaces your settings with the settings from the file.',
   'import.audit.one': '{n} audit entry',
   'import.audit.other': '{n} audit entries',
+
+  'pair.disconnected': 'Not connected. Run stacktally open in a terminal to connect this browser.',
 };

@@ -29,13 +29,13 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 | `--data <dir>` | Workspace folder |
 | `--json` | Print JSON instead of text |
 | `--help` | Print the command list (same as `help`) |
-| `--no-open` | With `open`, `start` and `demo`: do not open the browser |
+| `--no-open` | With `open`, `start` and `demo`, print a single-use pairing URL valid for 60 seconds. Run `stacktally open` with the same data folder for a fresh link. |
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| (none) / `open` | Start the server if it is not running and open the browser. If it is running, only open the browser. |
+| (none) / `open` | Start or reuse the server and open the browser with a new pairing code. Pair again after restarting the server. |
 | `start [--port N] [--no-open]` | Start the server and keep running in this terminal. `--port` sets the first port to try (default 4747). `--no-open` skips the browser. |
 | `demo [--port N] [--no-open] [--data dir]` | Build a fictional workspace in `%LOCALAPPDATA%\StackTally-demo` (Windows) or `~/.stacktally-demo` (or `--data dir`; per user, mode 0700, and it refuses a symlink, a folder owned by another user, or one that is not a demo), start the server on it and open the browser. It refuses a folder that holds real data (only a workspace marked `meta.demo` is rebuilt). It prints the `stop` command to run. |
 | `stop` | Ask the running server for this workspace to shut down. |
@@ -68,7 +68,7 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 4. The SVG is refused when it is over 100 KB, or has `<script`, an `on...=` event attribute, a `javascript:` address, `<foreignObject>`, `<iframe>`/`<object>`/`<embed>`, a DOCTYPE, or an `href`, `xlink:href` or `url()` that points outside the file.
 5. It is saved as `<workspace>/logos/<slug>.svg` (an existing file is replaced only with `--force`) and `providers.logo` is set to the slug through the normal write path.
 
-The server answers `/logos/<slug>.svg` from `<workspace>/logos/` first, then from `assets/logos/`. It sends only files whose name is `a-z0-9-` plus `.svg`, re-checks them with the same rules, and adds `Content-Type: image/svg+xml`, `nosniff` and a locked-down Content-Security-Policy. Without a file, or when it fails to load, the page shows a tile with the provider's first letters.
+The paired browser loads workspace logos from the authenticated `/api/logos/<slug>.svg` route. These take priority over bundled logos, which are public at `/logos/<slug>.svg`. The server validates each workspace SVG and sends it with a restrictive Content-Security-Policy. If a file is missing or fails to load, the page shows the provider's initials.
 
 ## CSV import and the sign of amounts
 
@@ -114,7 +114,7 @@ A data file made by a newer stacktally (`meta.schemaVersion` higher than this ve
 
 ## Writes
 
-`apply`, `import-csv`, add-missing JSON imports and ordinary browser saves write through `applyOps` (see [architecture.md](architecture.md#single-writer)). JSON replacement shares the backup restore path. When a server runs for the workspace, the CLI posts to it with the session token from `.stacktally/server.json`. When it does not, the CLI takes the file lock and writes directly. Each write is validated first, backed up, and logged in the audit collection.
+`apply`, `import-csv`, add-missing JSON imports and ordinary browser saves write through `applyOps` (see [architecture.md](architecture.md#single-writer)). JSON replacement shares the backup restore path. The CLI verifies the listener's proof against the private control credential in `.stacktally/server.json` before sending that credential or workspace data. If discovery finds no authenticated server, offline writes take the workspace file lock. Each write is validated first, backed up, and logged in the audit collection.
 
 ## Exit codes
 

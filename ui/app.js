@@ -1,4 +1,4 @@
-import { api, loadFromServer, loadText, poll } from './lib/api.js';
+import { api, connectBrowser, loadFromServer, loadText, poll } from './lib/api.js';
 import { countdown, now } from './lib/format.js';
 import { locale, t } from './lib/i18n.js';
 import { loadIllustrations } from './lib/ill.js';
@@ -38,9 +38,21 @@ async function notify() {
   } catch { /* A tab without a confirmed claim waits for the next tick. */ }
 }
 // ---------- boot ----------
-(function boot() {
+function showUnpaired() {
+  document.getElementById('app').hidden = true;
+  const screen = document.getElementById('unpaired');
+  screen.firstElementChild.textContent = t('pair.disconnected');
+  screen.hidden = false;
+  S.mode = 'none';
+  S.offline = true;
+}
+window.addEventListener('stacktally-disconnected', showUnpaired);
+window.addEventListener('hashchange', () => { if (location.hash.startsWith('#pair=')) location.reload(); });
+(async function boot() {
+  const connecting = connectBrowser().catch(() => false);
   var th = lsGet(LS.theme) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = th;
+  if (!await connecting) { showUnpaired(); return; }
   var hm = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = hm[1] || lsGet(LS.view); v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today';
   if (S.view === 'subs' && hm[2]) S.subsGroup = hm[2] === 'all' ? '' : hm[2]; // a Plans page opened by its address keeps its group
   loadIllustrations(render); render();

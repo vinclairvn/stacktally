@@ -8,7 +8,8 @@ import { spawn } from 'node:child_process';
 import { core } from './core/index.js';
 import { defaultDataDir, ensureWorkspace, migrateLegacy, migrateChecked, readDb, applyAndWrite, paths, workspaceInfo, backupInfo, restoreBackup, replaceImport, langOf } from './server/store.js';
 import { checkUpdate } from './server/reminders.js';
-import { createServer, findRunning, DEFAULT_PORT, VERSION } from './server/server.js';
+import { createServer, findRunning, requestControl, serverFile, validPort, DEFAULT_PORT, VERSION } from './server/server.js';
+import { writePrivateFile } from './server/private-fs.js';
 import { addLogo, findLogo, slugOf } from './server/logos.js';
 import { buildDemo, demoDir, isDemoWorkspace, DemoError } from './demo.js';
 import { translator, fmtMoney, fmtError, fmtImportError, fmtWhy } from './i18n/cli.js';
@@ -27,22 +28,22 @@ function parse(argv) {
 
 // A missing xdg-open or open must never crash the CLI: the address is printed instead.
 function openBrowser(url, onFail) {
-  const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  const cmd = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
   try {
-    const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+    const child = spawn(cmd, [url], { shell: false, detached: true, windowsHide: true, stdio: 'ignore' });
     child.on('error', onFail);
     child.unref();
   } catch { onFail(); }
 }
 
 async function write(dir, ops, by, baseRev, t) {
-  const run = await findRunning(dir);
-  if (run) {
-    const r = await fetch(`http://127.0.0.1:${run.port}/api/ops`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-stacktally': '1', 'x-stacktally-token': run.token }, body: JSON.stringify({ ops, baseRev, by: 'cli' }) });
-    const j = await r.json();
+  const r = await requestControl(dir, '/api/ops', { ops, baseRev, by: 'cli' });
+  if (r) {
+    const j = r.data;
     if (r.status !== 200) throw new Error(j.error || t('serverStatus', { status: r.status }));
     return { rev: j.rev, changes: j.changes, via: 'server' };
   }
+  if (fs.existsSync(serverFile(dir))) console.error(t('notRunning'));
   const out = applyAndWrite(dir, ops, by, baseRev);
   return { rev: out.db.meta.revision, changes: out.changes.length, via: 'file' };
 }
@@ -76,14 +77,10 @@ async function importJson(dir, file, flags, t, say) {
   ensureWorkspace(dir);
   let rev = db.meta.revision;
   if (replace) {
-    const run = await findRunning(dir);
-    if (run) {
-      const r = await fetch(`http://127.0.0.1:${run.port}/api/import/replace`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-stacktally': '1', 'x-stacktally-token': run.token },
-        body: JSON.stringify({ confirm: 'replace', baseRev: rev, data: raw }),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || t('serverStatus', { status: r.status }));
+    const r = await requestControl(dir, '/api/import/replace', { confirm: 'replace', baseRev: rev, data: raw });
+    if (r) {
+      const j = r.data;
+      if (r.status !== 200) throw new Error(j.error || t('serverStatus', { status: r.status }));
       rev = j.rev; result.saved = j.saved;
     } else {
       const out = replaceImport(dir, raw, rev);
@@ -119,25 +116,35 @@ function checkExportTarget(dir, out, t) {
 
 // Start the server for `dir` and keep running. `demo` = the fictional workspace was just built (or is already running).
 async function serve(dir, a, t, cmd) {
-  ensureWorkspace(dir);
-  const noOpen = !!a.flags['no-open'], openFail = (url) => () => console.log(t('openFailed', { url }));
   const run = await findRunning(dir);
+  let srv, port;
   if (run) {
-    const url = `http://127.0.0.1:${run.port}/`;
+    port = run.port;
+    const url = `http://127.0.0.1:${port}/`;
     // a server left running from an older copy would show the old app on the new files: say so instead of opening it
     if (run.version !== VERSION) { console.error(t('oldServer', { running: run.version || '?', current: VERSION, url })); process.exitCode = 1; return; }
-    console.log(t('alreadyRunning', { url }));
-    if (cmd !== 'start' && !noOpen) openBrowser(url, openFail(url));
-    return;
+  } else {
+    srv = createServer(dir);
+    port = await srv.start(a.flags.port === undefined ? DEFAULT_PORT : Number(a.flags.port));
   }
-  const srv = createServer(dir);
-  const port = await srv.start(a.flags.port ? +a.flags.port : DEFAULT_PORT);
-  const url = `http://127.0.0.1:${port}/`;
-  console.log(t('started', { url, dir }));
-  if (cmd === 'demo') console.log(t('startedDemo', { dir }));
-  if (!noOpen) openBrowser(url, openFail(url));
-  const bye = () => srv.close(() => process.exit(0));
-  process.on('SIGINT', bye); process.on('SIGTERM', bye);
+  try {
+    const r = await requestControl(dir, '/api/pair/new', {});
+    if (!r || !validPort(port) || r.port !== port) throw new Error(t('notRunning'));
+    if (r.status !== 200 || typeof r.data?.code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(r.data.code)) throw new Error(t('srvSession'));
+    const url = `http://127.0.0.1:${port}/`, link = url + '#pair=' + r.data.code;
+    console.log(t(run ? 'alreadyRunning' : 'started', { url, dir }));
+    if (cmd === 'demo') console.log(t('startedDemo', { dir }));
+    const printLink = () => console.log(link + ' (60 s)\nstacktally open --data "' + dir + '"');
+    if (a.flags['no-open']) printLink();
+    else openBrowser(link, printLink);
+  } catch (e) {
+    if (srv) await new Promise(resolve => srv.close(resolve));
+    throw e;
+  }
+  if (srv) {
+    const bye = () => srv.close(() => process.exit(0));
+    process.on('SIGINT', bye); process.on('SIGTERM', bye);
+  }
 }
 
 async function main(argv) {
@@ -161,9 +168,9 @@ async function main(argv) {
 
   if (cmd === 'open' || cmd === 'start') return serve(dir, a, t, cmd);
   if (cmd === 'stop') {
-    const run = await findRunning(dir);
+    const run = await requestControl(dir, '/api/shutdown', {});
     if (!run) return say({ running: false }, t('notRunning'));
-    await fetch(`http://127.0.0.1:${run.port}/api/shutdown`, { method: 'POST', headers: { 'x-stacktally': '1', 'x-stacktally-token': run.token } });
+    if (run.status !== 200) throw new Error(t('serverStatus', { status: run.status }));
     return say({ stopped: true, port: run.port }, t('stopped', { port: run.port }));
   }
   if (cmd === 'status') {
@@ -201,10 +208,8 @@ async function main(argv) {
       let release;
       if (run) {
         try {
-          const status = await fetch('http://127.0.0.1:' + run.port + '/api/reminders/status', {
-            headers: { 'x-stacktally-token': run.token }, signal: AbortSignal.timeout(10000)
-          });
-          if (status.ok) release = (await status.json()).update;
+          const status = await requestControl(dir, '/api/reminders/status');
+          if (status?.status === 200) release = status.data.update;
         } catch { /* A server that just stopped can still have a cached check. */ }
       }
       if (release === undefined) release = await checkUpdate(dir, VERSION);
@@ -287,7 +292,7 @@ async function main(argv) {
     checkExportTarget(dir, out, t);
     const text = core.toICS(db, { version: VERSION, t, locale: lang === 'vi' ? 'vi-VN' : 'en-US' }), n = (text.match(/^BEGIN:VEVENT$/gm) || []).length;
     fs.mkdirSync(path.dirname(out), { recursive: true });
-    try { fs.writeFileSync(out, text, { flag: 'wx' }); }
+    try { writePrivateFile(out, text, { exclusive: true }); }
     catch (e) { if (e.code === 'EEXIST') throw new Error(t('exportExists', { file: out })); throw e; }
     return say({ events: n, file: out }, t('exportIcsDone', { n, file: out }));
   }
@@ -300,7 +305,7 @@ async function main(argv) {
     const out = path.resolve(a.flags.out || path.join(dir, 'exports', `${view}${a.flags.from ? '_' + a.flags.from : ''}${a.flags.to ? '_' + a.flags.to : ''}.csv`));
     checkExportTarget(dir, out, t);
     fs.mkdirSync(path.dirname(out), { recursive: true });
-    try { fs.writeFileSync(out, core.toCSV(rows, cols), { flag: 'wx' }); }
+    try { writePrivateFile(out, core.toCSV(rows, cols), { exclusive: true }); }
     catch (e) { if (e.code === 'EEXIST') throw new Error(t('exportExists', { file: out })); throw e; }
     const total = view === 'ledger' ? rows.reduce((s, x) => s + (x.amount || 0), 0) : null;
     return say({ rows: rows.length, currency: cur, total, file: out }, t('exportDone', { n: rows.length, total: total != null ? t('exportTotal', { total: money(total) }) : '', file: out }));

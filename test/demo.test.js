@@ -69,7 +69,9 @@ test('`stacktally demo --no-open` builds the demo, serves it, and stop shuts it 
       child.on('exit', () => { clearTimeout(timer); clearInterval(poll); reject(new Error('exited early: ' + out)); });
     });
     assert.match(out, /Demo workspace/);
-    assert.equal((await (await fetch(url + 'api/health')).json()).dataDir, dir);
+    const health = await (await fetch(url + 'api/health')).json();
+    assert.equal(health.name, 'stacktally'); assert.equal(health.dataDir, undefined, 'public health does not reveal the workspace path');
+    assert.equal((await fetch(url + 'api/db')).status, 401, 'the demo API needs pairing too');
     assert.equal((await fetch(url)).status, 200);
     const db = JSON.parse(fs.readFileSync(paths(dir).data, 'utf8'));
     assert.equal(db.meta.demo, true);
