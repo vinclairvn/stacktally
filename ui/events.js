@@ -2,7 +2,7 @@ import { arrangeAct } from './arrange.js';
 import { csvAct, csvField } from './csvimport.js';
 import { NEW_PROV, clearError, issueErrors, missingFields, missingProviderNames, newId, newProviders, readForm, showErrors } from './editor.js';
 import { calAct, calKey } from './lib/calendar.js';
-import { commit, decideOps, exportFile, icsFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
+import { commit, decideOps, exportFile, icsFile, resolveConflicts, save, uiEvidence, undoable } from './lib/api.js';
 import { copyText, toast } from './lib/dom.js';
 import { fmtDate, now, reportCurrency, slug } from './lib/format.js';
 import { getLang, t, tn } from './lib/i18n.js';
@@ -14,20 +14,7 @@ import { $app, LS, S, lfState, lsGet } from './state.js';
 import { hintsDismissOps } from './views/today.js';
 import { budgetPrompt, fxField, fxOpen, fxSubmit, importField, trackAct } from './views/settings.js';
 
-// ---------- paid, match and undo ----------
-// Writes ops through the normal path and offers "Undo" for a few seconds: the undo ops are worked out first, from the records as they are now.
-function undoable(ops, msg) {
-  var back = core.invertOps(S.db, ops).map(function (o) { o.note = t('j1.note_undo'); return o; });
-  if (!commit(uiEvidence().concat(ops), null)) return false;
-  var written = S.db;
-  var old = document.querySelector('.toast.undo'); if (old) old.remove();
-  var el = document.createElement('div'), b = document.createElement('button');
-  el.className = 'toast undo'; el.appendChild(document.createTextNode(msg + ' '));
-  b.type = 'button'; b.textContent = t('j1.undo'); b.style.cssText = 'margin-left:10px;background:none;border:0;padding:0;font:inherit;font-weight:800;color:var(--amber);text-decoration:underline;cursor:pointer';
-  b.onclick = function () { el.remove(); if (!core.canUndo(written, S.db, back)) { toast(t('undo.changed')); return; } commit(back, t('j1.undone')); };
-  el.appendChild(b); document.body.appendChild(el); setTimeout(function () { el.remove(); }, 9000);
-  return true;
-}
+// ---------- paid, match and undo (the undo toast itself is undoable() in ui/lib/api.js) ----------
 function markPaid(subId) {
   var r = core.payOps(S.db, subId, { nowMs: now(), ev: 'ev_ui_manual', note: t('j1.note_paid') });
   if (!r.ok) { toast(t(r.error === 'already_paid' ? 'j1.already' : 'j1.cannot')); return; }
@@ -90,6 +77,7 @@ $app.addEventListener('click', function (e) {
     if (confirm(mo.advance ? t('j1.confirm_match_adv', { txn: label('transactions', tx), plan: sb.name, date: adv }) : t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }))) undoable(mo.ops, mo.advance ? t('j1.matched_adv', { name: sb.name, date: adv }) : t('ev.matched')); }
   else if (act === 'sort') { var ts = tbState(a.dataset.t); if (ts.sort === a.dataset.k) { if (ts.dir > 0) ts.dir = -1; else { ts.sort = null; ts.dir = 1; } } else { ts.sort = a.dataset.k; ts.dir = 1; } tbSave(); render(); }
   else if (act === 'chip') { var tc = tbState(a.dataset.t); tc.chips[a.dataset.k] = !tc.chips[a.dataset.k]; tbSave(); render(); }
+  else if (act === 'tbclear') { var tz = tbState(a.dataset.t); tz.chips = {}; (a.dataset.also || '').split(',').filter(Boolean).forEach(function (f) { tz[f] = ''; }); tbSave(); render(); }
   else if (act === 'pick') { e.stopPropagation(); var pk = S.picked[a.dataset.t] || (S.picked[a.dataset.t] = {}); if (pk[v]) delete pk[v]; else pk[v] = 1; render(); }
   else if (act === 'pickall') { var tt = S.tbls[a.dataset.t], pa = S.picked[a.dataset.t] || (S.picked[a.dataset.t] = {}), allOn = tt.rows.every(function (r) { return pa[tt.sp.id(r)]; }); tt.rows.forEach(function (r) { if (allOn) delete pa[tt.sp.id(r)]; else pa[tt.sp.id(r)] = 1; }); render(); }
   else if (act === 'unpick') { S.picked[a.dataset.t] = {}; render(); }

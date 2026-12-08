@@ -42,11 +42,21 @@ export function tbl(sp) {
   return '<div class="tbl-wrap"><table class="t"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody>' + foot + '</table></div>' + bar;
 }
 var HEAD_IC = { 'col.plan': 'subs', 'col.account': 'accounts', 'col.renewal': 'cal', 'col.original': 'wallet', 'col.in_report': 'wallet', 'col.card': 'cards', 'col.decision': 'check', 'col.domain': 'domains', 'col.expires': 'cal', 'col.autorenew': 'refresh', 'col.website': 'globe', 'col.date': 'cal', 'col.item': 'list', 'col.amount': 'wallet', 'col.invoice': 'doc', 'col.recon': 'check', 'col.email': 'accounts', 'col.login_email': 'accounts', 'col.accounts_using': 'accounts', 'col.status': 'alert', 'col.twofa': 'check', 'col.project': 'projects', 'col.hosting': 'globe', 'col.cms': 'settings' };
-export function toolbar(key, chips, unit, extra) {
-  var st = tbState(key), n = S.tbls[key] ? S.tbls[key].rows.length : 0;
-  return '<div class="tb tb2"><div class="tb-l"><label class="tq">' + ic('search') + '<input id="tq-' + key + '" data-tq="' + key + '" placeholder="' + h(tr('tb.filter')) + '" value="' + h(st.q) + '" autocomplete="off"></label>' + ((chips || []).length || extra ? '<div class="tb-chips">' : '') +
-    (chips || []).map(function (c) { return '<button class="fchip ' + (c.tone || '') + (st.chips[c.k] ? ' on' : '') + '" data-act="chip" data-t="' + key + '" data-k="' + c.k + '">' + h(c.label) + ' <b>' + c.n + '</b></button>'; }).join('') +
-    (extra || '') + ((chips || []).length || extra ? '</div>' : '') + '</div><div class="tb-r"><span class="muted cnt-l">' + tn(unit, n) + '</span>' + (S.tbls[key] && S.tbls[key].sp.csv ? '<button class="btn sm" data-act="csv" data-t="' + key + '">' + ic('download') + tr('tb.csv') + '</button>' : '') + '</div></div>';
+// One filter chip: thin grey outline, icon + label + count; on = teal outline, light teal tint and an x (the whole chip is the button that clears it)
+export function fchip(attrs, icon, label, n, on, tone) { return '<button class="fchip ' + (tone || '') + (on ? ' on' : '') + '" ' + attrs + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + (icon ? ic(icon) : '') + '<span>' + h(label) + '</span>' + (n != null ? '<b>' + n + '</b>' : '') + (on ? '<i class="fx">' + ic('x') + '</i>' : '') + '</button>'; }
+// The one tab component (Plans groups, Domains registrars, the Domains view switch): icon or logo + label + count; the selected tab has a light teal tint and a teal underline. items: [{ attrs, icon (html), label, n, on, title }]
+export function utabs(items, label) { return '<div class="utabs" role="group" aria-label="' + h(label) + '">' + items.map(function (i) { return '<button ' + i.attrs + ' class="' + (i.on ? 'on' : '') + '" aria-pressed="' + (i.on ? 'true' : 'false') + '"' + (i.title ? ' title="' + h(i.title) + '"' : '') + '>' + (i.icon || '') + '<span>' + h(i.label) + '</span>' + (i.n != null ? '<b class="n">' + i.n + '</b>' : '') + '</button>'; }).join('') + '</div>'; }
+// toolbar(key, chips, unit, extra, o): search box, then o.tabs, then o.sw (right end), then the chip row (chips, extra, "Clear filters" while a chip or an o.also state key is set).
+// o.head = the page header owns the export, so no count and no CSV button here.
+export function toolbar(key, chips, unit, extra, o) {
+  o = o || {};
+  var st = tbState(key), n = S.tbls[key] ? S.tbls[key].rows.length : 0, list = chips || [];
+  var any = list.some(function (c) { return st.chips[c.k]; }) || (o.also || []).some(function (k) { return st[k]; });
+  var clear = any ? '<button class="linkbtn" data-act="tbclear" data-t="' + key + '" data-also="' + h((o.also || []).join(',')) + '">' + h(tr('m1m2.clear')) + '</button>' : '';
+  var row = list.map(function (c) { return fchip('data-act="chip" data-t="' + key + '" data-k="' + c.k + '"', c.ic, c.label, c.n, !!st.chips[c.k], c.tone); }).join('') + (extra || '') + clear;
+  return '<div class="tb tb2"><div class="tb-l"><label class="tq">' + ic('search') + '<input id="tq-' + key + '" data-tq="' + key + '" placeholder="' + h(tr('tb.filter')) + '" value="' + h(st.q) + '" autocomplete="off"></label>' + (o.tabs || '') + (o.sw ? '<div class="tb-sw">' + o.sw + '</div>' : '') +
+    (row ? '<div class="tb-chips" role="group" aria-label="' + h(tr('m1m2.filters')) + '">' + row + '</div>' : '') + '</div>' +
+    (o.head ? '' : '<div class="tb-r"><span class="muted cnt-l">' + tn(unit, n) + '</span>' + (S.tbls[key] && S.tbls[key].sp.csv ? '<button class="btn sm" data-act="csv" data-t="' + key + '">' + ic('download') + tr('tb.csv') + '</button>' : '') + '</div>') + '</div>';
 }
 export function bulkSelect(key, field, ph, opts) { return '<select class="bsel" data-bulk="' + key + '.' + field + '" aria-label="' + h(ph) + '"><option value="">' + h(ph) + '</option>' + opts.map(function (o) { return '<option value="' + h(o[0]) + '">' + h(o[1]) + '</option>'; }).join('') + '</select>'; }
 export function bulkCommon(key) { return ['<button class="btn sm pri" data-act="bulk" data-t="' + key + '" data-op="verify">' + ic('check') + tr('tb.verify') + '</button>']; }

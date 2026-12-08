@@ -6,7 +6,7 @@ import { approx, fmtDate, fmtShort, groupBy, now, reportCurrency, ymLabel } from
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoImg, provTile } from '../lib/logos.js';
 import { decisionOf, get, inQueue, link, origCell, pmOpts, rep, repCell, totalText } from '../lib/records.js';
-import { applyChips, bulkCommon, bulkDelete, bulkSelect, tbState, tbl, toolbar } from '../lib/table.js';
+import { applyChips, bulkCommon, bulkDelete, bulkSelect, tbState, tbl, toolbar, utabs } from '../lib/table.js';
 import { L, S, lsGet } from '../state.js';
 
 // ---------- domains & websites ----------
@@ -19,12 +19,12 @@ export function vDomains() {
   var exp = function (d) { return core.parseT(d.expiresAt); };
   var regs = S.db.providers.filter(function (p) { return p.kind === 'registrar'; });
   var all = S.db.domains.filter(function (d) { return !st.reg || d.registrarId === st.reg; });
-  var CH = [{ k: 'off', label: tr('dom.c_off'), tone: 'red', f: function (d) { return d.autoRenew === false && !gone(d); } },
-    { k: 'd90', label: tr('dom.c_90'), tone: 'amber', f: function (d) { var e = exp(d); return !gone(d) && e != null && e - t <= 90 * core.DAY; } },
-    { k: 'undec', label: tr('subs.c_undecided'), tone: 'amber', f: function (d) { return !!undec[d.id]; } },
-    { k: 'noweb', label: tr('dom.c_noweb'), f: function (d) { return !gone(d) && !web[d.id]; } },
-    { k: 'unv', label: L.meta.unverified, f: function (d) { return !!q['domains:' + d.id]; } },
-    { k: 'gone', label: L.dom.closed, f: gone }];
+  var CH = [{ k: 'off', ic: 'power_off', label: tr('dom.c_off'), tone: 'red', f: function (d) { return d.autoRenew === false && !gone(d); } },
+    { k: 'd90', ic: 'clock', label: tr('dom.c_90'), tone: 'amber', f: function (d) { var e = exp(d); return !gone(d) && e != null && e - t <= 90 * core.DAY; } },
+    { k: 'undec', ic: 'help', label: tr('subs.c_undecided'), tone: 'amber', f: function (d) { return !!undec[d.id]; } },
+    { k: 'noweb', ic: 'monitor', label: tr('dom.c_noweb'), f: function (d) { return !gone(d) && !web[d.id]; } },
+    { k: 'unv', ic: 'shield_q', label: L.meta.unverified, f: function (d) { return !!q['domains:' + d.id]; } },
+    { k: 'gone', ic: 'archive', label: L.dom.closed, f: gone }];
   var base = all.filter(function (d) { return tbState('domains').chips.gone || !gone(d); }).sort(function (a, b) { return (exp(a) || 9e15) - (exp(b) || 9e15); });
   var rows = applyChips('domains', base, CH);
   var live = S.db.domains.filter(function (d) { return !gone(d); });
@@ -53,16 +53,16 @@ export function vDomains() {
       { k: 'dec', h: 'col.decision', cls: 'dec', cell: function (d) { return gone(d) ? '<span class="muted">—</span>' : decideSeg('domains', d); } }],
     bulk: bulkCommon('domains').concat(['<button class="btn sm keep" data-act="bulk" data-t="domains" data-op="keep">' + tr('seg.keep') + '</button><button class="btn sm" data-act="bulk" data-t="domains" data-op="drop">' + tr('seg.drop') + '</button>', bulkSelect('domains', 'paymentMethodId', tr('bulk.card'), pmOpts()), bulkSelect('domains', 'status', tr('bulk.status'), Object.keys(L.dom).map(function (k) { return [k, L.dom[k]]; })), bulkDelete('domains')]),
     total: function (rs) { var c = core.convertColumn(S.db, rs.map(entry), reportCurrency(), null); return { name: '<b>' + tr('dom.total') + '</b><small>' + tn('tb.u.domain', rs.length) + '</small>', rep: '<b class="num">' + h(totalText(c.total)) + '</b>' }; } });
-  var html = pageHead(tr('nav.domains'), null, '<button class="btn" data-act="new" data-c="websites">' + ic('plus') + tr('dom.add_website') + '</button><button class="btn" data-act="new" data-c="hostings">' + ic('plus') + tr('dom.add_hosting') + '</button><button class="btn pri" data-act="new" data-c="domains">' + ic('plus') + tr('dom.add_domain') + '</button>');
+  var html = pageHead(tr('nav.domains'), h(tn('m1m2.lede_domains', live.length)), (S.db.domains.length ? '<button class="btn" data-act="export-ics" title="' + h(tr('ics.hint')) + '">' + ic('cal') + tr('m1m2.ics') + '</button><button class="btn" data-act="csv" data-t="domains">' + ic('download') + tr('tb.csv') + '</button>' : '') + '<button class="btn pri" data-act="new" data-c="domains">' + ic('plus') + tr('dom.add_domain') + '</button>');
   if (!S.db.domains.length) return html + emptyState('empty-domains', 'emp.domains', 'emp.domains_btn', 'domains');
   var B = [{ id: 'held', w: 1, stretch: true, html: kpi(tr('dom.k_held'), tn('tb.u.domain', live.length), tr('dom.next12', { v: approx({ estimated: yrEst, unknown: noPrice }) + fmtShort(yrTotal), c: tn('todo.n_charges', yr.length).replace(/ /g, ' ') }), 's1', null, 'domains') },
     { id: 'd90', w: 1, stretch: true, html: kpi(tr('dom.k_90'), tn('tb.u.domain', n90), nOff ? tn('dom.n_off', nOff) : tr('dom.all_auto'), 's1' + (nOff ? ' red' : n90 ? ' amber' : ''), null, 'cal') },
     { id: 'noprice', w: 1, stretch: true, html: kpi(tr('dom.k_noprice'), tn('tb.u.domain', noPrice), noPrice ? tr('dom.noprice_note') : tr('dom.all_priced'), 's1' + (noPrice ? ' amber' : ''), null, 'alert') }];
   var view = S.domView || lsGet('stacktally:domview') || 'month';
-  var sw = '<div class="viewsw"><button data-act="domview" data-v="month" class="' + (view === 'month' ? 'on' : '') + '">' + tr('dom.by_month') + '</button><button data-act="domview" data-v="table" class="' + (view === 'table' ? 'on' : '') + '">' + tr('dom.full_table') + '</button></div>';
-  var reg = '<div class="regtabs" style="padding:0 18px 8px"><button data-act="reg" data-v="" class="' + (!st.reg ? 'on' : '') + '"><span class="tile" style="background:var(--navy)">' + ic('domains') + '</span>' + tr('dom.all_regs') + ' <span class="n">' + live.length + '</span></button>' + regs.map(function (p) {
-    var n = S.db.domains.filter(function (d) { return d.registrarId === p.id && !gone(d); }).length;
-    return '<div role="button" tabindex="0" data-act="reg" data-v="' + h(p.id) + '" class="rt-b ' + (st.reg === p.id ? 'on' : '') + '">' + provTile(p.id) + h(p.name.replace(' Registrar', '')) + ' <span class="n">' + n + '</span></div>'; }).join('') + '</div>';
+  var sw = utabs([{ attrs: 'data-act="domview" data-v="month"', icon: ic('cal'), label: tr('dom.by_month'), on: view === 'month' }, { attrs: 'data-act="domview" data-v="table"', icon: ic('rows'), label: tr('dom.full_table'), on: view === 'table' }], tr('m1m2.view'));
+  // registrar tabs: All plus one per registrar, each with its logo and live domain count
+  var reg = utabs([{ attrs: 'data-act="reg" data-v=""', icon: ic('domains'), label: tr('dom.all_regs'), n: live.length, on: !st.reg }].concat(regs.map(function (p) {
+    return { attrs: 'data-act="reg" data-v="' + h(p.id) + '"', icon: provTile(p.id), label: p.name.replace(' Registrar', ''), n: S.db.domains.filter(function (d) { return d.registrarId === p.id && !gone(d); }).length, on: st.reg === p.id }; })), tr('m1m2.regs'));
   var body;
   if (view === 'table') body = table;
   else {
@@ -74,7 +74,7 @@ export function vDomains() {
         ds.map(function (d) { var x = exp(d), pv = get('providers', d.registrarId); return lrow(provTile(d.registrarId), h(d.name), h((pv ? pv.name.replace(' Registrar', '') : '—') + (x ? ' · ' + fmtDate(x) : '')), autoChip(d), 'domains:' + d.id, gone(d) ? 'dim' : ''); }).join('') + '</details>';
     }).join('') + '</div>' : '<div class="empty">' + tr('dom.empty') + '</div>';
   }
-  B.push({ id: 'by_expiry', w: 3, html: blk(3, sectionHead('domains', tr('dom.by_expiry'), rows.length, '', sw) + reg + toolbar('domains', CH, 'tb.u.domain') + body, 'flat') });
+  B.push({ id: 'by_expiry', w: 3, html: blk(3, toolbar('domains', CH, 'tb.u.domain', '', { head: true, tabs: reg, sw: sw }) + body + '<span class="vh"><h2>' + h(tr('dom.by_expiry')) + '</h2></span>', 'flat') });
   var wt = tbl({ key: 'websites', rows: S.db.websites, pick: true, csv: 'websites', id: function (w) { return w.id; }, open: function (w) { return 'websites:' + w.id; }, text: function (w) { return [w.name, w.url, w.cms].join(' '); },
     cols: [{ k: 'name', h: 'col.website', sort: function (w) { return w.name; }, cell: function (w) { return '<div class="row" style="gap:10px;flex-wrap:nowrap">' + (/wordpress/i.test(w.cms || '') ? logoImg('wordpress') : '<span class="tile" style="background:var(--teal)">' + ic('domains') + '</span>') + '<div><span class="nm">' + h(w.name) + '</span>' + (w.url ? '<small>' + h(w.url) + '</small>' : '') + '</div>' + (w.url ? extBtn(w.url, tr('dom.open_website')) : '') + '</div>'; } },
       { k: 'dom', h: 'col.domain', cell: function (w) { return link('domains', w.domainId); } },
@@ -83,6 +83,6 @@ export function vDomains() {
       { k: 'proj', h: 'col.project', cell: function (w) { return link('projects', w.projectId); } },
       { k: 'st', h: 'col.status', sort: function (w) { return w.status; }, cell: function (w) { return L.web[w.status] || '—'; } }],
     bulk: bulkCommon('websites').concat([bulkDelete('websites')]), empty: 'dom.web_empty' });
-  B.push({ id: 'websites', w: 3, html: blk(3, sectionHead('globe', tr('dom.web_hosting'), S.db.websites.length, '') + toolbar('websites', [], 'tb.u.website') + wt, 'flat') });
+  B.push({ id: 'websites', w: 3, html: blk(3, sectionHead('globe', tr('dom.web_hosting'), S.db.websites.length, '', '<span class="acts"><button class="btn sm" data-act="new" data-c="websites">' + ic('plus') + tr('dom.add_website') + '</button><button class="btn sm" data-act="new" data-c="hostings">' + ic('plus') + tr('dom.add_hosting') + '</button></span>') + toolbar('websites', [], 'tb.u.website') + wt, 'flat') });
   return html + arrange('domains', B);
 }

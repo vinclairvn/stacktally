@@ -5,7 +5,7 @@ import { fmtDate, fmtMoney, fmtRep, fmtShort, now, reportCurrency, approx } from
 import { logoOf } from '../lib/logos.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { get, hintText, inQueue, label, origCell, planMonthly, pmOpts, repCell, totalText } from '../lib/records.js';
-import { applyChips, bulkCommon, bulkDelete, bulkSelect, tbState, tbl, toolbar } from '../lib/table.js';
+import { applyChips, bulkCommon, bulkDelete, bulkSelect, fchip, tbState, tbl, toolbar, utabs } from '../lib/table.js';
 import { emptyState } from '../lib/ill.js';
 import { groupChip, groupIcon, groupName, groupOn, groupTone, groupsOn } from '../lib/tracking.js';
 import { L, S } from '../state.js';
@@ -32,22 +32,21 @@ export function subsTable(key, subs) {
 }
 // ---------- Plans: row 1 = 3 money tiles; row 2 = decide keep/drop (hero, 2) + savings (1); row 3 = all plans (3) ----------
 export function vSubs() {
-  var st = tbState('subs', { status: 'live', cat: '', pm: '' }), t = now(), q = inQueue(), dec = {};
+  var LIVE = ['active', 'trial', 'canceling', 'paused', 'unknown'], st = tbState('subs', { cat: '', pm: '' }), t = now(), q = inQueue(), dec = {};
   // one filter chip per group that is on (Plans page and the sidebar entries of bills, insurance, ... use the same filter); a group that was switched off falls back to all
   var on = groupsOn(), grp = on.indexOf(S.subsGroup) >= 0 ? S.subsGroup : '';
   var decs = core.renewalDecisions(S.db, t).pending;
   decs.forEach(function (x) { if (x.c === 'subscriptions') dec[x.rec.id] = 1; });
-  var showCanc = !!(S.showCanc && S.showCanc.subs), nCanc = st.status === 'live' ? S.db.subscriptions.filter(function (s) { return s.status === 'canceled' && (!grp || core.groupOfPlan(s) === grp) && (!st.cat || s.category === st.cat) && (!st.pm || s.paymentMethodId === st.pm); }).length : 0;
+  var showCanc = !!(S.showCanc && S.showCanc.subs), nCanc = S.db.subscriptions.filter(function (s) { return s.status === 'canceled' && (!grp || core.groupOfPlan(s) === grp) && (!st.cat || s.category === st.cat) && (!st.pm || s.paymentMethodId === st.pm); }).length;
   var base = S.db.subscriptions.filter(function (s) {
-    if (st.status === 'live' && ['active', 'trial', 'canceling', 'paused', 'unknown'].indexOf(s.status) < 0 && !(showCanc && s.status === 'canceled')) return false;
-    if (st.status && st.status !== 'live' && s.status !== st.status) return false;
+    if (LIVE.indexOf(s.status) < 0 && !(showCanc && s.status === 'canceled')) return false;
     if (grp && core.groupOfPlan(s) !== grp) return false;
     if (st.cat && s.category !== st.cat) return false; if (st.pm && s.paymentMethodId !== st.pm) return false; return true;
   }).sort(function (a, b) { return (core.parseT(a.nextRenewalAt) || core.parseT(a.cancelsAt) || 9e15) - (core.parseT(b.nextRenewalAt) || core.parseT(b.cancelsAt) || 9e15); });
-  var CH = [{ k: 'soon', label: tr('subs.c_soon'), tone: 'amber', f: function (s) { var n = core.parseT(s.nextRenewalAt); return n != null && n - t <= 30 * core.DAY && n >= t - core.DAY; } },
-    { k: 'undec', label: tr('subs.c_undecided'), tone: 'amber', f: function (s) { return !!dec[s.id]; } },
-    { k: 'nocycle', label: tr('subs.c_nocycle'), f: function (s) { return !s.cycle; } },
-    { k: 'unv', label: L.meta.unverified, f: function (s) { return !!q['subscriptions:' + s.id]; } }];
+  var CH = [{ k: 'soon', ic: 'clock', label: tr('subs.c_soon'), tone: 'amber', f: function (s) { var n = core.parseT(s.nextRenewalAt); return n != null && n - t <= 30 * core.DAY && n >= t - core.DAY; } },
+    { k: 'undec', ic: 'help', label: tr('subs.c_undecided'), tone: 'amber', f: function (s) { return !!dec[s.id]; } },
+    { k: 'nocycle', ic: 'subs', label: tr('subs.c_nocycle'), f: function (s) { return !s.cycle; } },
+    { k: 'unv', ic: 'shield_q', label: L.meta.unverified, f: function (s) { return !!q['subscriptions:' + s.id]; } }];
   var rows = applyChips('subs', base, CH), rec = core.recurring(S.db), table = subsTable('subs', rows), nLive = 0;
   // on a group's page the three tiles count that group's live plans only (the domain fees belong to the Domains group)
   if (grp) {
@@ -56,8 +55,12 @@ export function vSubs() {
     rec = { monthly: gc.total.amount, annual: core.convertColumn(S.db, [{ amount: gc.total.amount * 12, currency: reportCurrency() }], reportCurrency(), null).total.amount, estimated: gc.total.estimated, unknown: gc.total.unknown };
   }
   var sel = function (k, ph, opts) { return '<select class="fsel" data-tsel="subs.' + k + '" aria-label="' + h(String(ph).replace(/<[^>]+>/g, '')) + '"><option value="">' + ph + '</option>' + opts.map(function (o) { return '<option value="' + h(o[0]) + '"' + (st[k] === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select>'; };
-  var own = grp && grp !== 'apps' && grp !== 'ai' && grp !== 'domains', gchips = '<span class="tb-grp" role="group" aria-label="' + h(tr('trk.group')) + '"><button class="fchip' + (grp ? '' : ' on') + '" data-act="subgrp" data-v="all">' + h(tr('trk.all')) + '</button>' + on.map(function (g) { return '<button class="fchip' + (grp === g ? ' on' : '') + '" data-act="subgrp" data-v="' + h(g) + '">' + ic(groupIcon(g)) + h(groupName(g)) + '</button>'; }).join('') + '</span>';
-  var html = pageHead(own ? groupName(grp) : tr('nav.subs'), null, '<button class="btn" data-act="export-ics" title="' + h(tr('ics.hint')) + '">' + ic('cal') + tr('ics.button') + '</button><button class="btn pri" data-act="new" data-c="subscriptions">' + ic('plus') + tr('ai.add_plan') + '</button>');
+  var own = grp && grp !== 'apps' && grp !== 'ai' && grp !== 'domains', inLive = S.db.subscriptions.filter(function (s) { return LIVE.indexOf(s.status) >= 0; });
+  // the group tabs: All plus one per group that is on, each with its live plan count
+  var tabs = utabs([{ attrs: 'data-act="subgrp" data-v="all"', icon: ic('layers'), label: tr('trk.all'), n: inLive.length, on: !grp }].concat(on.map(function (g) { return { attrs: 'data-act="subgrp" data-v="' + h(g) + '"', icon: ic(groupIcon(g)), label: groupName(g), n: inLive.filter(function (s) { return core.groupOfPlan(s) === g; }).length, on: grp === g }; })), tr('trk.group'));
+  var canc = nCanc || showCanc ? fchip('data-act="showcanc" data-v="subs"', 'archive', tr('m1m2.show_canc'), nCanc, showCanc) : '';
+  var nTracked = grp ? inLive.filter(function (s) { return core.groupOfPlan(s) === grp; }).length : inLive.length;
+  var html = pageHead(own ? groupName(grp) : tr('nav.subs'), h(tn('m1m2.lede_plans', nTracked)), (S.db.subscriptions.length ? '<button class="btn" data-act="export-ics" title="' + h(tr('ics.hint')) + '">' + ic('cal') + tr('m1m2.ics') + '</button><button class="btn" data-act="csv" data-t="subs">' + ic('download') + tr('tb.csv') + '</button>' : '') + '<button class="btn pri" data-act="new" data-c="subscriptions">' + ic('plus') + tr('ai.add_plan') + '</button>');
   if (!S.db.subscriptions.length) return html + emptyState('empty', 'emp.plans', 'emp.plans_btn', 'subscriptions');
   var B = [{ id: 'monthly', w: 1, stretch: true, html: kpi(tr('today.recurring'), approx(rec) + fmtShort(rec.monthly), grp ? tn('trk.live', nLive) : tr('subs.incl_domains'), 's1', null, 'wallet') },
     { id: 'annual', w: 1, stretch: true, html: kpi(tr('subs.k_annual'), approx(rec) + fmtShort(rec.annual), tr('subs.if_keep'), 's1', null, 'trend') },
@@ -71,6 +74,6 @@ export function vSubs() {
   var save = sectionHead('trend', tr('today.savings'), hints.length || null, hints.length ? 'amber' : '', nNoWeb ? '<button class="linkbtn" data-act="hintsall">' + (S.hintsAll ? tr('today.collapse') : tn('subs.more_domains', nNoWeb)) + '</button>' : '', null, 'save') +
     (hs.length ? hs.map(function (x) { var c = x.sub ? 'subscriptions' : 'domains', r = x.sub || x.domain; return lrow(logoOf(c, r), h(r.name), h(hintText(x)), x.monthly ? '≈ ' + fmtShort(x.monthly) + '<small>' + tr('today.per_month') + '</small>' : '', c + ':' + r.id); }).join('') : okLine(tr('today.no_savings')));
   B.push({ id: 'decide', w: 2, html: blk(2, decide, 'hero') }, { id: 'savings', w: 1, html: blk(1, save) });
-  B.push({ id: 'all', w: 3, html: blk(3, sectionHead(grp ? groupIcon(grp) : 'subs', grp ? groupName(grp) : tr('subs.all'), rows.length, '', nCanc ? '<button class="linkbtn" data-act="showcanc" data-v="subs">' + h(showCanc ? tr('cancel.hide') : tr('cancel.show', { n: nCanc })) + '</button>' : '', null, grp ? 'g-' + groupTone(grp) : undefined) + toolbar('subs', CH, 'tb.u.plan', gchips + sel('status', tr('subs.any_status'), [['live', tr('subs.live')]].concat(Object.keys(L.sub).map(function (k) { return [k, L.sub[k]]; }))) + sel('cat', tr('subs.any_cat'), Object.keys(L.cat).map(function (k) { return [k, L.cat[k]]; })) + sel('pm', tr('subs.any_card'), pmOpts())) + table, 'flat') });
+  B.push({ id: 'all', w: 3, html: blk(3, toolbar('subs', CH, 'tb.u.plan', canc + sel('cat', tr('subs.any_cat'), Object.keys(L.cat).map(function (k) { return [k, L.cat[k]]; })) + sel('pm', tr('subs.any_card'), pmOpts()), { head: true, tabs: tabs, also: ['cat', 'pm'] }) + table + '<span class="vh"><h2>' + h(grp ? groupName(grp) : tr('subs.all')) + '</h2></span>', 'flat') });
   return html + arrange('subs', B);
 }

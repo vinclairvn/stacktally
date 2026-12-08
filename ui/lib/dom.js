@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { plainPrimary } from './layout.js';
 import { S } from '../state.js';
 // ---------- helpers ----------
 export function h(s) { return s == null ? '' : String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -49,7 +50,14 @@ var ICONS = {
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   arrow: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
-  arrange: '<rect x="3" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="14" width="7.5" height="6.5" rx="1.5"/><path d="M14 18l2.2 2.2 4.3-4.8"/>'
+  arrange: '<rect x="3" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="14" width="7.5" height="6.5" rx="1.5"/><path d="M14 18l2.2 2.2 4.3-4.8"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  power_off: '<path d="M18.36 6.64A9 9 0 0 1 20.77 15"/><path d="M6.16 6.16a9 9 0 1 0 12.68 12.68"/><path d="M12 2v4"/><path d="m2 2 20 20"/>',
+  shield_q: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  rows: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>'
 };
 var LOGO = '<img src="assets/brand/stacktally.svg" width="36" height="36" alt="stacktally" style="display:block">';
 export function copyBtn(text, title) { return text ? '<button class="ib" data-act="copy" data-v="' + h(text) + '" title="' + h(title || t('dom.copy')) + '" aria-label="' + h(title || t('dom.copy')) + '">' + ic('copy') + '</button>' : ''; }
@@ -68,10 +76,11 @@ export function shLink(href, text) { return '<a class="sh-a" href="' + h(href) +
 // ---------- layout helpers: one 3-column grid; every block spans 1, 2 or 3 columns ----------
 export function g3(inner, cls) { return '<div class="g3 ' + (cls || '') + '">' + inner + '</div>'; }
 export function blk(span, inner, cls, attrs) { return '<section class="blk s' + span + ' ' + (cls || '') + '"' + (attrs || '') + '>' + inner + '</section>'; }
-// Every page head carries the "Arrange page" button; in arrange mode a sticky bar with Done and Reset sits above the head (see ui/arrange.js).
+// Every page head carries the "Arrange page" button; in arrange mode a sticky bar sits above the head: Reset, "Done" (the page's only amber primary) and "Add block" (see ui/arrange.js).
 export function pageHead(title, lede, acts) {
   var on = S.arrange && S.arrange === S.view, btn = S.db && !on ? '<button class="btn" data-act="arrange">' + ic('arrange') + t('arr.button') + '</button>' : '';
-  var bar = on ? '<div class="ab-top" role="region" aria-label="' + h(t('arr.title')) + '"><span class="ab-top-ic">' + ic('arrange') + '</span><div><b>' + t('arr.title') + '</b><small>' + t('arr.hint') + '</small></div><span class="sp"></span><button class="btn" data-act="ab-reset">' + t('arr.reset') + '</button><button class="btn pri" data-act="ab-done">' + t('arr.done') + '</button></div>' : '';
+  var bar = on ? '<div class="ab-top" role="region" aria-label="' + h(t('arr.title')) + '"><span class="ab-top-ic">' + ic('arrange') + '</span><div class="ab-top-t"><b>' + t('arr.title') + '</b><small>' + t('arr.hint') + '</small></div><div class="ab-top-a"><button class="btn quiet" data-act="ab-reset">' + t('arr.reset') + '</button><button class="btn pri" data-act="ab-done">' + ic('check') + t('arr.done') + '</button><button class="btn" data-act="ab-open">' + ic('plus') + t('arr.add_block') + '</button></div></div>' : '';
+  if (on && acts) acts = plainPrimary(acts);
   return bar + '<div class="ph"><div><h1>' + h(title) + '</h1>' + (lede ? '<p class="lede">' + lede + '</p>' : '') + '</div>' + (acts || btn ? '<div class="acts">' + (acts || '') + btn + '</div>' : '') + '</div>';
 }
 export function lrow(logo, title, sub, right, open, cls) { return '<div class="lr ' + (cls || '') + '"' + (open ? ' data-open="' + h(open) + '"' : '') + '>' + logo + '<div class="tw"><b title="' + h(String(title).replace(/<[^>]+>/g, '')) + '">' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>' + (right ? '<div class="r">' + right + '</div>' : '') + '</div>'; }

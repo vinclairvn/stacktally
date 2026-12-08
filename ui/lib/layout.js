@@ -63,6 +63,29 @@ export function moveTo(layout, id, beforeId) {
 }
 export function setWidth(layout, id, w) { return copy(layout).map(function (b) { return b.id === id ? { id: b.id, w: clampWidth(w, b.w), hidden: b.hidden } : b; }); }
 export function setHidden(layout, id, hidden) { return copy(layout).map(function (b) { return b.id === id ? { id: b.id, w: b.w, hidden: hidden === true } : b; }); }
+// Show a block and put it in a place: in front of the block `slotId` (the empty slot a removed block left; its own slot = where it was), or at the end when there is no slot.
+export function placeBlock(layout, id, slotId) {
+  var list = copy(layout), i = list.findIndex(function (b) { return b.id === id; });
+  if (i < 0) return list;
+  if (slotId === id) { list[i].hidden = false; return list; } // its own slot: it goes back where it was
+  var x = list.splice(i, 1)[0], j = slotId == null ? -1 : list.findIndex(function (b) { return b.id === slotId; });
+  x.hidden = false;
+  if (j < 0) list.push(x); else list.splice(j, 0, x);
+  return list;
+}
+// The blocks of a page for the "Add block" panel: the ones on the page first (in page order), then the ones that are not (hidden by you, or optional).
+// defs [{ id, ... }] -> [{ id, shown }]
+export function addList(layout, defs) {
+  var known = idMap(); defs.forEach(function (d) { known[d.id] = true; });
+  var ls = layout.filter(function (b) { return own(known, b.id); });
+  return ls.filter(function (b) { return !b.hidden; }).map(function (b) { return { id: b.id, shown: true }; }).concat(ls.filter(function (b) { return b.hidden; }).map(function (b) { return { id: b.id, shown: false }; }));
+}
+// 1, 2 and 3 columns are called S, M and L in arrange mode.
+export function sizeName(w) { return w === 1 ? 'S' : w === 2 ? 'M' : 'L'; }
+// In arrange mode only "Done" is the amber primary: the other primary buttons (a page's own "Add ...") turn into ordinary ones.
+export function plainPrimary(html) {
+  return html.replace(/class="([^"]*)"/g, function (m, c) { return /(^|\s)btn(\s|$)/.test(c) && /(^|\s)pri(\s|$)/.test(c) ? 'class="' + c.replace(/(^|\s)pri(?=\s|$)/, '').trim() + '"' : m; });
+}
 // A saved list written by the page keeps the entries of blocks the page did not build this time (a block of a group that is switched off is not rendered,
 // but it is not forgotten): each one goes back right after the entry that preceded it in the saved list (at the start when none did).
 export function keepUnknown(saved, list) {
