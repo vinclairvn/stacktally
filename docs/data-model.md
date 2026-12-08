@@ -139,3 +139,18 @@ Use **Settings > Data > Import data…** or `stacktally import`. The browser pre
 2. If existing files would break, raise `SCHEMA_VERSION` and add a step to `MIGRATIONS`.
 3. Add a test in `test/core.test.js`.
 4. Describe the change in `CHANGELOG.md`.
+
+### Notification settings
+
+The optional `settings.notifications` object has this default for existing and new workspaces.
+
+```json
+{
+  "os": false,
+  "ntfy": { "on": false, "url": "" },
+  "webhook": { "on": false, "url": "" },
+  "updateCheck": false
+}
+```
+
+Enabled destinations require an absolute HTTPS URL. A URL may contain a private topic or token in its path or query. The local database and its local backups contain the saved URL. Settings masks it after saving. The audit trail records only the setting name. JSON export omits notification settings, and CSV and calendar exports use record fields only. A replacement import or backup restore starts with all channels and update checks off.

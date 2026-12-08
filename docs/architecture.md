@@ -113,3 +113,13 @@ Design rules for the UI are in [AGENTS.md](../AGENTS.md).
 ## Release guard
 
 `npm run check:clean` lists every file git would commit and scans it for secret patterns. With `--private <workspace>` it also reads identifiers from a real workspace at run time (emails, handles, domains, last 4 digits of cards) and fails if any appear in the repo. Those identifiers are never written anywhere. With `--history` it scans every file version in every commit and every commit message instead of the working tree. Hits print as `commit:file:line` and never show the matched text. `--repo <folder>` scans another repository (the tests use it).
+
+## Reminders and outbound requests
+
+The running server checks at startup and every 15 minutes. Core builds the renewal, domain auto-renewal, undecided trial and usage-reset reminders from the workspace clock and alert days. Titles omit account identifiers. A financial reminder contains a plan or domain name, date and available amount. A reset uses a generic title and date.
+
+With desktop, ntfy or webhook enabled, the server delivers to each selected channel. Otherwise a permitted browser tab can deliver while open. Authenticated `GET /api/reminders/sent` lists local claim keys. `POST` with `{ "key": "…" }` checks current eligibility and reserves one key under a lock. Both paths use the same durable claim before attempting delivery. After a crash or uncertain response, that attempt stays claimed. The log in `data/reminders-sent.json` holds at most 500 claims for up to 120 days. When all 500 are still due, new reminders wait for space.
+
+Desktop uses a local OS utility. Settings shows an example before enabling either HTTPS destination. ntfy receives a plain-text POST containing the title and body. The webhook receives a JSON POST with only `title`, `body`, `at` (event time in ISO 8601) and `kind`. The test button posts the displayed fictional example to the saved channels after checking the workspace revision. The local status and test routes share the normal session and write protections.
+
+The optional release check sends a GET to `https://api.github.com/repos/vinclairvn/stacktally/releases/latest` with User-Agent `stacktally/<version>`. The server and doctor share an atomic attempt timestamp in `.stacktally/update-check.json`, including failed attempts. They can report a newer release and link to its GitHub page. All notification channels and release checks default to off. Outbound requests reject redirects. The only other outbound request is the explicitly invoked CLI logo download.

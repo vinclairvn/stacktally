@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { core } from './core/index.js';
 import { defaultDataDir, ensureWorkspace, migrateLegacy, migrateChecked, readDb, applyAndWrite, paths, workspaceInfo, backupInfo, restoreBackup, replaceImport, langOf } from './server/store.js';
+import { checkUpdate } from './server/reminders.js';
 import { createServer, findRunning, DEFAULT_PORT, VERSION } from './server/server.js';
 import { addLogo, findLogo, slugOf } from './server/logos.js';
 import { buildDemo, demoDir, isDemoWorkspace, DemoError } from './demo.js';
@@ -196,6 +197,19 @@ async function main(argv) {
       [t('doctorBackups'), info.backups > 0, t('doctorBackupsN', { n: info.backups })],
       [t('doctorEnv'), !info.hasEnvFile, info.hasEnvFile ? t('doctorEnvBad') : 'ok'],
       [t('doctorServer'), true, run ? t('doctorServerOn', { port: run.port }) : t('doctorServerOff')]];
+    if (ok && db.settings.notifications?.updateCheck) {
+      let release;
+      if (run) {
+        try {
+          const status = await fetch('http://127.0.0.1:' + run.port + '/api/reminders/status', {
+            headers: { 'x-stacktally-token': run.token }, signal: AbortSignal.timeout(10000)
+          });
+          if (status.ok) release = (await status.json()).update;
+        } catch { /* A server that just stopped can still have a cached check. */ }
+      }
+      if (release === undefined) release = await checkUpdate(dir, VERSION);
+      if (release) checks.push([t('doctorUpdate'), true, t('releaseAvailable', release) + ' ' + release.url]);
+    }
     if (json) return console.log(JSON.stringify({ dataDir: dir, checks: checks.map(([name, pass, detail]) => ({ name, pass, detail })) }, null, 2));
     console.log(t('doctorData', { dir })); checks.forEach(([n, p, d]) => console.log(`${p ? t('doctorOk') : t('doctorFail')} ${n}: ${d}`));
     process.exitCode = checks.every((c) => c[1]) ? 0 : 1; return;

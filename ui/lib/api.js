@@ -113,7 +113,7 @@ export function poll() {
   }).catch(function () { });
 }
 export function exportFile() {
-  var blob = new Blob([core.serialize(S.db)], { type: 'application/json' }), a = document.createElement('a');
+  var blob = new Blob([core.exportJson(S.db)], { type: 'application/json' }), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'stacktally.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
 }
 // Import confirmation is tied to the preview revision. In particular, a retry must never rebase an add over a newly created record.

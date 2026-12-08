@@ -63,7 +63,7 @@ Always work against the demo workspace, never a real one.
 - NEVER store secrets: passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV, PIN. `validate` rejects them. Do not weaken it.
 - NEVER write `data/stacktally.json` by hand or add a second write path. All writes go through `applyOps`, from the server or, when the server is off, from the CLI holding the file lock.
 - NEVER bind the server to anything but `127.0.0.1`. Keep the Host check, the Origin check and the session token on writes. No CORS, no default password.
-- NEVER add a CDN, an external font, analytics or any network call to a third party. The one exception is `stacktally logo add`, which the user runs by hand: it downloads one logo from `cdn.jsdelivr.net` or `thesvg.org` and prints the URL. Tests never reach the network.
+- NEVER add a CDN, an external font, analytics or any network call to a third party. The only exceptions are opt-ins the user turns on or runs by hand, each off by default and showing what it sends first: `stacktally logo add` (downloads one logo from `cdn.jsdelivr.net` or `thesvg.org` and prints the URL), reminder channels in Settings > Notifications (ntfy or webhook POST to the user's own https URL), and the daily update check (one GET to the GitHub releases API). See docs/architecture.md. Tests never reach the network.
 - NEVER push, tag, publish to npm or add a git remote on your own. The maintainer does that.
 - NEVER loosen a test, a validator or a threshold to make a check pass.
 - NEVER read, print or copy a `.env` file.

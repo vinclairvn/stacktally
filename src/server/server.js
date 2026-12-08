@@ -7,6 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { ensureWorkspace, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError, backupInfo, restoreBackup, replaceImport, wipeData, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from './store.js';
+import { reminderService } from './reminders.js';
 import { core } from '../core/index.js';
 import { listLogos, readLogo } from './logos.js';
 
@@ -57,6 +58,7 @@ function same(a, b) { return !!a && !!b && a.length === b.length && crypto.timin
 export function createServer(dir, opts = {}) {
   ensureWorkspace(dir);
   const token = opts.token || crypto.randomBytes(24).toString('hex');
+  const reminders = reminderService(dir, VERSION, opts.reminders);
   let port = null;
   const okHost = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;
   const okOrigin = (o) => !o || o === `http://127.0.0.1:${port}` || o === `http://localhost:${port}`;
@@ -72,6 +74,24 @@ export function createServer(dir, opts = {}) {
         if (p === '/api/health' && req.method === 'GET') return send(res, 200, { name: 'stacktally', version: VERSION, pid: process.pid, dataDir: dir });
         if (!same(cookieToken(req), token) && !same(req.headers['x-stacktally-token'], token)) return send(res, 401, { error: t('srvSession') });
         if (req.method !== 'GET' && req.headers['x-stacktally'] !== '1') return send(res, 403, { error: t('srvHeader') });
+        if (p === '/api/reminders/sent' && req.method === 'GET') return send(res, 200, { sent: reminders.sent() });
+        if (p === '/api/reminders/status' && req.method === 'GET') {
+          const { db } = readDb(dir);
+          return send(res, 200, { example: reminders.example(db), update: await reminders.update(), rev: db.meta.revision });
+        }
+        if ((p === '/api/reminders/sent' || p === '/api/reminders/test') && req.method === 'POST') {
+          let body;
+          try { body = JSON.parse(await readBody(req, t, 8192)); }
+          catch (e) { return send(res, e.code === 'too_big' ? 413 : 400, { error: t('srvBadJson') }); }
+          if (p === '/api/reminders/sent') {
+            if (typeof body?.key !== 'string') return send(res, 400, { error: t('srvBadJson') });
+            return send(res, 200, { claimed: reminders.browserClaim(body.key) });
+          }
+          if (!Number.isSafeInteger(body?.baseRev)) return send(res, 422, { error: t('srvNeedRev') });
+          const result = await reminders.testSend(body.baseRev);
+          if (result === 'stale') return send(res, 409, { error: t('stConflict', { rev: readDb(dir).db.meta.revision }) });
+          return send(res, result ? 200 : 422, { ok: result });
+        }
         if (p === '/api/info' && req.method === 'GET') return send(res, 200, Object.assign({ name: 'stacktally', version: VERSION }, workspaceInfo(dir), { logos: listLogos(dir) }));
         if (p === '/api/rev' && req.method === 'GET') { try { return send(res, 200, { rev: core.migrate(JSON.parse(readText(dir))).meta.revision }); } catch { return send(res, 500, { error: t('srvDataBroken') }); } }
         if (p === '/api/db' && req.method === 'GET') { const r = readDb(dir); return send(res, 200, { text: readText(dir), rev: r.db.meta.revision, ok: r.ok, errors: r.errors.slice(0, 20) }); }
@@ -181,12 +201,13 @@ export function createServer(dir, opts = {}) {
       server.listen(cur, '127.0.0.1', () => {
         port = server.address().port;
         fs.writeFileSync(serverFile(dir), JSON.stringify({ pid: process.pid, port, token, startedAt: new Date().toISOString() }));
+        reminders.start();
         resolve(port);
       });
     };
     attempt();
   });
-  server.on('close', () => { try { const s = JSON.parse(fs.readFileSync(serverFile(dir), 'utf8')); if (s.pid === process.pid) fs.unlinkSync(serverFile(dir)); } catch { } });
+  server.on('close', () => { reminders.close(); try { const s = JSON.parse(fs.readFileSync(serverFile(dir), 'utf8')); if (s.pid === process.pid) fs.unlinkSync(serverFile(dir)); } catch { } });
   server.token = token;
   return server;
 }

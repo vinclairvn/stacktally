@@ -132,3 +132,5 @@ stacktally summary --data <demo folder>
 stacktally apply my-changes.json --dry --data <demo folder>
 stacktally stop --data <demo folder>
 ```
+
+When update checks are enabled under Settings → About, `stacktally doctor` reports a newer release and its GitHub link in both text and JSON output. It shares the server’s 24-hour check interval, including when the server is stopped. Installing an update is a separate manual action.

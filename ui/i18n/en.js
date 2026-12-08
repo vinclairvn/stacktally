@@ -1571,5 +1571,24 @@ export default {
   'm3.group_summary': 'Spend by group in {month}. Total {total}.',
   'm3.no_spend': 'No spend to show for this month.',
   'm3.no_providers': 'No provider spend to show for this month.',
-  'm3.refund_shares': 'Slice sizes use the size of each amount, including net refunds.'
+  'm3.refund_shares': 'Slice sizes use the size of each amount, including net refunds.',
+  // reminders
+  'rem.server': 'While the local server is running',
+  'rem.os': 'Desktop notification',
+  'rem.ntfy': 'Send to ntfy',
+  'rem.webhook': 'Send to a webhook',
+  'rem.masked': '•••••••• (saved URL)',
+  'rem.preview': 'Example request body',
+  'rem.test': 'Send a test',
+  'rem.update_hint': 'Allow a daily GET to api.github.com/repos/vinclairvn/stacktally/releases/latest with User-Agent stacktally/{version}.',
+  'rem.update_on': 'Enable update checks',
+  'rem.update_off': 'Disable update checks',
+  'rem.release': 'Version {version} is available',
+  'rem.sent': 'Test sent.',
+  'rem.failed': 'Could not complete the request. Check the saved settings and try again.',
+  'rem.https': 'Enter an HTTPS URL for each enabled destination.',
+  'rem.saved': 'Notification settings saved.',
+  'rem.reset': 'Claude weekly usage may have reset',
+  'rem.browser': 'The browser shows reminders while a tab is open. Enabling a server channel moves delivery to the server.',
+  'rem.local': 'Your workspace is stored on this computer.'
 };

@@ -1571,5 +1571,24 @@ export default {
   'm3.group_summary': 'Chi theo nhóm trong {month}. Tổng {total}.',
   'm3.no_spend': 'Tháng này chưa có khoản chi để hiển thị.',
   'm3.no_providers': 'Tháng này chưa có khoản chi theo nhà cung cấp để hiển thị.',
-  'm3.refund_shares': 'Biểu đồ dùng độ lớn của số tiền, kể cả khi nhóm được hoàn nhiều hơn chi.'
+  'm3.refund_shares': 'Biểu đồ dùng độ lớn của số tiền, kể cả khi nhóm được hoàn nhiều hơn chi.',
+  // reminders
+  'rem.server': 'Khi máy chủ cục bộ đang chạy',
+  'rem.os': 'Thông báo trên máy tính',
+  'rem.ntfy': 'Gửi đến ntfy',
+  'rem.webhook': 'Gửi đến webhook',
+  'rem.masked': '•••••••• (URL đã lưu)',
+  'rem.preview': 'Nội dung yêu cầu mẫu',
+  'rem.test': 'Gửi thử',
+  'rem.update_hint': 'Cho phép gửi yêu cầu GET hằng ngày đến api.github.com/repos/vinclairvn/stacktally/releases/latest với User-Agent stacktally/{version}.',
+  'rem.update_on': 'Bật kiểm tra phiên bản',
+  'rem.update_off': 'Tắt kiểm tra phiên bản',
+  'rem.release': 'Đã có phiên bản {version}',
+  'rem.sent': 'Đã gửi thông báo thử.',
+  'rem.failed': 'Không thể hoàn tất yêu cầu. Hãy kiểm tra cài đặt đã lưu và thử lại.',
+  'rem.https': 'Nhập URL HTTPS cho từng nơi nhận đã bật.',
+  'rem.saved': 'Đã lưu cài đặt thông báo.',
+  'rem.reset': 'Mức sử dụng Claude hằng tuần có thể đã được đặt lại',
+  'rem.browser': 'Trình duyệt hiển thị lời nhắc khi có tab đang mở. Khi bạn bật một kênh bên dưới, máy chủ sẽ gửi lời nhắc.',
+  'rem.local': 'Dữ liệu của bạn được lưu trên máy tính này.'
 };
