@@ -14,7 +14,7 @@ English | [Tiếng Việt](docs/README.vi.md)
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.png"><img src="docs/images/today.png" width="900" alt="The Today page of stacktally on made-up demo data: next charges, AI quota, this month's spend"></picture></p>
 
-stacktally tracks everything you pay for on repeat: software and AI subscriptions, domains, hosting, bills, insurance, memberships, loans, and the cards they charge. Your data stays in one folder on your machine. No account, no cloud, nothing sent over the network.
+stacktally tracks everything you pay for on repeat: software and AI subscriptions, domains, hosting, bills, insurance, memberships, loans, and the cards they charge. Your data stays in one folder on your machine. No account, no cloud. Nothing goes over the network unless you turn it on.
 
 The web UI is in English or Vietnamese. It follows your browser language until you pick one under Settings > Appearance > Language. Totals are in the report currency you choose, in any ISO currency, with rate pairs you set for the conversions.
 
@@ -80,7 +80,10 @@ With the npx form, put the command after the package: `npx github:vinclairvn/sta
 - One folder holds everything: `data/stacktally.json`, `backups/` (a copy on every save; the last 30, plus one per day for 14 days and one per week for 8 weeks, are kept) and `imports/` (invoices and statements you drop in).
 - The server listens on `127.0.0.1` only and checks every request.
 - It refuses to store passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV and PIN. Cards keep only the last 4 digits and the expiry month.
-- Only `stacktally logo add`, which you run by hand, uses the network.
+- Network use is off by default. Only these reach the network, and only after you turn them on or run them:
+  - `stacktally logo add` downloads the logo you name.
+  - Reminders by ntfy or webhook send each reminder (plan name, amount, due date) to the address you enter.
+  - The update check asks GitHub for the latest version number. It sends nothing from your data.
 
 More in [SECURITY](.github/SECURITY.md) and [docs/architecture.md](docs/architecture.md).
 

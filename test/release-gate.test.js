@@ -215,6 +215,7 @@ test('actual publish step checks the sealed file set before invoking a fake publ
   const ok = publish();
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /FAKE_PUBLISH.*--notes-file release-notes\.md/);
+  assert.match(ok.stdout, /FAKE_PUBLISH .*MANIFEST.json release-notes.md SHA256SUMS/, "every file named in SHA256SUMS is attached");
   const blocked = () => {
     const r = publish();
     assert.notEqual(r.status, 0);

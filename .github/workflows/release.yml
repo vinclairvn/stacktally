@@ -109,4 +109,4 @@ jobs:
           done
           printf '%s  SHA256SUMS\n' "$EXPECTED_CHECKSUM" | sha256sum --strict -c -
           sha256sum --strict -c SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" "$zip" MANIFEST.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "stacktally $GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
+          gh release create "$GITHUB_REF_NAME" "$zip" MANIFEST.json release-notes.md SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "stacktally $GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag

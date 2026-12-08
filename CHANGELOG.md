@@ -2,6 +2,12 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- The GitHub Release now attaches `release-notes.md`, so every file listed in `SHA256SUMS` can be checked after download.
+- README: the privacy section now lists the network features you can turn on (logo download, ntfy and webhook reminders, update check) instead of saying nothing is sent.
+
 ## [0.2.2] - 2026-12-08
 
 ### Security
