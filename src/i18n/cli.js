@@ -25,6 +25,7 @@ Usage: stacktally [command] [--data <folder>] [--json]
   import-csv <profile> <file.csv> [--ev id] [--dry]    import a bank statement
   match                       suggest matches for unmatched transactions
   export <ledger|subscriptions|domains|accounts|websites> [--from D --to D --card id --out file]
+  export ics [--out file]     write a calendar file (.ics): each plan and domain as a repeating all-day event with reminders
   inbox                       files waiting in imports/inbox
   backups                     list backups with date and revision
   restore <backup-file|latest> [--dry]    put a backup back as the data file (stop the server first; --dry only checks it)
@@ -97,6 +98,12 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   exportInside: 'Not exporting into the stacktally data folder ({dir}). Pick another folder with --out.',
   exportExists: 'The file already exists, not overwriting: {file}. Pick another name with --out.',
   exportDone: '{n} rows{total} → {file}',
+  exportIcsDone: '{n} calendar events → {file}. Export again after you change plans or domains.',
+  'ics.renews': '{name} renews',
+  'ics.trial_ends': '{name} trial ends',
+  'ics.ends': '{name} ends',
+  'ics.domain_renews': '{name} renews',
+  'ics.domain_expires': '{name} expires',
   exportTotal: ', total {total}',
   inboxEmpty: 'imports/inbox is empty.',
   inboxCount: '{n} files waiting to be imported.',
@@ -362,6 +369,7 @@ Dùng:  stacktally [lệnh] [--data <thư mục>] [--json]
   import-csv <profile> <file.csv> [--ev id] [--dry]    nhập sao kê ngân hàng
   match                       gợi ý khớp giao dịch chưa khớp
   export <ledger|subscriptions|domains|accounts|websites> [--from D --to D --card id --out file]
+  export ics [--out file]     ghi file lịch (.ics): mỗi gói và domain là một sự kiện cả ngày lặp lại, có nhắc trước
   inbox                       file đang chờ nhập trong imports/inbox
   backups                     liệt kê các bản sao lưu, kèm ngày và lần lưu
   restore <file|latest> [--dry]    đặt một bản sao lưu về làm file dữ liệu (tắt máy chủ trước; --dry chỉ kiểm tra)
@@ -428,6 +436,12 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   exportInside: 'Không xuất vào thư mục dữ liệu của stacktally ({dir}). Chọn thư mục khác bằng --out.',
   exportExists: 'File đã có, không ghi đè: {file}. Chọn tên khác bằng --out.',
   exportDone: '{n} dòng{total} → {file}',
+  exportIcsDone: '{n} sự kiện lịch → {file}. Sau khi bạn sửa gói hoặc domain, hãy xuất lại.',
+  'ics.renews': '{name} tới kỳ gia hạn',
+  'ics.trial_ends': '{name} hết dùng thử',
+  'ics.ends': '{name} kết thúc',
+  'ics.domain_renews': '{name} tới kỳ gia hạn',
+  'ics.domain_expires': '{name} hết hạn',
   exportTotal: ', tổng {total}',
   inboxEmpty: 'imports/inbox trống.',
   inboxCount: '{n} file chờ nhập.',

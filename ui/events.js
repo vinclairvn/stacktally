@@ -1,6 +1,7 @@
 import { arrangeAct } from './arrange.js';
+import { csvAct, csvField } from './csvimport.js';
 import { NEW_PROV, clearError, issueErrors, missingFields, missingProviderNames, newId, newProviders, readForm, showErrors } from './editor.js';
-import { commit, decideOps, exportFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
+import { commit, decideOps, exportFile, icsFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
 import { copyText, toast } from './lib/dom.js';
 import { fmtDate, now, reportCurrency, slug } from './lib/format.js';
 import { getLang, t, tn } from './lib/i18n.js';
@@ -50,11 +51,13 @@ $app.addEventListener('click', function (e) {
   if (act === 'ext') { e.stopPropagation(); return; }
   if (act === 'copy') { e.preventDefault(); e.stopPropagation(); copyText(v); return; }
   if (setupAct(act, a)) return;
+  if (csvAct(act)) return;
   if (arrangeAct(act, a)) return;
   if (act === 'subgrp') { location.hash = '#/subs/' + v; return; }
   if (trackAct(act, a)) return;
   if (act === 'save') save();
   else if (act === 'export') exportFile();
+  else if (act === 'export-ics') icsFile();
   else if (act === 'dismiss-err') { S.err = null; render(); }
   else if (act === 'theme') { document.documentElement.dataset.theme = v; localStorage.setItem(LS.theme, v); render(); }
   else if (act === 'lang') { commit([{ op: 'setting', key: 'lang', value: v, note: t('ev.note_lang') }]); }
@@ -115,6 +118,7 @@ $app.addEventListener('click', function (e) {
 });
 $app.addEventListener('submit', function (e) {
   e.preventDefault();
+  if (e.target.id === 'csvform') return; // the dialog has its own buttons; Enter in a box must not import
   if (e.target.id === 'cfform') { var fd = new FormData(e.target), ch = S.modal.conflicts.map(function (_, i) { return fd.get('c' + i); }); resolveConflicts(ch); return; }
   if (e.target.id === 'fxform') { fxSubmit(); return; }
   var m = S.modal, c = m.c, old = m.id ? get(c, m.id) : null, set = readForm(e.target, c, old), fd0 = new FormData(e.target);
@@ -131,6 +135,7 @@ $app.addEventListener('submit', function (e) {
 });
 $app.addEventListener('input', function (e) {
   clearError(e.target);
+  if (csvField(e)) return;
   if (setupField(e)) return;
   if (fxField(e)) return;
   if (e.target.id === 'q') { S.q = e.target.value; S.qSel = 0; render(); }
@@ -138,6 +143,7 @@ $app.addEventListener('input', function (e) {
 });
 $app.addEventListener('change', function (e) {
   clearError(e.target);
+  if (csvField(e)) return;
   if (setupField(e)) return;
   if (fxField(e)) return;
   var el = e.target;
@@ -148,23 +154,11 @@ $app.addEventListener('change', function (e) {
   if (el.dataset.filt) { var p = el.dataset.filt.split('.'); S.filt[p[0]][p[1]] = el.value; render(); }
   if (el.dataset.settingCur) { if (/^[A-Z]{3}$/.test(el.value)) commit([{ op: 'setting', key: el.dataset.settingCur, value: el.value }], t('ev.cur_saved', { cur: el.value })); return; }
   if (el.dataset.setting) { var n = +el.value; if (n > 0) commit([{ op: 'setting', key: el.dataset.setting, value: n }], t('ev.threshold_saved')); }
-  if (el.id === 'csvfile' && el.files[0]) {
-    var prof = (S.db.settings.csvProfiles || []).find(function (p) { return p.id === document.getElementById('csvprof').value; });
-    el.files[0].text().then(function (text) {
-      var res = core.csvToOps(S.db, text.replace(/^\uFEFF/, ''), prof, null);
-      if (!res.ops.length) { alert(t('ev.csv_none') + (res.skipped.length ? ' ' + t('ev.csv_skipped', { rows: res.skipped.join(', ') }) : '')); return; }
-      if (confirm(tn('ev.csv_confirm', res.ops.length, { file: el.files[0].name }) + (res.skipped.length ? '\n' + t('ev.csv_skipped', { rows: res.skipped.join(', ') }) : ''))) {
-        var evId = 'ev_csv_' + slug(el.files[0].name) + '_' + core.isoVN(now()).slice(0, 10).replace(/-/g, '');
-        var ops = [{ op: 'upsert', c: 'evidence', id: evId, set: { type: 'csv', ref: 'imports/' + el.files[0].name, capturedAt: core.isoVN(now()).slice(0, 10), note: 'CSV ' + (prof.bank || prof.id) } }].concat(res.ops.map(function (o) { o.ev = [evId]; return o; }));
-        commit(ops, tn('ev.csv_done', res.ops.length));
-      }
-    });
-  }
 });
 document.addEventListener('keydown', function (e) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { var q = document.getElementById('q'); if (q) { e.preventDefault(); q.focus(); q.select(); } }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
-  if (e.key === 'Escape') { if (S.modal && S.modal.kind !== 'conflict') S.modal = null; else if (S.q) S.q = ''; else S.drawer = null; render(); }
+  if (e.key === 'Escape') { if (S.modal && S.modal.kind !== 'conflict') { if (S.csvi && S.csvi.busy) return; S.modal = null; } else if (S.q) S.q = ''; else S.drawer = null; render(); }
   if (e.target.id === 'q' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); var n = document.querySelectorAll('.results button').length; if (n) { S.qSel = ((S.qSel || 0) + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; render(); } }
   if (setupKey(e)) return;
   if (e.key === 'Enter' && e.target.id === 'trk-new') { e.preventDefault(); trackAct('trk-add'); return; }

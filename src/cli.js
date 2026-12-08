@@ -203,6 +203,15 @@ async function main(argv) {
     dup.forEach((d) => console.log(t('dupSuspect', { pair: d.join(' ~ ') })));
     return;
   }
+  if (cmd === 'export' && rest[0] === 'ics') {
+    const out = path.resolve(a.flags.out || path.join(dir, 'exports', 'stacktally.ics'));
+    checkExportTarget(dir, out, t);
+    const text = core.toICS(db, { version: VERSION, t, locale: lang === 'vi' ? 'vi-VN' : 'en-US' }), n = (text.match(/^BEGIN:VEVENT$/gm) || []).length;
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    try { fs.writeFileSync(out, text, { flag: 'wx' }); }
+    catch (e) { if (e.code === 'EEXIST') throw new Error(t('exportExists', { file: out })); throw e; }
+    return say({ events: n, file: out }, t('exportIcsDone', { n, file: out }));
+  }
   if (cmd === 'export') {
     const view = rest[0], cols = core.exportCols(db, view, t);
     if (!cols) throw new Error(t('noView', { view }));

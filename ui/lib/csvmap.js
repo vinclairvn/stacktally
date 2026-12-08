@@ -1,0 +1,211 @@
+// Bank CSV import in the page: guess how a file is laid out, build a profile for core.csvToOps, and count what an import would do.
+// Pure functions, no DOM. The core stays the only copy of CSV parsing, money and the duplicate rule: this file calls core.parseCSV and
+// core.csvToOps (the page global `core`, like the other ui/lib modules) and adds only the guessing around them.
+
+var DELIMS = [',', ';', '\t', '|'];
+var DATE_RE = /^\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})/;
+var NUM_RE = /^\s*[-+(]?\s*[^\d\s-]{0,3}\s*\d[\d.,\s]*[^\d\s]{0,3}\)?\s*$/;
+
+// header text -> lower case ascii, so "Ghi n\u1ee3" and "ghi no" are the same word
+export function fold(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\u0111/g, 'd').replace(/\s+/g, ' ').trim(); }
+
+// ---------- reading the file ----------
+// bytes -> text. UTF-8 (BOM removed), UTF-16 LE/BE (BOM, or every other byte zero in the first bytes). Anything else is read as UTF-8.
+export function decodeBuffer(buf) {
+  var u = buf instanceof Uint8Array ? buf : new Uint8Array(buf), enc = 'utf-8', start = 0;
+  if (u.length >= 2 && u[0] === 0xff && u[1] === 0xfe) { enc = 'utf-16le'; start = 2; }
+  else if (u.length >= 2 && u[0] === 0xfe && u[1] === 0xff) { enc = 'utf-16be'; start = 2; }
+  else if (u.length >= 3 && u[0] === 0xef && u[1] === 0xbb && u[2] === 0xbf) start = 3;
+  else if (u.length >= 4) {
+    var even = 0, odd = 0, n = Math.min(u.length, 200) & ~1;
+    for (var i = 0; i < n; i += 2) { if (u[i] === 0) even++; if (u[i + 1] === 0) odd++; }
+    if (odd > n / 4 && even === 0) enc = 'utf-16le'; else if (even > n / 4 && odd === 0) enc = 'utf-16be';
+  }
+  return new TextDecoder(enc).decode(u.subarray(start)).replace(new RegExp('^' + String.fromCharCode(0xfeff)), '');
+}
+
+// The separator that splits the first lines into the same number of fields, most often and into the most fields.
+export function detectDelimiter(text) {
+  var head = String(text).split(/\r\n|\n|\r/).slice(0, 12).join('\n'), best = ',', bestScore = 0;
+  DELIMS.forEach(function (d) {
+    var rows = core.parseCSV(head, d); if (!rows.length) return;
+    var counts = {}; rows.forEach(function (r) { counts[r.length] = (counts[r.length] || 0) + 1; });
+    var top = 0, width = 0; Object.keys(counts).forEach(function (k) { if (counts[k] > top || (counts[k] === top && +k > width)) { top = counts[k]; width = +k; } });
+    if (width < 2) return;
+    var score = (top / rows.length) * 100 + Math.min(width, 20); // consistency first, then more columns
+    if (score > bestScore + 0.001) { bestScore = score; best = d; }
+  });
+  return best;
+}
+
+// ---------- guessing ----------
+function cellsOf(row) { return row.map(function (x) { return String(x == null ? '' : x).trim(); }); }
+function isDateCell(s) { return DATE_RE.test(s); }
+function isNumCell(s) { return NUM_RE.test(s) && !DATE_RE.test(s); }
+// 1 when the first row is a header (no cell looks like a date or an amount), else 0
+export function detectHeader(rows) {
+  if (!rows.length) return 0;
+  var c = cellsOf(rows[0]);
+  return c.some(function (x) { return isDateCell(x) || isNumCell(x); }) ? 0 : 1;
+}
+
+// header word -> column. Each pattern list is tried in order; a column is used once.
+var NAMES = {
+  posted: [/post[^a-z]*date|post(ed|ing)|hach toan|ngay hieu luc|settle|clear/],
+  date: [/trans(action)?\W*date|txn\W*date|booking|ngay giao dich|ngay gd/, /date|ngay|thoi gian|^time/],
+  merchant: [/desc|narrat|payee|merchant|particular|detail|noi dung|dien giai|mo ta|chi tiet|nguoi nhan|ben thu huong/, /memo|name|note|beneficiar|counterpart/],
+  debit: [/debit|withdraw|money out|paid out|spent|ghi no|tien ra|so tien chi|rut tien|^chi$/],
+  credit: [/credit(?! card)|deposit|money in|paid in|ghi co|tien vao|so tien thu|nop tien|^thu$/],
+  amount: [/^amount|amount$|^amt|so tien|gia tri|^sum$|^total$|^value$/],
+  currency: [/^(currency|ccy|cur|curr)\b|loai tien|tien te|don vi tien/],
+  ref: [/ref|^id$|trans(action)?\W*(id|no|number)|ma gd|ma giao dich|so but toan|trace|so chung tu/],
+  last4: [/last\W*4|^card\b|card\W*(no|num|ending)|so the|4 so cuoi|ma the/]
+};
+var ORDER = ['posted', 'date', 'merchant', 'debit', 'credit', 'amount', 'currency', 'ref', 'last4'];
+
+// header row (strings) and a few data rows -> { date, posted, merchant, amount, debit, credit, currency, ref, last4 } of column indexes (null = none)
+export function guessColumns(header, sample, hasHeader) {
+  var cols = { date: null, posted: null, merchant: null, amount: null, debit: null, credit: null, currency: null, ref: null, last4: null }, used = {}, width = Math.max(header ? header.length : 0, (sample[0] || []).length);
+  function take(key, i) { cols[key] = i; used[i] = 1; }
+  if (hasHeader) {
+    var names = cellsOf(header).map(fold);
+    ORDER.forEach(function (key) {
+      for (var p = 0; p < NAMES[key].length && cols[key] == null; p++) {
+        for (var i = 0; i < names.length; i++) {
+          if (used[i] || !NAMES[key][p].test(names[i])) continue;
+          if (key === 'date' && NAMES.posted[0].test(names[i])) continue;
+          if (key === 'amount' && (NAMES.debit[0].test(names[i]) || NAMES.credit[0].test(names[i]))) continue;
+          take(key, i); break;
+        }
+      }
+    });
+  }
+  // what the header did not tell: look at the values
+  var rows = sample.slice(0, 20);
+  function share(i, f) { var n = 0, all = 0; rows.forEach(function (r) { var v = String(r[i] == null ? '' : r[i]).trim(); if (v === '') return; all++; if (f(v)) n++; }); return all ? n / all : 0; }
+  function free(f) { for (var i = 0; i < width; i++) if (!used[i] && share(i, f) >= 0.8) return i; return null; }
+  if (cols.date == null) { var d = free(isDateCell); if (d != null) take('date', d); }
+  if (cols.amount == null && cols.debit == null && cols.credit == null) {
+    var a = null; for (var j = width - 1; j >= 0; j--) if (!used[j] && share(j, isNumCell) >= 0.8) { a = j; break; }
+    if (a != null) take('amount', a);
+  }
+  if (cols.merchant == null) {
+    var best = null, len = 0;
+    for (var k = 0; k < width; k++) { if (used[k]) continue; var avg = 0, c = 0; rows.forEach(function (r) { var v = String(r[k] == null ? '' : r[k]).trim(); if (v && !isNumCell(v) && !isDateCell(v)) { avg += v.length; c++; } }); if (c && avg / c > len) { len = avg / c; best = k; } }
+    if (best != null) take('merchant', best);
+  }
+  if (cols.amount != null && (cols.debit != null || cols.credit != null)) { cols.debit = null; cols.credit = null; } // one amount column wins
+  return cols;
+}
+
+// "1.250.000" "1,250.50" "12,5" ... -> the decimal mark the file uses. Both marks in one value: the last one is the decimal.
+// Only one kind: repeated = thousands; once with exactly three digits after it = thousands; otherwise it is the decimal.
+export function guessDecimal(values) {
+  var dot = 0, comma = 0;
+  values.forEach(function (v) {
+    var s = String(v == null ? '' : v).replace(/[^\d.,]/g, ''); if (!/\d/.test(s)) return;
+    var li = s.lastIndexOf('.'), lc = s.lastIndexOf(','), nDot = s.split('.').length - 1, nComma = s.split(',').length - 1;
+    if (li >= 0 && lc >= 0) { if (li > lc) dot++; else comma++; return; }
+    if (li >= 0) { if (nDot === 1 && s.length - li - 1 !== 3) dot++; else comma++; return; }
+    if (lc >= 0) { if (nComma === 1 && s.length - lc - 1 !== 3) comma++; else dot++; }
+  });
+  return comma > dot ? ',' : '.';
+}
+
+// day first or month first. A first number above 12 settles it; so does a second one. Unsure: fallback (default day first).
+export function guessDateFormat(values, fallback) {
+  var dayFirst = 0, monthFirst = 0;
+  values.forEach(function (v) { var m = String(v == null ? '' : v).trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-]\d{4}/); if (!m) return; if (+m[1] > 12) dayFirst++; else if (+m[2] > 12) monthFirst++; });
+  if (dayFirst && !monthFirst) return 'DD/MM/YYYY';
+  if (monthFirst && !dayFirst) return 'MM/DD/YYYY';
+  return fallback === 'MM/DD/YYYY' ? 'MM/DD/YYYY' : 'DD/MM/YYYY';
+}
+
+var SYMBOLS = [[/\u20ab|vnd|\u0111/i, 'VND'], [/\$|usd/i, 'USD'], [/\u20ac|eur/i, 'EUR'], [/\u00a3|gbp/i, 'GBP']];
+function guessCurrency(values) {
+  for (var i = 0; i < values.length; i++) for (var s = 0; s < SYMBOLS.length; s++) if (SYMBOLS[s][0].test(String(values[i] || ''))) return SYMBOLS[s][1];
+  return '';
+}
+
+function column(rows, i) { return i == null ? [] : rows.map(function (r) { return r[i]; }); }
+// The whole first guess for a file: { delimiter, skipRows, decimal, dateFormat, sign, currency, mode: 'one' | 'two', cols, headerCount }
+export function guessMapping(text, opt) {
+  opt = opt || {};
+  var delimiter = opt.delimiter || detectDelimiter(text), rows = core.parseCSV(text, delimiter), skipRows = detectHeader(rows), data = rows.slice(skipRows);
+  var cols = guessColumns(rows[0] || [], data, skipRows === 1);
+  var money = cols.amount != null ? column(data, cols.amount) : column(data, cols.debit).concat(column(data, cols.credit));
+  var two = cols.amount == null && (cols.debit != null || cols.credit != null);
+  // The core reads a credit amount as a refund. Money coming in (pay, a transfer) is not a refund, so the credit column is left unmapped; the page offers it.
+  var creditSeen = two && cols.credit != null; if (two) cols.credit = null;
+  return { delimiter: delimiter, skipRows: skipRows, decimal: guessDecimal(money), dateFormat: guessDateFormat(column(data, cols.date), opt.dateFallback), sign: 'auto',
+    currency: cols.currency == null ? guessCurrency(money) : '', mode: two ? 'two' : 'one', cols: cols, headerCount: rows.length, creditSeen: creditSeen };
+}
+
+// ---------- profile <-> mapping ----------
+// mapping (what the page edits) -> a profile for core.csvToOps / settings.csvProfiles
+export function toProfile(m, extra) {
+  var cols = {}, src = m.cols || {};
+  ['date', 'posted', 'merchant', 'currency', 'ref', 'last4'].forEach(function (k) { if (src[k] != null) cols[k] = src[k]; });
+  if (m.mode === 'two') { if (src.debit != null) cols.debit = src.debit; if (src.credit != null) cols.credit = src.credit; } else if (src.amount != null) cols.amount = src.amount;
+  var p = { id: extra.id, bank: extra.bank || extra.id, delimiter: m.delimiter, decimal: m.decimal, dateFormat: m.dateFormat, skipRows: m.skipRows, cols: cols };
+  if (m.mode !== 'two') p.sign = m.sign || 'auto';
+  if (m.currency) p.currency = m.currency;
+  if (extra.paymentMethodId) p.paymentMethodId = extra.paymentMethodId;
+  return p;
+}
+export function fromProfile(p) {
+  var c = p.cols || {}, cols = { date: null, posted: null, merchant: null, amount: null, debit: null, credit: null, currency: null, ref: null, last4: null };
+  Object.keys(c).forEach(function (k) { if (k in cols && typeof c[k] === 'number') cols[k] = c[k]; });
+  return { delimiter: p.delimiter || ',', skipRows: p.skipRows == null ? 1 : p.skipRows, decimal: p.decimal === ',' ? ',' : '.', dateFormat: p.dateFormat === 'MM/DD/YYYY' ? 'MM/DD/YYYY' : 'DD/MM/YYYY',
+    sign: p.sign || 'auto', currency: p.currency || '', mode: cols.amount != null ? 'one' : 'two', cols: cols };
+}
+export function profileId(name) { return fold(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'csv-import'; }
+// the profile list with this profile added, or replacing the one with the same id
+export function mergeProfile(list, profile) {
+  var out = (list || []).filter(function (p) { return p.id !== profile.id; }); out.push(profile); return out;
+}
+
+// ---------- cards in the file ----------
+function last4Of(v) { var d = String(v == null ? '' : v).replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : ''; }
+// [{ last4, n }], most rows first. Empty when no column is mapped.
+export function cardsInFile(rows, skip, col) {
+  if (col == null) return [];
+  var m = {}; rows.slice(skip).forEach(function (r) { var k = last4Of(r[col]); if (k) m[k] = (m[k] || 0) + 1; });
+  return Object.keys(m).map(function (k) { return { last4: k, n: m[k] }; }).sort(function (a, b) { return b.n - a.n || (a.last4 < b.last4 ? -1 : 1); });
+}
+export function toCsvText(rows, delim) {
+  var q = function (v) { v = String(v == null ? '' : v); return v.indexOf(delim) >= 0 || /["\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  return rows.map(function (r) { return r.map(q).join(delim); }).join('\n') + '\n';
+}
+
+// ---------- what an import would do ----------
+// Runs the core on the file as a dry run. N new + M duplicates + K skipped = every row after the header.
+// Duplicates are the rows the core read fine but whose import key is already in the data (the core does not list them, so they are counted here).
+// opt.last4: only the rows of this card (the other rows are counted as `otherCard`).
+export function dryRun(db, text, profile, opt) {
+  opt = opt || {};
+  var rows = core.parseCSV(text, profile.delimiter), skip = profile.skipRows == null ? 1 : profile.skipRows, other = 0, use = text;
+  if (opt.last4 && profile.cols.last4 != null) {
+    var keep = rows.slice(0, skip).concat(rows.slice(skip).filter(function (r) { return last4Of(r[profile.cols.last4]) === opt.last4; }));
+    other = rows.length - keep.length; rows = keep; use = toCsvText(keep, profile.delimiter);
+  }
+  var res = core.csvToOps(db, use, profile, opt.evId || null), total = Math.max(0, rows.length - skip);
+  var income = 0, unreadable = 0; res.skippedReasons.forEach(function (r) { if (r.reason === 'income') income++; else unreadable++; });
+  var skipped = res.skippedReasons.length;
+  return { ops: res.ops, total: total, nNew: res.ops.length, nDup: Math.max(0, total - skipped - res.ops.length), skipped: skipped, income: income, unreadable: unreadable, otherCard: other, sign: res.sign };
+}
+
+// ops -> batches of at most maxOps operations and about maxBytes of JSON each (the server refuses a request over 5 MB)
+export function batches(ops, maxBytes, maxOps) {
+  var out = [], cur = [], size = 0; maxBytes = maxBytes || 1000000; maxOps = maxOps || 2000;
+  ops.forEach(function (o) {
+    var n = JSON.stringify(o).length + 1;
+    if (cur.length && (cur.length >= maxOps || size + n > maxBytes)) { out.push(cur); cur = []; size = 0; }
+    cur.push(o); size += n;
+  });
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+// the row numbers behind the preview: the first n parsed rows, as strings
+export function previewRows(text, delim, n) { return core.parseCSV(text, delim).slice(0, n || 10); }

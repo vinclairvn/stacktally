@@ -65,7 +65,7 @@ function drawerHead(c, r) {
   var sl = L[STATUS_L[c]], stc = r.status && sl ? '<span class="chip ' + (['active', 'paid', 'on'].indexOf(r.status) >= 0 ? 'green' : ['canceling', 'unknown'].indexOf(r.status) >= 0 ? 'amber' : ['restricted', 'suspended', 'expired'].indexOf(r.status) >= 0 ? 'red' : '') + '">' + h(sl[r.status] || r.status) + '</span>' : '';
   var price = '';
   if (c === 'subscriptions') { var m = r.expectedRenewal || r.price, nr = core.parseT(r.nextRenewalAt), v = m && m.amount && m.currency && m.currency !== reportCurrency() ? core.toReport(S.db, m, null, reportCurrency()).amount : null;
-    price = (m ? '<b class="num">' + h(fmtMoney(m)) + '</b><small>' + (r.cycle ? '/ ' + h(r.cycle === 'term' ? tn('fmt.months', r.termMonths) : L.cycle[r.cycle] || r.cycle) : '') + (v != null ? ' ≈ ' + h(fmtRep(v)) : '') + '</small>' : '') + (r.status === 'canceling' && (core.parseT(r.cancelsAt) || nr) ? '<span class="chip amber">' + t('cancel.until', { date: fmtDate(core.parseT(r.cancelsAt) || nr) }) + '</span>' : nr ? '<span class="chip teal">' + t('dr.renews', { date: fmtDate(nr) }) + '</span>' + dueChip(nr) : ''); }
+    price = (m ? '<b class="num">' + h(fmtMoney(m)) + '</b><small>' + (r.cycle ? '/ ' + h(r.cycle === 'term' ? tn('fmt.months', r.termMonths) : L.cycle[r.cycle] || r.cycle) : '') + (v != null ? ' ≈ ' + h(fmtRep(v)) : '') + '</small>' : '') + (r.status === 'canceling' && (core.parseT(r.cancelsAt) || nr) ? '<span class="chip amber">' + t('cancel.until', { date: fmtDate(core.parseT(r.cancelsAt) || nr) }) + '</span>' : r.status === 'canceled' || r.status === 'expired' ? '' : nr ? '<span class="chip teal">' + t('dr.renews', { date: fmtDate(nr) }) + '</span>' + dueChip(nr) : ''); }
   if (c === 'domains') { var e = core.parseT(r.expiresAt); price = (r.renewalPrice ? '<b class="num">' + h(fmtMoney(r.renewalPrice)) + '</b><small>' + t('dr.per_year') + '</small>' : '<small>' + t('dr.no_price') + '</small>') + (e ? '<span class="chip teal">' + t('dr.expires', { date: fmtDate(e) }) + '</span>' + dueChip(e) : '') + autoChip(r); }
   if (c === 'transactions') price = (r.original ? '<b class="num">' + h(fmtMoney(r.original)) + '</b>' : '') + (r.chargedVND != null ? '<small>' + t('dr.bank_charged', { v: h(fmtMoney({ amount: r.chargedVND, currency: 'VND' })) }) + '</small>' : '');
   if (c === 'invoices') price = r.total ? '<b class="num">' + h(fmtMoney(r.total)) + '</b>' : '';
@@ -76,7 +76,7 @@ export function drawer() {
   var d = S.drawer; if (!d) return '';
   var r = get(d.c, d.id); if (!r) { S.drawer = null; return ''; }
   var c = d.c;
-  var kv = function (fs) { var rows = fs.filter(function (f) { return f && !isEmpty(r[f[0]]); }).map(function (f) { return '<dt>' + h(flabel(c, f[0])) + '</dt><dd>' + showVal(c, f, r) + fieldChip(r, f[0]) + '</dd>'; }); return rows.length ? '<dl class="kv">' + rows.join('') + '</dl>' : ''; };
+  var kv = function (fs) { var rows = fs.filter(function (f) { return f && !isEmpty(r[f[0]]) && !(c === 'subscriptions' && f[0] === 'nextRenewalAt' && (r.status === 'canceled' || r.status === 'expired')); }).map(function (f) { return '<dt>' + h(c === 'subscriptions' && f[0] === 'nextRenewalAt' && r.status === 'canceling' ? t('cancel.ends_on') : flabel(c, f[0])) + '</dt><dd>' + showVal(c, f, r) + fieldChip(r, f[0]) + '</dd>'; }); return rows.length ? '<dl class="kv">' + rows.join('') + '</dl>' : ''; };
   var body = groupsOf(c).map(function (g) { var x = kv(g[3].map(function (k) { return fieldOf(c, k); })); return x ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + x + '</div>' : ''; }).join('');
   body += related(c, r);
   var m = r._meta || {}, adv = kv(restOf(c));
@@ -105,9 +105,9 @@ function planActs(c, r, d) {
 function cancelAsk(c, r, d) {
   if (c !== 'subscriptions' || !d.ask || ['active', 'trial'].indexOf(r.status) < 0) return '';
   var nr = core.parseT(r.nextRenewalAt);
-  return '<div class="ask" role="group" aria-label="' + h(t('cancel.ask', { name: r.name })) + '" style="margin-top:12px;padding:12px;border:2.5px solid var(--navy);border-radius:12px;display:grid;gap:8px"><b>' + h(t('cancel.ask', { name: r.name })) + '</b>' +
-    (nr ? '<button class="btn" data-act="cancel-go" data-s="' + h(r.id) + '" data-v="end"><span>' + h(t('cancel.use_until', { date: fmtDate(nr) })) + '<small style="display:block;font-weight:600">' + h(t('cancel.use_until_sub')) + '</small></span></button>' : '') +
-    '<button class="btn" data-act="cancel-go" data-s="' + h(r.id) + '" data-v="now">' + h(t('cancel.stop_now')) + '</button><button class="btn sm ghost" data-act="cancel-no">' + h(t('cancel.keep')) + '</button></div>';
+  return '<div class="ask" role="group" aria-label="' + h(t('cancel.ask', { name: r.name })) + '"><b>' + h(t('cancel.ask', { name: r.name })) + '</b>' +
+    (nr ? '<button class="btn opt" data-act="cancel-go" data-s="' + h(r.id) + '" data-v="end"><span><b>' + h(t('cancel.use_until', { date: fmtDate(nr) })) + '</b><small>' + h(t('cancel.use_until_sub')) + '</small></span></button>' : '') +
+    '<button class="btn opt danger" data-act="cancel-go" data-s="' + h(r.id) + '" data-v="now"><span><b>' + h(t('cancel.stop_now')) + '</b></span></button><button class="btn sm txt" data-act="cancel-no">' + h(t('cancel.keep')) + '</button></div>';
 }
 function related(c, r) {
   var out = '';

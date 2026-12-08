@@ -97,7 +97,7 @@ function nameHtml(name) { return h(name).replace(/(\w)\.(?=\w)/g, '$1.<wbr>'); }
 // "Paid" sits on the plan's own next bill only (an overdue one, or the first charge); the repeats after it are forecasts, and the muted rows are not due yet.
 function paidBtn(e, later) {
   var s = e.sub; if (!s || later || (e.kind !== 'overdue' && e.kind !== 'charge') || e.at !== core.parseT(s.nextRenewalAt) || !core.payOps(S.db, s.id, {}).ok) return '';
-  return '<div style="margin-top:5px"><button class="btn sm" data-act="paid" data-s="' + h(s.id) + '" title="' + h(tr('j1.paid_title')) + '">' + ic('check') + tr('j1.paid') + '</button></div>';
+  return '<div class="paidw"><button class="btn sm" data-act="paid" data-s="' + h(s.id) + '" title="' + h(tr('j1.paid_title')) + '">' + ic('check') + tr('j1.paid') + '</button></div>';
 }
 function renewalRow(e, conv, first, later) {
   var s = e.sub, d = e.domain, name = s ? s.name : d.name;

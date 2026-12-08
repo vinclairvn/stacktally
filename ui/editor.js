@@ -61,6 +61,7 @@ function inputOf(c, f, r) {
 export function editor() {
   var m = S.modal; if (!m) return '';
   if (m.kind === 'conflict') return conflictModal(m);
+  if (m.kind === 'csv') return ''; // the CSV import dialog is drawn by ui/csvimport.js
   var c = m.c, r = m.id ? get(c, m.id) : (m.preset || {});
   var secs = groupsOf(c).map(function (g) { var fs = g[3].map(function (k) { return fieldOf(c, k); }).filter(function (f) { return f && !(f[1] === 'cgroup' && !tracking().custom.length) && fieldShown(c, f[0], r); }); return fs.length ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + '<div class="fg">' + fs.map(function (f) { return inputOf(c, f, r); }).join('') + '</div></div>' : ''; }).join('');
   var rest = restOf(c).filter(function (f) { return fieldShown(c, f[0], r); });
