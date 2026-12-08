@@ -1,3 +1,4 @@
+import { csvModal, openCsv } from './csvimport.js';
 import { drawer } from './drawer.js';
 import { balanceToday } from './lib/rail.js';
 import { editor } from './editor.js';
@@ -23,7 +24,7 @@ export function render() {
   var fid = currentFid(), scrollY = window.scrollY, dscroll = document.querySelector('.drawer-b') ? document.querySelector('.drawer-b').scrollTop : 0;
   if (!S.db) { $app.innerHTML = '<div class="content">' + welcome() + '</div>'; document.title = 'stacktally'; return; }
   ensureWizard(); S._todo = null; S.tbls = {};
-  $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + editor() + wizard();
+  $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + editor() + csvModal() + wizard();
   if (keepId) { var q = document.getElementById(keepId); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
   var tab = tabState(); updateMeta(S.view, tab.n, tab.red);
   window.scrollTo(0, scrollY); var db = document.querySelector('.drawer-b'); if (db) db.scrollTop = dscroll;
@@ -40,5 +41,5 @@ export function route() {
   if (S.view !== 'settings') { S.trk = null; S.fxForm = null; }
   render(); window.scrollTo(0, 0);
   if (S.view === 'settings' && part === 'track') { var el = document.getElementById('trk'); if (el) el.scrollIntoView(); }
-  if (S.view === 'ledger' && part === 'import') { var im = document.getElementById('csv-import'); if (im) { im.open = true; im.scrollIntoView(); } }
+  if (S.view === 'ledger' && part === 'import') openCsv();
 }

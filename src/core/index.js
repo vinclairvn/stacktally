@@ -1130,6 +1130,93 @@ var core = (function () {
     return C[view] || null;
   }
 
+  // ---------- calendar export (RFC 5545) ----------
+  // One VCALENDAR as text: every live plan and every domain with a date is one all-day event that repeats with its cycle. Only plan or domain name,
+  // provider, amount and date go in; no account, email or card data. opts: { version, nowMs, locale, t } where t(key, params) gives the event
+  // wording (keys ics.renews, ics.trial_ends, ics.ends, ics.domain_renews, ics.domain_expires; English when t is missing or does not know a key).
+  var ICS_EN = { 'ics.renews': '{name} renews', 'ics.trial_ends': '{name} trial ends', 'ics.ends': '{name} ends', 'ics.domain_renews': '{name} renews', 'ics.domain_expires': '{name} expires' };
+  function icsEscape(s) { return String(s == null ? '' : s).replace(/\r\n|\r|\n/g, '\n').replace(/[\\;,]/g, function (c) { return '\\' + c; }).replace(/\n/g, '\\n'); }
+  // Fold a content line at 75 octets (UTF-8), never inside a character; each continuation line starts with one space.
+  function icsFold(line) {
+    var out = [], cur = '', bytes = 0, limit = 75;
+    Array.from(line).forEach(function (ch) {
+      var n = ch.codePointAt(0) < 0x80 ? 1 : ch.codePointAt(0) < 0x800 ? 2 : ch.codePointAt(0) < 0x10000 ? 3 : 4;
+      if (bytes + n > limit) { out.push(cur); cur = ' '; bytes = 1; limit = 75; }
+      cur += ch; bytes += n;
+    });
+    out.push(cur);
+    return out.join('\r\n');
+  }
+  function toICS(db, opts) {
+    opts = opts || {};
+    var ix = index(db), rc = reportCurrencyOf(db), nowMs = opts.nowMs == null ? Date.now() : opts.nowMs, T = typeof opts.t === 'function' ? opts.t : null;
+    function say(key, name) { var v = T ? T(key, { name: name }) : key; return (v && v !== key ? v : ICS_EN[key]).replace('{name}', name); }
+    function z(n) { return (n < 10 ? '0' : '') + n; }
+    function ymd(ms) { return dayKey(ms).replace(/-/g, ''); }
+    function nextDay(ms) { var p = vn(ms); return ymd(fromVN(p.y, p.m, p.d + 1)); }
+    function clean(s) { return String(s == null ? '' : s).replace(/\S+@\S+\.\S+/g, '').replace(/[ \t]+/g, ' ').trim(); }
+    var u = new Date(nowMs), stamp = u.getUTCFullYear() + z(u.getUTCMonth() + 1) + z(u.getUTCDate()) + 'T' + z(u.getUTCHours()) + z(u.getUTCMinutes()) + z(u.getUTCSeconds()) + 'Z';
+    var days = (db.settings && Array.isArray(db.settings.alertDays) ? db.settings.alertDays : [7, 14, 30]).filter(function (x) { return typeof x === 'number' && x > 0 && Math.floor(x) === x; });
+    var out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//VINCLAIR//stacktally ' + (opts.version || '') + '//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:stacktally'];
+    function amountText(m, varies) {
+      if (!m || typeof m.amount !== 'number' || isNaN(m.amount)) return '';
+      return (varies ? '~' : '') + formatMoney(m.amount, m.currency || rc, { locale: opts.locale || 'en-US' });
+    }
+    // RRULE for a cycle, from the first date. Days 29-31 follow addCycle: the last day of a shorter month.
+    function rrule(cycle, startMs, untilMs) {
+      var p = vn(startMs), r;
+      if (cycle === 'weekly') r = 'FREQ=WEEKLY';
+      else if (cycle === 'monthly' || cycle === 'quarterly') {
+        r = 'FREQ=MONTHLY' + (cycle === 'quarterly' ? ';INTERVAL=3' : '');
+        if (p.d >= 29) r += ';BYMONTHDAY=' + Array.from({ length: p.d - 27 }, function (_, i) { return 28 + i; }).join(',') + ';BYSETPOS=-1';
+      } else if (cycle === 'yearly') {
+        r = 'FREQ=YEARLY';
+        if (p.m === 2 && p.d === 29) r += ';BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1';
+      } else return '';
+      if (untilMs != null) { var lastDay = untilMs - DAY; if (lastDay >= startMs) r += ';UNTIL=' + ymd(lastDay); }
+      return 'RRULE:' + r;
+    }
+    function event(id, startMs, summary, descr, rule, alarmDays, alarmText, weekly) {
+      var ds = alarmDays.filter(function (n) { return !weekly || n < 7; });
+      if (weekly && !ds.length && alarmDays.length) ds = [1];
+      out.push('BEGIN:VEVENT', 'UID:' + id + '@stacktally', 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + ymd(startMs), 'DTEND;VALUE=DATE:' + nextDay(startMs));
+      if (rule) out.push(rule);
+      out.push('SUMMARY:' + icsEscape(summary));
+      if (descr) out.push('DESCRIPTION:' + icsEscape(descr));
+      out.push('TRANSP:TRANSPARENT');
+      ds.forEach(function (n) {
+        // fires at 09:00 local time, n days before the date
+        out.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEscape(alarmText), 'TRIGGER:' + (n > 0 ? '-P' + (n - 1) + 'DT15H' : 'PT9H'), 'END:VALARM');
+      });
+      out.push('END:VEVENT');
+    }
+    function provName(id) { var p = id && ix.providers[id]; return p ? clean(p.name) : ''; }
+    db.subscriptions.forEach(function (s) {
+      var name = clean(s.name), money = s.expectedRenewal || s.price || null, amt = amountText(money, s.priceVaries === true), prov = provName(s.providerId);
+      if (!name || ['active', 'trial', 'canceling'].indexOf(s.status) < 0) return;
+      var next = parseT(s.nextRenewalAt), stop = parseT(s.cancelsAt), descr = prov;
+      if (s.status === 'canceling') {
+        var end = stop != null ? stop : next;
+        if (end != null) event(s.id, end, say('ics.ends', name), descr, '', days, name, false);
+        return;
+      }
+      if (next == null) return;
+      var weekly = s.cycle === 'weekly', rule = s.cycle === 'term' ? '' : rrule(s.cycle, next, stop);
+      var title = say(s.status === 'trial' ? 'ics.trial_ends' : 'ics.renews', name) + (amt ? ' · ' + amt : '');
+      event(s.id, next, title, descr, rule, days, title, weekly);
+    });
+    db.domains.forEach(function (d) {
+      var name = clean(d.name);
+      if (!name || ['expired', 'closed'].indexOf(d.status) >= 0 || billedByPlan(ix, d)) return;
+      var auto = d.autoRenew === true, at = auto && parseT(d.autoRenewAt) != null ? parseT(d.autoRenewAt) : parseT(d.expiresAt);
+      if (at == null) return;
+      var amt = auto ? amountText(d.renewalPrice, false) : '', title = say(auto ? 'ics.domain_renews' : 'ics.domain_expires', name) + (amt ? ' · ' + amt : '');
+      event(d.id, at, title, provName(d.registrarId), auto ? rrule('yearly', at, null) : '', days, title, false);
+    });
+    out.push('END:VCALENDAR');
+    return out.map(icsFold).join('\r\n') + '\r\n';
+  }
+
   // ---------- savings hints ----------
   // kind: closed_projects | no_website | price_up | unknown_status. Each item: {kind, sub|domain, params?, monthly} (monthly in the report currency); the UI writes the sentence from kind + params.
   function savingsHints(db) {
@@ -1210,7 +1297,7 @@ var core = (function () {
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
-    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
+    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();
 
 export { core };

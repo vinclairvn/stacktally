@@ -1,5 +1,5 @@
 import { toast } from './dom.js';
-import { errText, pickLang, setLang, t } from './i18n.js';
+import { errText, locale, pickLang, setLang, t } from './i18n.js';
 import { now, setReportCurrency } from './format.js';
 import { get } from './records.js';
 import { render } from '../render.js';
@@ -87,6 +87,13 @@ export function poll() {
 export function exportFile() {
   var blob = new Blob([core.serialize(S.db)], { type: 'application/json' }), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'stacktally.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+// One calendar file (.ics) from the current data, built by core.toICS in the language of the page.
+export function icsFile() {
+  var text = core.toICS(S.db, { version: S.info && S.info.version, t: t, locale: locale() }), n = (text.match(/^BEGIN:VEVENT$/gm) || []).length;
+  var blob = new Blob([text], { type: 'text/calendar;charset=utf-8' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'stacktally.ics'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  toast(t('ics.done', { n: n }));
 }
 export function uiEvidence() {
   var id = 'ev_ui_manual';
