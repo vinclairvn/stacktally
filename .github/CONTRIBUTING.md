@@ -44,7 +44,7 @@ This scans every file git would commit, and with `--history` every file version 
 - No real user data, and no screenshots made from real data.
 - Do not store secrets anywhere: passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV, PIN.
 - All writes to `data/stacktally.json` go through `applyOps` in the core. Do not add another write path.
-- CLI and server text goes in `src/i18n/cli.js`, English and Vietnamese together.
+- CLI and server text goes in `src/i18n/cli.js`, and web UI text in `ui/i18n/en.js` and `ui/i18n/vi.js`: English and Vietnamese together, same keys.
 - Update `CHANGELOG.md` under `[Unreleased]` for anything a user would notice.
 
 ## Commit messages

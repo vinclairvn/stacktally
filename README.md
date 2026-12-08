@@ -14,16 +14,20 @@ English | [Tiếng Việt](docs/README.vi.md)
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.png"><img src="docs/images/today.png" width="900" alt="The Today page of stacktally on made-up demo data: next charges, AI quota, this month's spend"></picture></p>
 
-> The web UI is in Vietnamese for now and reports in VND; English UI and other currencies are in progress.
+stacktally tracks everything you pay for on repeat: software and AI subscriptions, domains, hosting, bills, insurance, memberships, loans, and the cards they charge. Your data stays in one folder on your machine. No account, no cloud, nothing sent over the network.
 
-stacktally tracks everything you pay for on repeat: software and AI subscriptions, domains, hosting, and the cards they charge. Your data stays in one folder on your machine. No account, no cloud, nothing sent over the network.
+The web UI is in English or Vietnamese. It follows your browser language until you pick one under Settings > Appearance > Language. Totals are in the report currency you choose, in any ISO currency, with rate pairs you set for the conversions.
 
 ## Features
 
-- **What renews next**: how much, on which card, in how many days.
-- **What you spent this month**, the full-month forecast, and your fixed monthly cost.
+- **What renews next**: how much, on which card, in how many days. The Today page leads with the total of upcoming charges, and two money columns show each price as "Original" and as "≈ your report currency".
+- **What you spent this month**, the full-month forecast, and your fixed monthly cost, in the currency you choose (USD, EUR, VND or any other ISO code).
+- **AI quota**: for any AI provider with usage readings, how much of the weekly limit you have used and when it resets.
+- **Track what matters to you**: apps, AI, domains, bills, insurance, memberships, loans, or groups you name yourself. Turn a group off and its pages and blocks leave the interface; the data stays.
+- **Your own layout**: the Arrange page lets you drag blocks, hide them, and give each one 1, 2 or 3 columns on every page.
 - **What to cut**: plans no project uses anymore, domains with no website, plans that just got more expensive.
 - **Where one loss breaks many things**: one email logging into too many accounts, one card paying almost everything, one registrar login holding a whole batch of domains.
+- **A first-run setup**: a five-step setup on an empty workspace; skippable; a demo workspace stays separate.
 - **A command line for scripts and AI agents**: every command can print JSON, and every write is validated, backed up and logged.
 
 ## Quick start
@@ -50,7 +54,7 @@ Your data lives in `%LOCALAPPDATA%\StackTally` (Windows) or `~/.stacktally` (mac
 
 ## Command line
 
-Every command accepts `--json`. Messages are English unless `settings.lang` or `STACKTALLY_LANG` says `vi`. Full reference: [docs/cli.md](docs/cli.md).
+Every command accepts `--json`. Messages are English unless `settings.lang` or `STACKTALLY_LANG` says `vi`. The web UI uses the same `settings.lang` (else your browser language), and you can switch it in Settings. Full reference: [docs/cli.md](docs/cli.md).
 
 | Command | What it does |
 |---|---|
@@ -61,7 +65,7 @@ Every command accepts `--json`. Messages are English unless `settings.lang` or `
 | `stacktally validate` | Check all data |
 | `stacktally apply ops.json [--dry]` | Write a batch of changes (backed up and logged) |
 | `stacktally find <text>` | Find records |
-| `stacktally summary` | Claude usage, charges in the next 30 days, this month's spend, risks |
+| `stacktally summary` | AI quota, charges in the next 30 days, this month's spend, risks |
 | `stacktally risks` | Where too much depends on one place |
 | `stacktally import-csv <profile> <file.csv>` | Import a bank statement |
 | `stacktally match` | Suggest matches between bank transactions and plans |

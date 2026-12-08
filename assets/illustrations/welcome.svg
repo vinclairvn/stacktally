@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none" stroke="var(--ill-navy, #14213D)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<ellipse cx="112" cy="156" rx="64" ry="6" fill="var(--ill-grey, #E8E6E1)" stroke="none"/>
+<g transform="rotate(-14 112 92)"><rect x="62" y="46" width="96" height="96" rx="12" fill="var(--ill-navy, #14213D)"/><rect x="62" y="42" width="96" height="96" rx="12" fill="var(--ill-teal-deep, #005267)"/></g>
+<g transform="rotate(-7 112 92)"><rect x="63" y="46" width="96" height="96" rx="12" fill="var(--ill-navy, #14213D)"/><rect x="63" y="42" width="96" height="96" rx="12" fill="var(--ill-coral, #F28C6B)"/></g>
+<rect x="64" y="48" width="96" height="96" rx="12" fill="var(--ill-navy, #14213D)"/>
+<rect x="64" y="44" width="96" height="96" rx="12" fill="var(--ill-white, #FFFAF2)"/>
+<path d="M82 66v40M94 66v40M106 66v40M118 66v40M138 66v40" stroke-width="3.5"/>
+<path d="M74 98L128 74" stroke-width="8"/>
+<path d="M74 98L128 74" stroke="var(--ill-amber, #FFB640)" stroke-width="4"/>
+<path d="M78 124h52" stroke="var(--ill-grey, #E8E6E1)" stroke-width="5"/>
+<rect x="150" y="104" width="68" height="56" rx="8" fill="var(--ill-navy, #14213D)"/>
+<rect x="150" y="100" width="68" height="56" rx="8" fill="var(--ill-white, #FFFAF2)"/>
+<path d="M150 118v-10a8 8 0 0 1 8-8h52a8 8 0 0 1 8 8v10z" fill="var(--ill-teal, #005267)"/>
+<rect x="164" y="93" width="6" height="14" rx="3" fill="var(--ill-amber, #FFB640)"/>
+<rect x="198" y="93" width="6" height="14" rx="3" fill="var(--ill-amber, #FFB640)"/>
+<g stroke="none"><rect x="162" y="127" width="9" height="9" rx="2" fill="var(--ill-grey, #E8E6E1)"/><rect x="179" y="127" width="9" height="9" rx="2" fill="var(--ill-grey, #E8E6E1)"/><rect x="196" y="127" width="9" height="9" rx="2" fill="var(--ill-coral, #F28C6B)"/><rect x="162" y="140" width="9" height="9" rx="2" fill="var(--ill-grey, #E8E6E1)"/><rect x="179" y="140" width="9" height="9" rx="2" fill="var(--ill-grey, #E8E6E1)"/></g>
+<path d="M44 34q2 10 12 12q-10 2-12 12q-2-10-12-12q10-2 12-12z" fill="var(--ill-amber, #FFB640)"/>
+<path d="M176 40l-4 8M186 50l-7 4M190 62l-8 1" stroke="var(--ill-coral, #F28C6B)" stroke-width="3"/>
+</svg>

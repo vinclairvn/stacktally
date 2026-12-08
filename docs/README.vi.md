@@ -14,16 +14,20 @@
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="images/today-dark.png"><img src="images/today.png" width="900" alt="Trang Hôm nay của stacktally trên dữ liệu mẫu bịa ra: khoản sắp trừ, hạn mức AI, tiền tháng này"></picture></p>
 
-> Giao diện web đang bằng tiếng Việt và báo cáo bằng VND. Giao diện tiếng Anh và các loại tiền khác đang làm tiếp.
+stacktally là sổ theo dõi mọi khoản bạn trả tiền định kỳ: gói phần mềm, gói AI, domain, hosting, hóa đơn hằng tháng, bảo hiểm, thẻ hội viên, khoản vay, và các thẻ đang bị trừ tiền. Dữ liệu nằm trong một thư mục trên máy bạn. Không có tài khoản, không có cloud, không gửi gì lên mạng.
 
-stacktally là sổ theo dõi mọi khoản bạn trả tiền định kỳ: gói phần mềm, gói AI, domain, hosting, thẻ thanh toán. Dữ liệu nằm trong một thư mục trên máy bạn. Không có tài khoản, không có cloud, không gửi gì lên mạng.
+Giao diện web có tiếng Anh và tiếng Việt. Giao diện theo ngôn ngữ trình duyệt cho tới khi bạn chọn ở Cài đặt > Giao diện > Ngôn ngữ. Bạn chọn một loại tiền báo cáo (loại nào theo mã ISO cũng được), và đặt tỷ giá cho các cặp tiền cần quy đổi.
 
 ## Tính năng
 
-- **Khoản nào sắp trừ**, trừ bao nhiêu, trừ vào thẻ nào, còn mấy ngày.
-- **Tháng này đã chi bao nhiêu**, cả tháng dự kiến bao nhiêu, mỗi tháng phải trả cố định bao nhiêu.
+- **Khoản nào sắp trừ**, trừ bao nhiêu, trừ vào thẻ nào, còn mấy ngày. Trang Hôm nay mở đầu bằng tổng các khoản sắp trừ. Hai cột tiền cho bạn thấy mỗi giá hai lần: "Giá gốc" (tiền nhà cung cấp tính) và "≈" quy ra loại tiền báo cáo của bạn.
+- **Tháng này đã chi bao nhiêu**, cả tháng dự kiến bao nhiêu, mỗi tháng phải trả cố định bao nhiêu, tính theo loại tiền bạn chọn (USD, EUR, VND hoặc mã ISO khác).
+- **Hạn mức AI**: với mỗi nhà cung cấp AI có số liệu sử dụng, bạn thấy đã dùng bao nhiêu phần trăm hạn mức tuần và khi nào hạn mức được làm mới.
+- **Theo dõi đúng thứ bạn cần**: gói phần mềm, AI, domain, hóa đơn, bảo hiểm, thẻ hội viên, khoản vay, hoặc nhóm do bạn tự đặt tên. Tắt một nhóm thì trang và khối của nhóm đó biến khỏi giao diện, dữ liệu vẫn còn.
+- **Bố cục của riêng bạn**: bấm "Sắp xếp trang", rồi bạn kéo các khối, ẩn khối nào không cần, và đặt mỗi khối rộng 1, 2 hoặc 3 cột. Trang nào cũng làm được.
 - **Nên cắt gì**: gói không còn dự án nào dùng, domain không gắn website, gói vừa tăng giá.
 - **Chỗ nào mất một thứ là hỏng nhiều thứ**: một email đăng nhập quá nhiều tài khoản, một thẻ trả gần hết các khoản, một tài khoản giữ cả lô domain.
+- **Cài đặt lần đầu**: năm bước trên một thư mục dữ liệu còn trống; bạn bỏ qua được; dữ liệu mẫu nằm riêng, không lẫn vào dữ liệu của bạn.
 - **Dòng lệnh cho script và AI agent**: lệnh nào cũng in được JSON, mỗi lần ghi đều được kiểm tra, sao lưu và ghi nhật ký.
 
 ## Chạy thử
@@ -50,7 +54,7 @@ Dữ liệu mặc định nằm ở `%LOCALAPPDATA%\StackTally` (Windows) hoặc
 
 ## Dòng lệnh
 
-Lệnh nào cũng có `--json`. Thông báo bằng tiếng Anh, trừ khi `settings.lang` hoặc `STACKTALLY_LANG` đặt là `vi`. Bản đầy đủ: [cli.md](cli.md) (tiếng Anh).
+Lệnh nào cũng có `--json`. Thông báo bằng tiếng Anh, trừ khi `settings.lang` hoặc `STACKTALLY_LANG` đặt là `vi`. Giao diện web cũng dùng `settings.lang` (không có thì theo ngôn ngữ trình duyệt), và bạn đổi được trong Cài đặt. Bản đầy đủ: [cli.md](cli.md) (tiếng Anh).
 
 | Lệnh | Làm gì |
 |---|---|
@@ -61,7 +65,7 @@ Lệnh nào cũng có `--json`. Thông báo bằng tiếng Anh, trừ khi `setti
 | `stacktally validate` | Kiểm tra toàn bộ dữ liệu |
 | `stacktally apply ops.json [--dry]` | Ghi một lô thay đổi (có sao lưu, có nhật ký) |
 | `stacktally find <chữ>` | Tìm bản ghi |
-| `stacktally summary` | Tóm tắt: Claude, sắp trừ 30 ngày, tiền tháng này, rủi ro |
+| `stacktally summary` | Tóm tắt: hạn mức AI, sắp trừ 30 ngày, tiền tháng này, rủi ro |
 | `stacktally risks` | Chỗ nào đang dồn quá nhiều vào một nơi |
 | `stacktally import-csv <mẫu> <file.csv>` | Nhập sao kê ngân hàng |
 | `stacktally match` | Gợi ý khớp giao dịch ngân hàng với gói |

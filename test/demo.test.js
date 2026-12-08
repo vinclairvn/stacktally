@@ -98,3 +98,40 @@ test('`stacktally demo --data <running real workspace>` refuses instead of reusi
     assert.equal(r.status, 1); assert.match(r.stderr, /real data/); assert.doesNotMatch(r.stdout, /already running/);
   } finally { await new Promise((res) => s.close(res)); }
 });
+
+test('the demo has usage readings for Claude and for another provider, and `summary --json` lists both through usageStatus', (t) => {
+  const dir = tmp(); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  buildDemo(dir, { lang: 'en' });
+  const r = spawnSync(process.execPath, [CLI, 'summary', '--json', '--data', dir], { encoding: 'utf8', env: { ...process.env, STACKTALLY_LANG: 'en' } });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  const providers = new Set(out.usage.map((u) => u.provider));
+  assert.ok(providers.has('Anthropic') && providers.has('OpenAI'), 'both providers are listed: ' + [...providers]);
+  assert.ok(out.usage.every((u) => ['ready', 'low', 'limit', 'unknown'].includes(u.state) && u.observedAt != null));
+  assert.ok(out.claude.length >= 1 && out.claude.every((c) => /^(ready|low|limited|no_pct|no_data|likely_reset)$/.test(c.state)), 'the old claude key keeps the old state names for one release');
+});
+
+test('summary JSON preserves Claude membership and legacy quota states', (t) => {
+  const dir = tmp(); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  ensureWorkspace(dir);
+  const ops = [];
+  function add(c, id, set) { ops.push({ op: 'upsert', c, id, set }); }
+  add('providers', 'prov_anthropic', { name: 'Renamed', kind: 'ai' });
+  add('providers', 'prov_other', { name: 'Claude tools', kind: 'ai' });
+  const now = Date.now();
+  for (const state of ['no_data', 'limited', 'no_pct', 'likely_reset', 'other']) {
+    const id = 'acct_' + state;
+    add('accounts', id, state === 'no_data' ? { providerId: 'prov_other', platform: 'claude' }
+      : { providerId: state === 'other' ? 'prov_other' : 'prov_anthropic' });
+    if (state === 'no_data') continue;
+    add('usageObs', 'uo_' + state, { accountId: id, observedAt: core.isoVN(now - (state === 'likely_reset' ? 10 * core.DAY : 0)),
+      resetWeekday: (core.vn(now).wd + 2) % 7, weekPct: state === 'no_pct' ? null : 99 });
+  }
+  applyAndWrite(dir, ops, 'test', 0);
+  const r = spawnSync(process.execPath, [CLI, 'summary', '--json', '--data', dir], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const { claude, usage } = JSON.parse(r.stdout);
+  const states = rows => Object.fromEntries(rows.map(row => [row.who, row.state]));
+  assert.deepEqual(states(claude), { acct_no_data: 'no_data', acct_limited: 'limited', acct_no_pct: 'no_pct', acct_likely_reset: 'likely_reset' });
+  assert.deepEqual(states(usage), { acct_limited: 'limit', acct_no_pct: 'unknown', acct_likely_reset: 'unknown', acct_other: 'limit' });
+});

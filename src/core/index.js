@@ -1,7 +1,7 @@
 /* stacktally core: pure logic, no DOM, no I/O. Shared by the UI, the server, the CLI and the tests. */
 var core = (function () {
   'use strict';
-  var SCHEMA_VERSION = 1;
+  var SCHEMA_VERSION = 2;
   var TZ_OFFSET_MIN = 420; // Asia/Ho_Chi_Minh, no DST
   var DAY = 86400000;
 
@@ -15,7 +15,7 @@ var core = (function () {
     accounts:       { prefix: 'acct', req: ['providerId'], refs: { providerId: 'providers', loginEmailId: 'emails', recoveryEmailId: 'emails' }, arrays: { projectIds: 'projects' }, enums: { status: ['active', 'restricted', 'suspended', 'recovering', 'closed', 'unknown'], twoFA: ['on', 'off', 'unknown'] } },
     paymentMethods: { prefix: 'pm', req: ['label'], enums: { status: ['active', 'expired', 'blocked', 'closed', 'unknown'], network: ['visa', 'mastercard', 'amex', 'jcb', 'napas', 'paypal', 'other', null] } },
     subscriptions:  { prefix: 'sub', req: ['providerId', 'name', 'status'], refs: { providerId: 'providers', accountId: 'accounts', paymentMethodId: 'paymentMethods' }, arrays: { projectIds: 'projects' },
-                      enums: { status: ['active', 'trial', 'canceling', 'canceled', 'paused', 'expired', 'unknown'], cycle: ['monthly', 'quarterly', 'yearly', 'weekly', 'term', 'one-time', 'usage', 'lifetime', null], scope: ['business', 'personal', null], category: ['ai', 'domain', 'hosting', 'wp-license', 'saas', 'social', 'email', 'other', null] } },
+                      enums: { status: ['active', 'trial', 'canceling', 'canceled', 'paused', 'expired', 'unknown'], cycle: ['monthly', 'quarterly', 'yearly', 'weekly', 'term', 'one-time', 'usage', 'lifetime', null], scope: ['business', 'personal', null], category: ['ai', 'domain', 'hosting', 'wp-license', 'saas', 'social', 'email', 'bill', 'insurance', 'membership', 'loan', 'other', null] } },
     transactions:   { prefix: 'txn', req: ['type'], refs: { paymentMethodId: 'paymentMethods', subscriptionId: 'subscriptions', invoiceId: 'invoices', refundOf: 'transactions', providerId: 'providers', domainId: 'domains' },
                       enums: { type: ['charge', 'refund', 'fee'], recon: ['matched', 'unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected', 'disputed', 'partially_refunded', 'refunded'], scope: ['business', 'personal', null] } },
     invoices:       { prefix: 'inv', req: ['date'], refs: { providerId: 'providers', subscriptionId: 'subscriptions', transactionId: 'transactions', paymentMethodId: 'paymentMethods', domainId: 'domains' }, enums: { status: ['paid', 'due', 'failed', 'refunded', 'void', 'unknown'] } },
@@ -27,7 +27,73 @@ var core = (function () {
     audit:          { prefix: 'au', req: ['at', 'op'] }
   };
   // Settings with a fixed set of values. Other settings are free-form. lang = language of the CLI and server text (unset = STACKTALLY_LANG, then en).
-  var SETTINGS_SPEC = { lang: { enums: ['en', 'vi'] } };
+  var CURRENCY_RE = /^[A-Z]{3}$/;
+  // reportCurrency = ISO 4217 code every report number is in (unset: see reportCurrencyOf).
+  // ui = { layout: { <page>: [{ id, w: 1|2|3, hidden }] } }: which blocks a page shows, in what order and width (see ui/lib/layout.js).
+  var ID_RE = /^[A-Za-z0-9_.:-]{1,80}$/, PAGE_RE = /^[a-z]{1,24}$/;
+  function checkUiSetting(v) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+    if (v.layout === undefined) return true;
+    var L = v.layout; if (!L || typeof L !== 'object' || Array.isArray(L)) return false;
+    return Object.keys(L).every(function (page) {
+      var list = L[page];
+      return PAGE_RE.test(page) && Array.isArray(list) && list.length <= 60 && list.every(function (b) {
+        return b && typeof b === 'object' && !Array.isArray(b) && Object.prototype.hasOwnProperty.call(b, 'id') &&
+          typeof b.id === 'string' && ID_RE.test(b.id) && !Object.prototype.hasOwnProperty.call(Object.prototype, b.id) &&
+          (b.w === undefined || b.w === 1 || b.w === 2 || b.w === 3) && (b.hidden === undefined || typeof b.hidden === 'boolean');
+      });
+    });
+  }
+  // ---------- what the user tracks: groups ----------
+  // settings.tracking = { groups: [group ids that are on], custom: [{ id: 'grp_<slug>', name }] }. A group is one kind of recurring cost; a switched-off group
+  // is only left out of its own views (tab, Today blocks), its records stay and the ledger still counts the money paid. Unset = inferred from the data (trackingOf).
+  var TRACK_GROUPS = ['apps', 'ai', 'domains', 'bills', 'insurance', 'memberships', 'loans'];
+  var CATEGORY_GROUP = { ai: 'ai', domain: 'domains', hosting: 'domains', bill: 'bills', insurance: 'insurance', membership: 'memberships', loan: 'loans' }; // any other category (and none) = apps
+  var CUSTOM_ID_RE = /^grp_[a-z0-9][a-z0-9_-]{0,39}$/, MAX_CUSTOM = 12, MAX_GROUP_NAME = 40;
+  function trackingIssues(v) {
+    var out = [];
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return [issue('bad_tracking', 'settings.tracking', { allowed: '{ groups: [...], custom: [{ id, name }] }' })];
+    var custom = v.custom === undefined ? [] : v.custom, ids = {};
+    if (!Array.isArray(custom) || custom.length > MAX_CUSTOM) return [issue('bad_tracking', 'settings.tracking.custom', { allowed: 'custom: [{ id, name }] (at most ' + MAX_CUSTOM + ')' })];
+    custom.forEach(function (c, i) {
+      var at = 'settings.tracking.custom[' + i + ']';
+      if (!c || typeof c !== 'object' || Array.isArray(c) || typeof c.id !== 'string' || !CUSTOM_ID_RE.test(c.id) || typeof c.name !== 'string' || !c.name.trim() || c.name.length > MAX_GROUP_NAME) { out.push(issue('bad_tracking_custom', at, { max: MAX_GROUP_NAME })); return; }
+      if (ids[c.id] || TRACK_GROUPS.indexOf(c.id) >= 0) out.push(issue('duplicate_tracking_group', at, { id: c.id })); ids[c.id] = 1;
+    });
+    if (!Array.isArray(v.groups)) { out.push(issue('bad_tracking', 'settings.tracking.groups', { allowed: 'groups: [' + TRACK_GROUPS.join(', ') + ', grp_...]' })); return out; }
+    var seen = {};
+    v.groups.forEach(function (g, i) {
+      if (typeof g !== 'string' || (TRACK_GROUPS.indexOf(g) < 0 && !ids[g])) out.push(issue('unknown_tracking_group', 'settings.tracking.groups[' + i + ']', { group: String(g).slice(0, 40) }));
+      else if (seen[g]) out.push(issue('duplicate_tracking_group', 'settings.tracking.groups[' + i + ']', { id: g })); seen[g] = 1;
+    });
+    return out;
+  }
+  function customGroupsOf(db) { var tr = db && db.settings && db.settings.tracking; return tr && Array.isArray(tr.custom) ? tr.custom.filter(function (c) { return c && typeof c.id === 'string'; }) : []; }
+  // The group a plan belongs to: its own custom group (groupId), else the group of its category.
+  function groupOfPlan(s) { if (s.groupId) return s.groupId; return CATEGORY_GROUP[s.category] || 'apps'; }
+  // Which groups have records. Domains, websites and hostings belong to 'domains'; plans go by groupOfPlan; AI usage readings belong to 'ai'.
+  function groupsWithData(db) {
+    var on = {};
+    (db.subscriptions || []).forEach(function (s) { on[groupOfPlan(s)] = 1; });
+    if ((db.domains || []).length || (db.websites || []).length || (db.hostings || []).length) on.domains = 1;
+    if ((db.usageObs || []).length) on.ai = 1;
+    return on;
+  }
+  // The groups in force: settings.tracking when it is set, else every group that has data (nothing is written), else just 'apps' for an empty workspace.
+  // Returns { groups: [ids that are on], custom: [{ id, name }], inferred: bool, hidden: [built-in ids that are off] }.
+  function trackingOf(db) {
+    var tr = db.settings && db.settings.tracking;
+    if (tr && typeof tr === 'object' && Array.isArray(tr.groups)) {
+      var custom = customGroupsOf(db), known = {}; TRACK_GROUPS.forEach(function (g) { known[g] = 1; }); custom.forEach(function (c) { known[c.id] = 1; });
+      var groups = tr.groups.filter(function (g, i, a) { return known[g] && a.indexOf(g) === i; });
+      return { groups: groups, custom: custom, inferred: false, hidden: TRACK_GROUPS.filter(function (g) { return groups.indexOf(g) < 0; }) };
+    }
+    var has = groupsWithData(db), inf = TRACK_GROUPS.filter(function (g) { return has[g]; });
+    if (!inf.length) inf = ['apps'];
+    return { groups: inf, custom: [], inferred: true, hidden: TRACK_GROUPS.filter(function (g) { return inf.indexOf(g) < 0; }) };
+  }
+  function groupOn(db, g) { return trackingOf(db).groups.indexOf(g) >= 0; }
+  var SETTINGS_SPEC = { lang: { enums: ['en', 'vi'] }, reportCurrency: { pattern: CURRENCY_RE, allowed: 'AAA (ISO 4217)' }, ui: { check: checkUiSetting, allowed: '{ layout: { page: [{ id, w: 1|2|3, hidden }] } }' } };
   var COLLECTIONS = Object.keys(SPEC);
   var META_STATUS = ['verified', 'unverified', 'inferred', 'superseded'];
 
@@ -39,9 +105,36 @@ var core = (function () {
   }
 
   // ---------- migrations: index i migrates from version i to i+1 ----------
-  var MIGRATIONS = [];
+  function eachRecordMoney(db, visit) {
+    COLLECTIONS.forEach(function (c) {
+      if (c === 'audit' || !Array.isArray(db[c])) return;
+      db[c].forEach(function (record) {
+        if (!record) return;
+        Object.keys(record).forEach(function (key) {
+          var money = record[key];
+          if (key !== '_meta' && money && typeof money === 'object' && money.amount != null) visit(money);
+        });
+      });
+    });
+  }
+  // 1 -> 2: a budget limit is { monthly, currency } instead of monthlyVND; the number is kept as it is, with currency 'VND'.
+  var MIGRATIONS = [null, function (db) {
+    var st = db.settings;
+    eachRecordMoney(db, function (money) { if (!money.currency) money.currency = 'VND'; });
+    if (st && Array.isArray(st.budgets)) st.budgets = st.budgets.map(function (b) {
+      if (!b || b.monthlyVND === undefined) return b;
+      var o = {};
+      Object.keys(b).forEach(function (k) { if (k === 'monthlyVND') { o.monthly = b[k]; o.currency = 'VND'; } else o[k] = b[k]; });
+      return o;
+    });
+    return db;
+  }];
+  // A file from a newer stacktally, or with a format number that is not a positive whole number, is refused (error.code newer_schema | bad_schema_version);
+  // it is never rewritten, so nothing a newer version stored is lost. A file without a number is version 1.
   function migrate(db) {
-    var v = (db.meta && db.meta.schemaVersion) || 1, out = db;
+    var raw = db && db.meta ? db.meta.schemaVersion : undefined, v = raw == null ? 1 : raw, out = db;
+    if (typeof v !== 'number' || !isFinite(v) || Math.floor(v) !== v || v < 1) { var bad = new Error('invalid schemaVersion: ' + JSON.stringify(raw)); bad.code = 'bad_schema_version'; bad.params = { version: JSON.stringify(raw).slice(0, 40), supported: SCHEMA_VERSION }; throw bad; }
+    if (v > SCHEMA_VERSION) { var newer = new Error('this file was made by a newer stacktally (schemaVersion ' + v + ', supported ' + SCHEMA_VERSION + '): update first'); newer.code = 'newer_schema'; newer.params = { version: v, supported: SCHEMA_VERSION }; throw newer; }
     while (v < SCHEMA_VERSION) { out = MIGRATIONS[v](out); v++; out.meta.schemaVersion = v; }
     // fill only collections that are absent; a present collection of the wrong type is kept so validate() rejects it
     COLLECTIONS.forEach(function (c) { if (out[c] === undefined) out[c] = []; });
@@ -52,12 +145,18 @@ var core = (function () {
   function parseT(s) {
     if (s == null || s === '') return null;
     if (typeof s === 'number') return s;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Date.parse(s + 'T00:00:00' + tzStr());
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      // a day that does not exist (2026-13-45, 2026-02-30) is not a date; Date.parse would roll the last one into March
+      var y = +s.slice(0, 4), mo = +s.slice(5, 7), d = +s.slice(8, 10);
+      if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return null;
+      var day = Date.parse(s + 'T00:00:00' + tzStr()); return isNaN(day) ? null : day;
+    }
     var t = Date.parse(s); return isNaN(t) ? null : t;
   }
   // time zone comes from settings.tzOffsetMin through configure(); default +07:00
   function tzStr() { var o = TZ_OFFSET_MIN, s = o < 0 ? '-' : '+', a = Math.abs(o); return s + (a / 60 < 10 ? '0' : '') + Math.floor(a / 60) + ':' + (a % 60 < 10 ? '0' : '') + (a % 60); }
-  function configure(opts) { if (opts && typeof opts.tzOffsetMin === 'number' && isFinite(opts.tzOffsetMin)) TZ_OFFSET_MIN = opts.tzOffsetMin; return { tzOffsetMin: TZ_OFFSET_MIN }; }
+  function validTzOffset(n) { return typeof n === 'number' && Math.floor(n) === n && n >= -720 && n <= 840; }
+  function configure(opts) { if (opts && validTzOffset(opts.tzOffsetMin)) TZ_OFFSET_MIN = opts.tzOffsetMin; return { tzOffsetMin: TZ_OFFSET_MIN }; }
   function vn(ms) { var d = new Date(ms + TZ_OFFSET_MIN * 60000); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), wd: d.getUTCDay(), h: d.getUTCHours(), mi: d.getUTCMinutes() }; }
   function fromVN(y, m, d, h, mi) { return Date.UTC(y, m - 1, d, h || 0, mi || 0) - TZ_OFFSET_MIN * 60000; }
   function isoVN(ms) { var p = vn(ms); function z(n) { return (n < 10 ? '0' : '') + n; } return p.y + '-' + z(p.m) + '-' + z(p.d) + 'T' + z(p.h) + ':' + z(p.mi) + ':00' + tzStr(); }
@@ -84,82 +183,269 @@ var core = (function () {
   }
 
   // ---------- money ----------
-  // Rate in force on atMs: the latest rate dated on or before it. With none, the earliest later rate stands in (after=true)
-  // so the UI can say "≈ theo tỷ giá ngày …" instead of silently treating a later rate as the real one. atMs null = latest rate.
-  function fxInfo(db, cur, atMs) {
-    if (!cur || cur === 'VND') return { rate: 1, date: null, after: false };
-    var key = cur + '_VND', before = null, later = null;
-    (db.settings.fx || []).forEach(function (f) {
-      if (f[key] == null) return;
-      var t = parseT(f.date); if (t == null) return;
-      if (atMs == null || t <= atMs) { if (!before || parseT(before.date) < t) before = f; }
-      else if (!later || parseT(later.date) > t) later = f;
-    });
-    var f = before || later;
-    return f ? { rate: f[key], date: f.date, after: !before } : null;
+  // Every report number is in one currency: settings.reportCurrency, else reportCurrencyOf(db).
+  // Rates are pairs in settings.fx: [{ date, 'USD_VND': 25400, 'EUR_USD': 1.08, source }]. Key "AAA_BBB" = how many BBB one AAA buys.
+  var PAIR_RE = /^([A-Z]{3})_([A-Z]{3})$/;
+  var digitsCache = {};
+  // decimals of a currency (VND 0, USD 2): amounts in the report currency are rounded to this
+  function currencyDigits(cur) {
+    if (digitsCache[cur] == null) { try { digitsCache[cur] = new Intl.NumberFormat('en-US', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits; } catch (e) { digitsCache[cur] = 2; } }
+    return digitsCache[cur];
   }
-  function fxRate(db, cur, atMs) { var i = fxInfo(db, cur, atMs); return i ? i.rate : null; }
-  // returns {vnd, estimated, missingFx}
-  function toVND(db, money, atMs) {
-    if (!money || money.amount == null) return { vnd: null, estimated: false };
-    if (!money.currency || money.currency === 'VND') return { vnd: Math.round(money.amount), estimated: false };
-    var i = fxInfo(db, money.currency, atMs);
-    if (!i) return { vnd: null, estimated: true, missingFx: true };
-    return { vnd: Math.round(money.amount * i.rate), estimated: true, fxDate: i.date, fxAfter: i.after };
+  function roundDecimal(x, places) {
+    if (!Number.isFinite(x)) return x;
+    var parts = Math.abs(x).toString().split('e'), mantissa = parts[0].split('.');
+    var digits = mantissa.join(''), cut = mantissa[0].length + Number(parts[1] || 0) + places;
+    if (cut >= digits.length) return x;
+    if (cut < 0) return 0;
+    // Shift the decimal point in the string and inspect the first discarded digit before converting back.
+    var units = BigInt(digits.slice(0, cut) || '0');
+    if (digits[cut] >= '5') units++;
+    return Math.sign(x) * Number(units + 'e-' + places);
+  }
+  function roundTo(x, cur) { return roundDecimal(Number(x), currencyDigits(cur)); }
+  // The currency of the reports. Set: settings.reportCurrency. Unset (a workspace made before the setting existed, or a new one):
+  // VND when the data has anything in VND (an fx key with VND, a price, an invoice or a charge in VND), else the currency used by most
+  // money values, else USD (an empty new workspace). Pure: it reads the data, it writes nothing.
+  function reportCurrencyOf(db) {
+    var st = db.settings || {};
+    if (typeof st.reportCurrency === 'string' && CURRENCY_RE.test(st.reportCurrency)) return st.reportCurrency;
+    var fx = Array.isArray(st.fx) ? st.fx : [], i, k;
+    for (i = 0; i < fx.length; i++) for (k in fx[i]) { var m = PAIR_RE.exec(k); if (m && (m[1] === 'VND' || m[2] === 'VND')) return 'VND'; }
+    var count = {}, order = [];
+    function see(c) { if (typeof c === 'string' && CURRENCY_RE.test(c)) { if (!count[c]) { count[c] = 0; order.push(c); } count[c]++; } }
+    if (Array.isArray(db.transactions) && db.transactions.some(function (r) { return r && r.chargedVND != null; })) return 'VND';
+    eachRecordMoney(db, function (money) { see(money.currency); });
+    if (Array.isArray(st.budgets)) st.budgets.forEach(function (b) { if (b && b.monthly != null) see(b.currency); });
+    if (count.VND) return 'VND';
+    order.sort(function (a, b) { return count[b] - count[a] || (a < b ? -1 : 1); });
+    return order[0] || 'USD';
+  }
+  // One hop: the pair itself, else its inverse. Rate in force on atMs = the latest one dated on or before it; with none, the earliest
+  // later rate stands in (after=true) so the UI can say "≈ at the rate of <date>" instead of treating a later rate as the real one.
+  // atMs null = latest rate. Never guesses: no pair -> null.
+  function fxPick(db, key, inverse, atMs) {
+    var before = null, later = null;
+    (db.settings.fx || []).forEach(function (f) {
+      if (!f) return;
+      var r = +f[key]; if (!(r > 0)) return;
+      var t = parseT(f.date); if (t == null) return;
+      if (atMs == null || t <= atMs) { if (!before || before.t < t) before = { t: t, f: f, r: r }; }
+      else if (!later || later.t > t) later = { t: t, f: f, r: r };
+    });
+    var p = before || later;
+    return p ? { rate: inverse ? 1 / p.r : p.r, date: p.f.date, t: p.t, after: !before } : null;
+  }
+  function fxHop(db, from, to, atMs) {
+    var c = [fxPick(db, from + '_' + to, false, atMs), fxPick(db, to + '_' + from, true, atMs)].filter(Boolean);
+    c.sort(function (a, b) { return (a.after - b.after) || (a.after ? a.t - b.t : b.t - a.t); });
+    return c[0] || null;
+  }
+  function fxCurrencies(db) {
+    var set = {};
+    (db.settings.fx || []).forEach(function (f) { if (f) Object.keys(f).forEach(function (k) { var m = PAIR_RE.exec(k); if (m) { set[m[1]] = 1; set[m[2]] = 1; } }); });
+    return Object.keys(set).sort();
+  }
+  // Rate to turn 1 `from` into `to` on atMs: {rate, date, after, via}. Direct pair, else inverse, else a cross through one common
+  // currency (EUR -> USD -> VND). A cross prefers rates in force on atMs, then the newest. Missing -> null.
+  function fxInfo(db, from, to, atMs) {
+    if (!from || !to || from === to) return { rate: 1, date: null, after: false, via: null };
+    var d = fxHop(db, from, to, atMs);
+    if (d) return { rate: d.rate, date: d.date, after: d.after, via: null };
+    var best = null;
+    fxCurrencies(db).forEach(function (c) {
+      if (c === from || c === to) return;
+      var a = fxHop(db, from, c, atMs), b = a && fxHop(db, c, to, atMs);
+      if (!b) return;
+      var cand = { rate: a.rate * b.rate, t: Math.min(a.t, b.t), date: a.t >= b.t ? a.date : b.date, dates: [a.date, b.date], after: a.after || b.after, via: c };
+      if (!best || cand.after < best.after || (cand.after === best.after && cand.t > best.t)) best = cand;
+    });
+    return best ? { rate: best.rate, date: best.date, dates: best.dates, after: best.after, via: best.via } : null;
+  }
+  function fxRate(db, from, to, atMs) { var i = fxInfo(db, from, to, atMs); return i ? i.rate : null; }
+  // money in `to` (default: the report currency). Money with no currency counts as already in `to`.
+  // returns {amount, currency, estimated, missingFx?, fxDate?, fxAfter?, fxVia?}; amount null = unknown (no money, or no rate)
+  function convert(db, money, atMs, to) {
+    if (!money || money.amount == null) return { amount: null, currency: to, estimated: false };
+    var from = money.currency || to;
+    if (from === to) return { amount: roundTo(money.amount, to), currency: to, estimated: false };
+    var i = fxInfo(db, from, to, atMs);
+    if (!i) return { amount: null, currency: to, estimated: true, missingFx: true };
+    var result = { amount: roundTo(money.amount * i.rate, to), currency: to, estimated: true, fxDate: i.date, fxAfter: i.after, fxVia: i.via };
+    if (i.dates) result.fxDates = i.dates;
+    return result;
+  }
+  function toReport(db, money, atMs, to) { return convert(db, money, atMs, to || reportCurrencyOf(db)); }
+  // One converted money column of a table. entries[i] is a row: money {amount, currency} (no currency = already in `to`),
+  // null = the row has no price (counts as unknown), undefined = the row is not part of the sum. money.estimated = true (a price that changes every
+  // month) marks the row and the total estimated even in the report currency.
+  // Returns { rows: [{ amount, estimated, missingFx }], total: { amount, currency, estimated, unknown } }. Each row is rounded to the
+  // currency's digits before it is added, so the column adds up to the total exactly as it is shown.
+  function convertColumn(db, entries, to, atMs) {
+    to = to || reportCurrencyOf(db); var sum = 0, est = false, unknown = 0;
+    var rows = entries.map(function (m) {
+      if (m === undefined) return { amount: null, estimated: false, skipped: true };
+      if (m === null || m.amount == null) { unknown++; return { amount: null, estimated: false, noPrice: true }; }
+      var v = convert(db, m, atMs == null ? null : atMs, to), e = v.estimated || m.estimated === true;
+      if (v.amount == null) { unknown++; return { amount: null, estimated: true, missingFx: true }; }
+      sum += v.amount; est = est || e; return { amount: v.amount, estimated: e, varies: m.estimated === true };
+    });
+    return { rows: rows, total: { amount: roundTo(sum, to), currency: to, estimated: est, unknown: unknown } };
+  }
+  // Deprecated, removed in 0.3: use toReport(db, money, atMs, 'VND'). Returns the old shape {vnd, ...} plus the new fields.
+  function toVND(db, money, atMs) { var r = convert(db, money, atMs, 'VND'); r.vnd = r.amount; return r; }
+  // Text typed by a person -> a rate (null when it is not one). The language says which mark groups thousands: en "25,990" or "1.08", vi "25.990" or "1,08".
+  // A lone mark that is not the language's thousands pattern is read as the decimal point, so "1,08" in English is 1.08.
+  function parseRate(text, lang) {
+    var x = String(text == null ? '' : text).replace(/[\s ]/g, '');
+    if (!/^\d[\d.,]*$/.test(x)) return null;
+    var thou = lang === 'vi' ? '.' : ',', dec = lang === 'vi' ? ',' : '.';
+    var grouped = new RegExp('^\\d{1,3}(\\' + thou + '\\d{3})+(\\' + dec + '\\d+)?$');
+    if (grouped.test(x)) x = x.split(thou).join('').replace(dec, '.');
+    else if (x.indexOf(dec) < 0 && x.split(thou).length === 2) x = x.replace(thou, '.');
+    else if (x.split(thou).length > 1 || x.split(dec).length > 2) return null;
+    else x = x.replace(dec, '.');
+    var n = /^\d+(\.\d+)?$/.test(x) ? parseFloat(x) : NaN; return isFinite(n) && n > 0 ? n : null;
+  }
+
+  // ---------- money text: one copy for the UI and the CLI ----------
+  // formatMoney(n, cur, { locale, compact, bare, min, units }) -> "$1,234.50", "25.990 ₫" (vi-VN).
+  // compact: "$25.7K", "₫25.7M", and with the Vietnamese units "25,7 tr ₫". Amounts under `min` stay in full (default 1 million for a
+  // currency without decimals such as VND, else 10 thousand). bare: the number without the currency (chart axes).
+  // units = { k, m, b }: the words after the number, from the caller's language table (they carry their own space).
+  var UNITS_EN = { k: 'K', m: 'M', b: 'B' }, nfCache = {};
+  function numberFormat(loc, cur, bare, minFrac, maxFrac) {
+    var key = [loc, cur, bare ? 1 : 0, minFrac, maxFrac].join('|');
+    if (nfCache[key]) return nfCache[key];
+    if (bare) return (nfCache[key] = new Intl.NumberFormat(loc, { minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac }));
+    var o = { style: 'currency', currency: cur, minimumFractionDigits: minFrac, maximumFractionDigits: maxFrac };
+    // the narrow symbol: "$" and not "US$" in Vietnamese; a runtime that does not know the option gets the default
+    try { return (nfCache[key] = new Intl.NumberFormat(loc, Object.assign({ currencyDisplay: 'narrowSymbol' }, o))); } catch (e) { return (nfCache[key] = new Intl.NumberFormat(loc, o)); }
+  }
+  // A currency code Intl rejects (not 3 letters): "<amount> <CODE>" instead of a thrown RangeError.
+  function unknownCurrencyText(n, cur, loc, digits) {
+    return numberFormat(loc, null, true, digits, digits).format(roundDecimal(n, digits)) + ' ' + String(cur);
+  }
+  function formatMoney(n, cur, o) {
+    o = o || {};
+    if (typeof n !== 'number' || isNaN(n)) return '—';
+    var loc = o.locale || 'en-US', digits = currencyDigits(cur), a = Math.abs(n), u = o.units || UNITS_EN;
+    var min = o.min != null ? o.min : (digits === 0 ? 1e6 : 1e4);
+    var div = !o.compact || a < min ? 1 : a >= 1e9 ? 1e9 : a >= 1e6 ? 1e6 : 1e3;
+    if (div === 1) { var f = o.bare ? 0 : digits; try { return numberFormat(loc, cur, o.bare, f, f).format(roundDecimal(n, f)); } catch (e) { return unknownCurrencyText(n, cur, loc, digits); } }
+    var places = div === 1e9 ? 2 : 1;
+    var parts; try { parts = numberFormat(loc, cur, o.bare, 0, places).formatToParts(roundDecimal(n / div, places)); } catch (e) { return unknownCurrencyText(n, cur, loc, digits); }
+    var at = -1;
+    parts.forEach(function (p, i) { if (p.type === 'integer' || p.type === 'group' || p.type === 'decimal' || p.type === 'fraction') at = i; });
+    return parts.map(function (p, i) { return p.value + (i === at ? (div === 1e9 ? u.b : div === 1e6 ? u.m : u.k) : ''); }).join('');
   }
 
   // ---------- validation ----------
+  // validate() returns errors and warnings as {code, at, params}: a stable code, where it happened, and the values for the sentence.
+  // The core never writes a sentence. The UI and the CLI turn a code into text in the user's language (key "err.<code>").
+  var ERROR_CODES = ['meta_revision_missing', 'not_array', 'missing_id', 'duplicate_id', 'bad_id_prefix', 'missing_field', 'bad_enum', 'bad_pattern', 'dangling_ref', 'not_list',
+    'bad_meta_status', 'missing_source', 'no_meta', 'bad_last4', 'bad_renew_decision', 'bad_date', 'bad_setting', 'secret_key', 'secret_value',
+    'bad_tracking', 'bad_tracking_custom', 'duplicate_tracking_group', 'unknown_tracking_group', 'dangling_group', 'bad_price_varies',
+    'bad_currency', 'bad_day_of_month', 'bad_exp_month', 'bad_exp_year', 'bad_amount', 'bad_tz_offset'];
+  function issue(code, at, params) { return { code: code, at: at || null, params: params || {} }; }
   var SECRET_KEYS = /^(password|passwd|pass|pwd|cvv|cvc|pin|secret|token|accessToken|refreshToken|apiKey|api_key|cookie|sessionCookie|recoveryCode|recoveryCodes|privateKey|ssh|cardNumber|pan)$/i;
+  // Other secret shapes are matched on the value alone. A card number is not (see cardIn): any 13-19 digits would also match bank references and phone numbers.
   var SECRET_VALUES = [
-    { re: /(?:^|[^\d])(?:\d[ -]?){13,19}(?:$|[^\d])/, why: 'giống số thẻ đầy đủ' },
-    { re: /\bsk-[A-Za-z0-9_-]{16,}/, why: 'giống API key' },
-    { re: /\b(?:ghp|gho|xox[abp])_[A-Za-z0-9]{16,}/, why: 'giống token' },
-    { re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/, why: 'private key' }
+    { re: /\bsk-[A-Za-z0-9_-]{16,}/, what: 'api_key' },
+    { re: /\b(?:ghp|gho|xox[abp])_[A-Za-z0-9]{16,}/, what: 'token' },
+    { re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/, what: 'private_key' }
   ];
-  function scanSecrets(obj, path, out) {
+  // Fields that hold references and ids by design (a bank reference, an import key, an invoice number, any *Id): a long number there is not a card.
+  var REF_FIELD = /^(?:id|ref|reference|bankRef|importKey|invoiceNo|invoiceNumber|orderNo|orderNumber)$|(?:Id|Ids|Ref|Key)$/;
+  function luhn(digits) {
+    var sum = 0, dbl = false;
+    for (var i = digits.length - 1; i >= 0; i--) { var n = digits.charCodeAt(i) - 48; if (dbl) { n *= 2; if (n > 9) n -= 9; } sum += n; dbl = !dbl; }
+    return sum % 10 === 0;
+  }
+  // Does the text hold a card number: 13 to 19 digits (single spaces or dashes between digit groups allowed), standing alone between non-digits, that pass the Luhn check?
+  function cardIn(str) {
+    var runs = str.match(/\d+(?:[ -]\d+)*/g) || [];
+    for (var r = 0; r < runs.length; r++) {
+      var groups = runs[r].split(/[ -]/);
+      for (var i = 0; i < groups.length; i++) {
+        var digits = '';
+        for (var j = i; j < groups.length && digits.length + groups[j].length <= 19; j++) {
+          digits += groups[j];
+          if (digits.length >= 13 && luhn(digits)) return true;
+        }
+      }
+    }
+    return false;
+  }
+  // returns [{code: 'secret_key' | 'secret_value', at: path, params: {what}}]; key = the field name the value sits under
+  function scanSecrets(obj, path, out, key) {
     if (obj == null) return out;
-    if (typeof obj === 'string') { SECRET_VALUES.forEach(function (s) { if (s.re.test(obj)) out.push(path + ': ' + s.why); }); return out; }
-    if (Array.isArray(obj)) { obj.forEach(function (v, i) { scanSecrets(v, path + '[' + i + ']', out); }); return out; }
+    if (typeof obj === 'string') {
+      SECRET_VALUES.forEach(function (s) { if (s.re.test(obj)) out.push(issue('secret_value', path, { what: s.what })); });
+      if (!(key && REF_FIELD.test(key)) && cardIn(obj)) out.push(issue('secret_value', path, { what: 'card' }));
+      return out;
+    }
+    if (Array.isArray(obj)) { obj.forEach(function (v, i) { scanSecrets(v, path + '[' + i + ']', out, key); }); return out; }
     if (typeof obj === 'object') Object.keys(obj).forEach(function (k) {
-      if (SECRET_KEYS.test(k)) out.push(path + '.' + k + ': tên trường bị cấm (bí mật)');
-      scanSecrets(obj[k], path + '.' + k, out);
+      if (SECRET_KEYS.test(k)) out.push(issue('secret_key', path + '.' + k));
+      scanSecrets(obj[k], path + '.' + k, out, k);
     });
     return out;
   }
   function validate(db) {
     var errors = [], warnings = [], ix = index(db);
-    if (!db.meta || typeof db.meta.revision !== 'number') errors.push('meta.revision thiếu');
+    if (!db.meta || typeof db.meta.revision !== 'number') errors.push(issue('meta_revision_missing', 'meta.revision'));
     COLLECTIONS.forEach(function (c) {
       var spec = SPEC[c], seen = {};
-      if (!Array.isArray(db[c])) { errors.push(c + ' không phải mảng'); return; }
+      if (!Array.isArray(db[c])) { errors.push(issue('not_array', c)); return; }
       db[c].forEach(function (r, i) {
         var at = c + '[' + i + ']' + (r && r.id ? ' ' + r.id : '');
-        if (!r || typeof r.id !== 'string') { errors.push(at + ': thiếu id'); return; }
-        if (seen[r.id]) errors.push(at + ': id trùng'); seen[r.id] = 1;
-        if (r.id.indexOf(spec.prefix + '_') !== 0) errors.push(at + ': id phải bắt đầu bằng ' + spec.prefix + '_');
-        (spec.req || []).forEach(function (f) { if (r[f] == null || r[f] === '') errors.push(at + ': thiếu ' + f); });
-        Object.keys(spec.enums || {}).forEach(function (f) { if (r[f] !== undefined && spec.enums[f].indexOf(r[f]) < 0) errors.push(at + ': ' + f + '=' + JSON.stringify(r[f]) + ' không hợp lệ'); });
-        Object.keys(spec.patterns || {}).forEach(function (f) { if (r[f] != null && !(typeof r[f] === 'string' && spec.patterns[f].test(r[f]))) errors.push(at + ': ' + f + '=' + JSON.stringify(r[f]) + ' không hợp lệ (chỉ a-z, 0-9 và dấu "-", tối đa 64 ký tự)'); });
-        Object.keys(spec.refs || {}).forEach(function (f) { var v = r[f]; if (v != null && !ix[spec.refs[f]][v]) errors.push(at + ': ' + f + ' trỏ tới ' + v + ' không tồn tại'); });
+        if (!r || typeof r.id !== 'string') { errors.push(issue('missing_id', at)); return; }
+        if (seen[r.id]) errors.push(issue('duplicate_id', at)); seen[r.id] = 1;
+        if (r.id.indexOf(spec.prefix + '_') !== 0) errors.push(issue('bad_id_prefix', at, { prefix: spec.prefix }));
+        (spec.req || []).forEach(function (f) { if (r[f] == null || r[f] === '') errors.push(issue('missing_field', at, { field: f })); });
+        Object.keys(spec.enums || {}).forEach(function (f) { if (r[f] !== undefined && spec.enums[f].indexOf(r[f]) < 0) errors.push(issue('bad_enum', at, { field: f, value: JSON.stringify(r[f]) })); });
+        Object.keys(spec.patterns || {}).forEach(function (f) { if (r[f] != null && !(typeof r[f] === 'string' && spec.patterns[f].test(r[f]))) errors.push(issue('bad_pattern', at, { field: f, value: JSON.stringify(r[f]) })); });
+        Object.keys(spec.refs || {}).forEach(function (f) { var v = r[f]; if (v != null && !ix[spec.refs[f]][v]) errors.push(issue('dangling_ref', at, { field: f, value: v })); });
         Object.keys(spec.arrays || {}).forEach(function (f) {
           var v = r[f]; if (v == null) return;
-          if (!Array.isArray(v)) { errors.push(at + ': ' + f + ' phải là mảng'); return; }
-          v.forEach(function (x) { if (!ix[spec.arrays[f]][x]) errors.push(at + ': ' + f + ' trỏ tới ' + x + ' không tồn tại'); });
+          if (!Array.isArray(v)) { errors.push(issue('not_list', at, { field: f })); return; }
+          v.forEach(function (x) { if (!ix[spec.arrays[f]][x]) errors.push(issue('dangling_ref', at, { field: f, value: x })); });
         });
         if (r._meta) {
-          if (r._meta.status && META_STATUS.indexOf(r._meta.status) < 0) errors.push(at + ': _meta.status không hợp lệ');
-          (r._meta.sources || []).forEach(function (e) { if (!ix.evidence[e]) errors.push(at + ': nguồn ' + e + ' không tồn tại'); });
-        } else if (c !== 'audit' && c !== 'evidence') warnings.push(at + ': chưa có _meta (nguồn, trạng thái xác minh)');
-        if (c === 'paymentMethods' && r.last4 != null && !/^\d{4}$/.test(String(r.last4))) errors.push(at + ': last4 phải đúng 4 chữ số');
-        if (r.renewDecision != null && (c !== 'subscriptions' && c !== 'domains' || typeof r.renewDecision !== 'object' || ['keep', 'drop'].indexOf(r.renewDecision.value) < 0 || parseT(r.renewDecision.for) == null)) errors.push(at + ': renewDecision phải là {value: keep|drop, for: ngày gia hạn}, chỉ trên gói hoặc domain');
-        if (c === 'transactions' && r.last4Snapshot != null && !/^\d{4}$/.test(String(r.last4Snapshot))) errors.push(at + ': last4Snapshot phải đúng 4 chữ số');
+          if (r._meta.status && META_STATUS.indexOf(r._meta.status) < 0) errors.push(issue('bad_meta_status', at));
+          (r._meta.sources || []).forEach(function (e) { if (!ix.evidence[e]) errors.push(issue('missing_source', at, { id: e })); });
+        } else if (c !== 'audit' && c !== 'evidence') warnings.push(issue('no_meta', at));
+        if (c === 'subscriptions') {
+          if (r.groupId != null && !customGroupsOf(db).some(function (g) { return g.id === r.groupId; })) errors.push(issue('dangling_group', at, { value: String(r.groupId).slice(0, 40) }));
+          if (r.priceVaries != null && typeof r.priceVaries !== 'boolean') errors.push(issue('bad_price_varies', at));
+        }
+        if (c === 'paymentMethods' && r.last4 != null && !/^\d{4}$/.test(String(r.last4))) errors.push(issue('bad_last4', at, { field: 'last4' }));
+        if (c === 'paymentMethods') {
+          ['statementCloseDay', 'dueDay'].forEach(function (f) { if (r[f] != null && !(Number.isInteger(r[f]) && r[f] >= 1 && r[f] <= 31)) errors.push(issue('bad_day_of_month', at, { field: f, value: JSON.stringify(r[f]).slice(0, 40) })); });
+          if (r.expMonth != null && !(Number.isInteger(r.expMonth) && r.expMonth >= 1 && r.expMonth <= 12)) errors.push(issue('bad_exp_month', at, { value: JSON.stringify(r.expMonth).slice(0, 40) }));
+          if (r.expYear != null && !(Number.isInteger(r.expYear) && r.expYear >= 1000 && r.expYear <= 9999)) errors.push(issue('bad_exp_year', at, { value: JSON.stringify(r.expYear).slice(0, 40) }));
+        }
+        if (c !== 'audit') Object.keys(r).forEach(function (f) {
+          var m = r[f];
+          if (f !== '_meta' && m && typeof m === 'object' && !Array.isArray(m) && m.amount != null && m.currency != null && !(typeof m.currency === 'string' && CURRENCY_RE.test(m.currency))) errors.push(issue('bad_currency', at, { field: f, value: JSON.stringify(m.currency).slice(0, 40) }));
+          if (f !== '_meta' && m && typeof m === 'object' && !Array.isArray(m) && m.amount != null && !(typeof m.amount === 'number' && isFinite(m.amount))) errors.push(issue('bad_amount', at, { field: f, value: JSON.stringify(m.amount).slice(0, 40) }));
+        });
+        if (r.renewDecision != null && (c !== 'subscriptions' && c !== 'domains' || typeof r.renewDecision !== 'object' || ['keep', 'drop'].indexOf(r.renewDecision.value) < 0 || parseT(r.renewDecision.for) == null)) errors.push(issue('bad_renew_decision', at));
+        if (c === 'transactions' && r.last4Snapshot != null && !/^\d{4}$/.test(String(r.last4Snapshot))) errors.push(issue('bad_last4', at, { field: 'last4Snapshot' }));
         ['nextRenewalAt', 'cancelsAt', 'expiresAt', 'autoRenewAt', 'registeredAt', 'observedAt', 'postedAt', 'txnAt', 'date', 'at', 'capturedAt'].forEach(function (f) {
-          if (r[f] != null && parseT(r[f]) == null) errors.push(at + ': ' + f + ' không phải ngày hợp lệ');
+          if (r[f] != null && parseT(r[f]) == null) errors.push(issue('bad_date', at, { field: f }));
         });
       });
     });
-    Object.keys(SETTINGS_SPEC).forEach(function (k) { var v = (db.settings || {})[k]; if (v != null && SETTINGS_SPEC[k].enums.indexOf(v) < 0) errors.push('settings.' + k + '=' + JSON.stringify(v) + ' không hợp lệ (' + SETTINGS_SPEC[k].enums.join(' | ') + ')'); });
-    scanSecrets(db, '$', []).forEach(function (s) { errors.push('BÍ MẬT: ' + s); });
+    Object.keys(SETTINGS_SPEC).forEach(function (k) {
+      var v = (db.settings || {})[k], sp = SETTINGS_SPEC[k]; if (v == null) return;
+      var good = sp.check ? sp.check(v) : sp.enums ? sp.enums.indexOf(v) >= 0 : typeof v === 'string' && sp.pattern.test(v);
+      if (!good) errors.push(issue('bad_setting', 'settings.' + k, { key: k, value: JSON.stringify(v).slice(0, 60), allowed: sp.enums ? sp.enums.join(' | ') : sp.allowed }));
+    });
+    if ((db.settings || {}).tzOffsetMin != null && !validTzOffset(db.settings.tzOffsetMin)) errors.push(issue('bad_tz_offset', 'settings.tzOffsetMin', { value: JSON.stringify(db.settings.tzOffsetMin).slice(0, 40) }));
+    if ((db.settings || {}).tracking != null) trackingIssues(db.settings.tracking).forEach(function (e) { errors.push(e); });
+    scanSecrets(db, '$', []).forEach(function (s) { errors.push(s); });
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
 
@@ -187,15 +473,15 @@ var core = (function () {
         audit({ op: 'setting', entity: 'settings', ref: op.key, before: before === undefined ? null : before, after: op.value, note: op.note || null });
         changes.push({ op: 'setting', key: op.key }); return;
       }
-      if (!SPEC[op.c] || op.c === 'audit') throw new Error('op #' + k + ': collection không hợp lệ: ' + op.c);
-      if (!op.id) throw new Error('op #' + k + ': thiếu id');
+      if (!SPEC[op.c] || op.c === 'audit') throw new Error('op #' + k + ': unknown collection: ' + op.c);
+      if (!op.id) throw new Error('op #' + k + ': missing id');
       var arr = db[op.c], i = arr.findIndex(function (r) { return r.id === op.id; });
       if (op.op === 'delete') {
         if (i < 0) return;
         audit({ op: 'delete', entity: op.c, ref: op.id, before: arr[i], after: null, note: op.note || null });
         arr.splice(i, 1); changes.push({ op: 'delete', c: op.c, id: op.id }); return;
       }
-      if (op.op !== 'upsert') throw new Error('op #' + k + ': op không hợp lệ: ' + op.op);
+      if (op.op !== 'upsert') throw new Error('op #' + k + ': unknown op: ' + op.op);
       var created = i < 0, rec = created ? { id: op.id } : clone(arr[i]), b = {}, a = {};
       Object.keys(op.set || {}).forEach(function (f) {
         if (f === 'id' || f === '_meta') return;
@@ -212,7 +498,7 @@ var core = (function () {
         });
         if (op.verified) m.verifiedAt = now;
         rec._meta = m;
-        if (JSON.stringify(m) !== mBefore && !Object.keys(a).length) { a._meta = 'cập nhật nguồn/xác minh'; }
+        if (JSON.stringify(m) !== mBefore && !Object.keys(a).length) { a._meta = 'source or verification updated'; }
       }
       if (!created && !Object.keys(a).length) return;
       rec = orderRecord(rec);
@@ -230,8 +516,8 @@ var core = (function () {
     (ops || []).forEach(function (op, k) {
       if (op.op === 'setting') { if (!same(baseDb.settings[op.key], theirsDb.settings[op.key]) && !same(theirsDb.settings[op.key], op.value)) conflicts.push({ k: k, key: op.key, theirs: theirsDb.settings[op.key], mine: op.value }); return; }
       var br = bix[op.c] && bix[op.c][op.id], tr = tix[op.c] && tix[op.c][op.id];
-      if (op.op === 'delete') { if (br && tr && !same(br, tr)) conflicts.push({ k: k, c: op.c, id: op.id, field: '(xóa)', theirs: 'đã sửa', mine: 'xóa' }); return; }
-      if (br && !tr) { conflicts.push({ k: k, c: op.c, id: op.id, field: '(bản ghi)', theirs: 'đã bị xóa', mine: 'sửa' }); return; }
+      if (op.op === 'delete') { if (br && tr && !same(br, tr)) conflicts.push({ k: k, c: op.c, id: op.id, field: '(delete)', theirs: 'edited', mine: 'delete' }); return; }
+      if (br && !tr) { conflicts.push({ k: k, c: op.c, id: op.id, field: '(record)', theirs: 'deleted', mine: 'edit' }); return; }
       Object.keys(op.set || {}).forEach(function (f) {
         var bv = br ? br[f] : undefined, tv = tr ? tr[f] : undefined;
         if (!same(bv, tv) && !same(tv, op.set[f])) conflicts.push({ k: k, c: op.c, id: op.id, field: f, base: bv, theirs: tv, mine: op.set[f] });
@@ -243,6 +529,8 @@ var core = (function () {
   function serialize(db) {
     var out = { meta: db.meta, settings: db.settings };
     COLLECTIONS.forEach(function (c) { out[c] = (db[c] || []).map(orderRecord); });
+    // a top-level key this version does not know (written by another version) is kept as it is
+    Object.keys(db).forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(out, k)) out[k] = db[k]; });
     return JSON.stringify(out, null, 2) + '\n';
   }
 
@@ -259,30 +547,44 @@ var core = (function () {
     if (t <= afterMs) t += 7 * DAY;
     return t;
   }
-  // state: no_data | no_pct | ready | low | limited | likely_reset
-  function claudeStatus(db, accountId, nowMs) {
-    var o = latestObs(db, accountId), max = db.settings.usageReadyMaxPct || 90;
-    if (!o || o.resetWeekday == null) return { state: 'no_data', obs: o };
+  // Quota status of any account that has usage readings (Claude, ChatGPT, Gemini...), from its latest reading.
+  // state: ready | low | limit | unknown. detail keeps the finer cause: no_data | no_pct | ready | low | limited | likely_reset.
+  // pct = percent used in the current window, resetAt = next reset (ms), observedAt = when the reading was taken (ms).
+  function usageStatus(db, accountId, nowMs) {
+    var o = latestObs(db, accountId), max = db.settings.usageReadyMaxPct || 90, lowAt = db.settings.usageLowPct || 75;
+    if (!o || o.resetWeekday == null) return { state: 'unknown', detail: 'no_data', obs: o, pct: null, resetAt: null, observedAt: o ? parseT(o.observedAt) : null };
     var obsAt = parseT(o.observedAt), r1 = nextWeekday(obsAt, o.resetWeekday, o.resetTime);
-    if (nowMs < r1) return { state: o.weekPct == null ? 'no_pct' : o.weekPct >= max ? 'limited' : o.weekPct >= (db.settings.usageLowPct || 75) ? 'low' : 'ready', obs: o, resetAt: r1, pct: o.weekPct, estimated: false };
-    return { state: 'likely_reset', obs: o, resetAt: nextWeekday(nowMs, o.resetWeekday, o.resetTime), lastResetAt: r1, pct: null, estimated: true };
+    if (nowMs < r1) {
+      var detail = o.weekPct == null ? 'no_pct' : o.weekPct >= max ? 'limited' : o.weekPct >= lowAt ? 'low' : 'ready';
+      return { state: detail === 'limited' ? 'limit' : detail === 'no_pct' ? 'unknown' : detail, detail: detail, obs: o, resetAt: r1, pct: o.weekPct, estimated: false, observedAt: obsAt };
+    }
+    return { state: 'unknown', detail: 'likely_reset', obs: o, resetAt: nextWeekday(nowMs, o.resetWeekday, o.resetTime), lastResetAt: r1, pct: null, estimated: true, observedAt: obsAt };
+  }
+  // Kept for one release: the same answer with the Claude-era state names (no_data | no_pct | ready | low | limited | likely_reset).
+  function claudeStatus(db, accountId, nowMs) { var u = usageStatus(db, accountId, nowMs); u.state = u.detail; return u; }
+  // Accounts that have at least one usage reading, in the order they are stored.
+  function usageAccounts(db) {
+    var seen = {}; db.usageObs.forEach(function (o) { if (!(o._meta && o._meta.status === 'superseded')) seen[o.accountId] = 1; });
+    return db.accounts.filter(function (a) { return seen[a.id] && a.status !== 'closed'; });
   }
 
   // ---------- renewals (computed, never stored) ----------
-  function renewals(db, fromMs, toMs) {
+  // nowMs (optional) is where "overdue" starts; it defaults to fromMs. A window that starts in the future must pass the real now, or every
+  // plan renewing before the window is reported overdue and none of its repeats are counted (see forecastWindow).
+  function renewals(db, fromMs, toMs, nowMs) {
     var out = [], ix = index(db);
     db.subscriptions.forEach(function (s) {
       if (['active', 'trial', 'canceling'].indexOf(s.status) < 0) return;
       var t = parseT(s.nextRenewalAt); if (t == null) return;
       var stop = parseT(s.cancelsAt), money = s.expectedRenewal || s.price || null;
       // A renewal date in the past is not rolled forward silently: it shows as "overdue" until a screenshot/transaction confirms it.
-      var p0 = vn(fromMs), dayStart = fromVN(p0.y, p0.m, p0.d);
+      var p0 = vn(nowMs == null ? fromMs : nowMs), dayStart = fromVN(p0.y, p0.m, p0.d);
       // due earlier today still counts as today's charge; earlier days are overdue until confirmed
-      if (t < dayStart) { if (stop == null || t < stop) out.push({ kind: 'overdue', sub: s, at: t, money: money }); return; }
+      if (t < dayStart) { if (stop == null || t < stop) out.push({ kind: 'overdue', sub: s, at: t, money: money, varies: s.priceVaries === true }); return; }
       var t0 = t;
       for (var n = 0; t != null && t < toMs && n < 60; n++) {
         if (stop != null && t >= stop) break;
-        out.push({ kind: 'charge', sub: s, at: t, money: money });
+        out.push({ kind: 'charge', sub: s, at: t, money: money, varies: s.priceVaries === true });
         t = nextOf(s, t0, n + 1);
       }
       if (stop != null && stop >= fromMs && stop < toMs) out.push({ kind: 'cancels', sub: s, at: stop, money: null });
@@ -295,23 +597,29 @@ var core = (function () {
       if (e != null && e >= fromMs && e < toMs) out.push({ kind: 'domain_expires', domain: d, at: e, money: d.renewalPrice || null });
       if (a != null && a >= fromMs && a < toMs) out.push({ kind: 'domain_autorenew', domain: d, at: a, money: d.renewalPrice || null });
     });
-    out.forEach(function (e) { if (e.money) { var v = toVND(db, e.money, null); e.vnd = v.vnd; e.estimated = v.estimated; } });
+    var cur = reportCurrencyOf(db);
+    out.forEach(function (e) { if (e.money) { var v = convert(db, e.money, null, cur); e.amount = v.amount; e.estimated = v.estimated || e.varies === true; } });
     return out.sort(function (x, y) { return x.at - y.at; });
   }
 
   // ---------- spend ----------
   function txnTime(t) { return parseT(t.postedAt) != null ? parseT(t.postedAt) : parseT(t.txnAt); }
-  function txnVND(db, t) {
-    if (t.chargedVND != null) return { vnd: t.chargedVND, estimated: false };
-    return toVND(db, t.original, txnTime(t));
+  // What a transaction cost in the report currency. In VND the bank's own number (chargedVND) wins; in any other currency the original
+  // amount is converted, and chargedVND (VND) only stands in when that cannot be.
+  function txnAmountTo(db, t, cur) {
+    if (cur === 'VND' && t.chargedVND != null) return { amount: t.chargedVND, currency: cur, estimated: false };
+    var r = convert(db, t.original, txnTime(t), cur);
+    if (r.amount == null && t.chargedVND != null) { var c = convert(db, { amount: t.chargedVND, currency: 'VND' }, txnTime(t), cur); if (c.amount != null) return c; }
+    return r;
   }
+  function txnAmount(db, t) { return txnAmountTo(db, t, reportCurrencyOf(db)); }
   // Money actually paid: bank transactions, plus provider invoices marked paid that no transaction covers yet
-  // (counted with fromInvoice=true so the UI can say "chưa có sao kê").
+  // (counted with fromInvoice=true so the UI can say "no statement line yet").
   var KIND_CAT = { ai: 'ai', registrar: 'domain', hosting: 'hosting', saas: 'saas', email: 'email', social: 'social' };
   // Each item also carries what the ledger filters on: provider, category, scope, domain, website, projects.
   // paymentMethodId falls back to the plan's card (pmFromPlan=true) so card totals include invoices without a bank line.
   function paidItems(db) {
-    var out = [], covered = {}, ix = index(db), webByDom = {};
+    var out = [], covered = {}, ix = index(db), webByDom = {}, cur = reportCurrencyOf(db);
     db.websites.forEach(function (w) { if (w.domainId) webByDom[w.domainId] = w; });
     function enrich(p, providerId, domainId, original, label) {
       var s = p.subscriptionId && ix.subscriptions[p.subscriptionId], d = domainId && ix.domains[domainId], w = d && webByDom[d.id];
@@ -328,14 +636,14 @@ var core = (function () {
     }
     db.transactions.forEach(function (t) {
       if (t.invoiceId) covered[t.invoiceId] = 1;
-      var v = txnVND(db, t);
-      out.push(enrich({ at: txnTime(t), vnd: v.vnd == null ? null : (t.type === 'refund' ? -v.vnd : v.vnd), estimated: v.estimated, subscriptionId: t.subscriptionId || null, scope: t.scope || null, paymentMethodId: t.paymentMethodId || null, src: t, fromInvoice: false, recon: t.recon || null },
+      var v = txnAmountTo(db, t, cur);
+      out.push(enrich({ at: txnTime(t), amount: v.amount == null ? null : (t.type === 'refund' ? -v.amount : v.amount), estimated: v.estimated, subscriptionId: t.subscriptionId || null, scope: t.scope || null, paymentMethodId: t.paymentMethodId || null, src: t, fromInvoice: false, recon: t.recon || null },
         t.providerId, t.domainId, t.original, t.merchant));
     });
     db.invoices.forEach(function (iv) {
       if (iv.status !== 'paid' || iv.transactionId || covered[iv.id]) return;
-      var at = parseT(iv.date), v = toVND(db, iv.total, at), s = iv.subscriptionId && ix.subscriptions[iv.subscriptionId];
-      out.push(enrich({ at: at, vnd: v.vnd, estimated: v.estimated, subscriptionId: iv.subscriptionId || null, scope: null, paymentMethodId: iv.paymentMethodId || null, src: iv, fromInvoice: true, recon: null },
+      var at = parseT(iv.date), v = convert(db, iv.total, at, cur), s = iv.subscriptionId && ix.subscriptions[iv.subscriptionId];
+      out.push(enrich({ at: at, amount: v.amount, estimated: v.estimated, subscriptionId: iv.subscriptionId || null, scope: null, paymentMethodId: iv.paymentMethodId || null, src: iv, fromInvoice: true, recon: null },
         iv.providerId, iv.domainId, iv.total, (s && s.name ? s.name : '') + (iv.plan && (!s || iv.plan !== s.name) ? (s ? ' · ' : '') + iv.plan : '')));
     });
     return out;
@@ -344,17 +652,26 @@ var core = (function () {
   function ledger(db, fromMs, toMs) {
     return paidItems(db).filter(function (p) { return p.at != null && (fromMs == null || p.at >= fromMs) && (toMs == null || p.at < toMs); }).sort(function (a, b) { return b.at - a.at; });
   }
+  function includePaid(total, item) {
+    if (item.amount == null) {
+      total.unknown++;
+      if (!item.fromInvoice && item.src.type === 'refund') total.partial = true;
+      return false;
+    }
+    total.estimated = total.estimated || item.estimated;
+    return true;
+  }
   // Paid money per calendar month (VN time) in [fromMs, toMs), split by a ledger field:
-  // by = 'category' | 'providerId' | 'paymentMethodId' | 'scope'. Missing key -> 'none'. filter(row) optional (the ledger page passes its facets). Rows with no VND (no fx rate) are skipped and counted in noVND.
+  // by = 'category' | 'providerId' | 'paymentMethodId' | 'scope'. Missing key -> 'none'. filter(row) optional (the ledger page passes its facets). Rows with no amount (no fx rate) are skipped and counted in noRate.
   function spendByMonth(db, fromMs, toMs, by, filter) {
     var out = [], idx = {}, p = vn(fromMs), y = p.y, m = p.m;
-    while (fromVN(y, m, 1) < toMs) { var k = y + '-' + (m < 10 ? '0' : '') + m; idx[k] = out.length; out.push({ ym: k, from: fromVN(y, m, 1), totalVND: 0, by: {}, count: 0, noVND: 0, estimated: false }); m++; if (m > 12) { m = 1; y++; } }
+    while (fromVN(y, m, 1) < toMs) { var k = y + '-' + (m < 10 ? '0' : '') + m; idx[k] = out.length; out.push({ ym: k, from: fromVN(y, m, 1), total: 0, by: {}, count: 0, noRate: 0, unknown: 0, partial: false, estimated: false }); m++; if (m > 12) { m = 1; y++; } }
     ledger(db, fromMs, toMs).forEach(function (r) {
       if (filter && !filter(r)) return;
       var q = vn(r.at), b = out[idx[q.y + '-' + (q.m < 10 ? '0' : '') + q.m]]; if (!b) return;
-      if (r.vnd == null) { b.noVND++; return; }
+      if (!includePaid(b, r)) { b.noRate++; return; }
       var key = (by === 'providerId' ? r.providerId : by === 'paymentMethodId' ? r.paymentMethodId : by === 'scope' ? r.scope : r.category) || 'none';
-      b.totalVND += r.vnd; b.by[key] = (b.by[key] || 0) + r.vnd; b.count++; b.estimated = b.estimated || r.estimated;
+      b.total += r.amount; b.by[key] = (b.by[key] || 0) + r.amount; b.count++;
     });
     return out;
   }
@@ -379,14 +696,24 @@ var core = (function () {
     });
     var selfRec = db.accounts.filter(function (a) { return a.loginEmailId && a.recoveryEmailId === a.loginEmailId; });
     if (selfRec.length) out.push({ kind: 'self_recovery', level: 'amber', n: selfRec.length, accounts: selfRec });
-    var perPm = {}, total = 0;
-    db.subscriptions.filter(liveSub).forEach(function (s) { var v = monthlyVND(db, s).vnd || 0; total += v; if (!s.paymentMethodId) return; var p = perPm[s.paymentMethodId] || (perPm[s.paymentMethodId] = { n: 0, vnd: 0 }); p.n++; p.vnd += v; });
-    db.domains.filter(liveDom).forEach(function (d) { var v = d.renewalPrice ? (toVND(db, d.renewalPrice, null).vnd || 0) / 12 : 0; total += v; if (!d.paymentMethodId) return; var p = perPm[d.paymentMethodId] || (perPm[d.paymentMethodId] = { n: 0, vnd: 0 }); p.n++; p.vnd += v; });
+    var perPm = {}, total = 0, cur = reportCurrencyOf(db);
+    function addCardCost(id, amount, estimated) {
+      total += amount;
+      if (!id) return;
+      var p = perPm[id] || (perPm[id] = { n: 0, amount: 0, estimated: false });
+      p.n++; p.amount += amount; p.estimated = p.estimated || estimated;
+    }
+    db.subscriptions.filter(liveSub).forEach(function (s) {
+      var v = monthlyCost(db, s, cur); addCardCost(s.paymentMethodId, v.amount, v.estimated);
+    });
+    db.domains.filter(liveDom).forEach(function (d) {
+      var v = convert(db, d.renewalPrice, null, cur); addCardCost(d.paymentMethodId, (v.amount || 0) / 12, v.estimated);
+    });
     db.paymentMethods.forEach(function (pm) {
       var p = perPm[pm.id]; if (!p) return;
-      var sh = total ? p.vnd / total : 0; if (sh < share && p.n < minPlans) return;
+      var sh = total ? p.amount / total : 0; if (sh < share && p.n < minPlans) return;
       var days = pm.expYear && pm.expMonth ? Math.floor((monthRange(pm.expYear, pm.expMonth).to - atMs) / DAY) : null;
-      out.push({ kind: 'card_hub', level: days != null && days <= 90 ? 'red' : 'amber', pm: pm, n: p.n, share: sh, monthlyVND: p.vnd, expiresInDays: days });
+      out.push({ kind: 'card_hub', level: days != null && days <= 90 ? 'red' : 'amber', pm: pm, n: p.n, share: sh, monthly: p.amount, estimated: p.estimated, expiresInDays: days });
     });
     var byReg = {};
     db.domains.filter(liveDom).forEach(function (d) { var k = d.registrarAccountId || ('reg:' + (d.registrarId || '?')); (byReg[k] = byReg[k] || []).push(d); });
@@ -412,14 +739,14 @@ var core = (function () {
     return String.fromCharCode(0xFEFF) + lines.join('\r\n') + '\r\n';
   }
   function spend(db, fromMs, toMs, filter) {
-    var total = 0, est = false, n = 0, fromInv = 0, unknown = 0;
+    var total = { total: 0, estimated: false, count: 0, fromInvoice: 0, unknown: 0, partial: false };
     paidItems(db).forEach(function (p) {
       if (p.at == null || p.at < fromMs || p.at >= toMs) return;
       if (filter && !filter(p)) return;
-      if (p.vnd == null) { unknown++; return; }
-      total += p.vnd; est = est || p.estimated; n++; if (p.fromInvoice) fromInv++;
+      if (!includePaid(total, p)) return;
+      total.total += p.amount; total.count++; if (p.fromInvoice) total.fromInvoice++;
     });
-    return { vnd: total, estimated: est, count: n, fromInvoice: fromInv, unknown: unknown };
+    return total;
   }
   function statementPeriod(pm, atMs) {
     var cd = pm && pm.statementCloseDay; if (!cd) return null;
@@ -428,30 +755,40 @@ var core = (function () {
     var start = addCycle(end, 'monthly', -1) + 60000;
     return { from: start, to: end + 60000 };
   }
-  function monthlyVND(db, s) {
+  // cost per month of one plan in the report currency (or in `cur`): {amount, estimated, missingFx, unknown}
+  function monthlyCost(db, s, cur) {
+    cur = cur || reportCurrencyOf(db);
     var money = s.expectedRenewal || s.price, months = monthsPerCharge(s);
     // usage / one-time / lifetime plans have no monthly cost by nature; a recurring plan without price or cycle is "unknown", not 0
     var noCost = ['usage', 'one-time', 'lifetime'].indexOf(s.cycle) >= 0;
-    if (!money || !months) return { vnd: 0, estimated: false, unknown: !noCost && !(money && money.amount === 0) };
-    var v = toVND(db, money, null); return { vnd: v.vnd == null ? 0 : v.vnd / months, estimated: v.estimated, missingFx: v.missingFx, unknown: v.vnd == null };
+    if (!money || !months) return { amount: 0, estimated: false, unknown: !noCost && !(money && money.amount === 0) };
+    var v = convert(db, money, null, cur); return { amount: v.amount == null ? 0 : v.amount / months, estimated: v.estimated || s.priceVaries === true, missingFx: v.missingFx, unknown: v.amount == null };
   }
   function recurring(db) {
-    var m = 0, est = false, unknown = 0;
-    db.subscriptions.forEach(function (s) { if (['active', 'trial'].indexOf(s.status) < 0) return; var v = monthlyVND(db, s); m += v.vnd; est = est || v.estimated; if (v.unknown) unknown++; });
+    var m = 0, est = false, unknown = 0, cur = reportCurrencyOf(db);
+    db.subscriptions.forEach(function (s) { if (['active', 'trial'].indexOf(s.status) < 0) return; var v = monthlyCost(db, s, cur); m += v.amount; est = est || v.estimated; if (v.unknown) unknown++; });
     var ix = index(db);
     db.domains.forEach(function (d) {
       if (d.status !== 'active' || d.autoRenew === false || billedByPlan(ix, d)) return;
-      var v = d.renewalPrice ? toVND(db, d.renewalPrice, null) : { vnd: null };
-      if (v.vnd == null) { unknown++; return; }
-      m += v.vnd / 12; est = est || v.estimated;
+      var v = d.renewalPrice ? convert(db, d.renewalPrice, null, cur) : { amount: null };
+      if (v.amount == null) { unknown++; return; }
+      m += v.amount / 12; est = est || v.estimated;
     });
-    return { monthlyVND: Math.round(m), annualVND: Math.round(m * 12), estimated: est, unknown: unknown };
+    return { monthly: roundTo(m, cur), annual: roundTo(m * 12, cur), currency: cur, estimated: est, unknown: unknown };
+  }
+  // Every charge and domain auto-renewal that falls inside [fromMs, toMs), repeats included, for a window that may lie in the future.
+  // Overdue plans are not rolled forward (same rule as renewals()). nowMs defaults to the clock.
+  function forecastWindow(db, fromMs, toMs, nowMs) {
+    return renewals(db, fromMs, toMs, nowMs == null ? Date.now() : nowMs).filter(function (e) {
+      return (e.kind === 'charge' || e.kind === 'domain_autorenew') && e.at >= fromMs && e.at < toMs;
+    });
   }
   function forecastMonth(db, y, mo, nowMs) {
     var r = monthRange(y, mo), actual = spend(db, r.from, Math.min(r.to, nowMs + 1));
     var up = renewals(db, Math.max(r.from, nowMs), r.to).filter(function (e) { return e.kind === 'charge' || e.kind === 'domain_autorenew'; });
-    var rest = up.reduce(function (s, e) { return s + (e.vnd || 0); }, 0), unknown = up.filter(function (e) { return e.vnd == null; }).length;
-    return { actualVND: actual.vnd, upcomingVND: rest, totalVND: actual.vnd + rest, upcoming: up, estimated: up.some(function (e) { return e.estimated; }), unknown: unknown + actual.unknown };
+    var rest = up.reduce(function (s, e) { return s + (e.amount || 0); }, 0), unknown = up.filter(function (e) { return e.amount == null; }).length;
+    return { actual: actual.total, actualUnknown: actual.unknown, rest: rest, total: actual.total + rest, upcoming: up,
+      estimated: actual.estimated || up.some(function (e) { return e.estimated; }), unknown: unknown + actual.unknown, partial: actual.partial };
   }
 
   // ---------- projects & budgets (equal split) ----------
@@ -460,53 +797,63 @@ var core = (function () {
   function billedByPlan(ix, d) { var own = d.subscriptionId && ix.subscriptions[d.subscriptionId]; return !!(own && (own.price || own.expectedRenewal)); }
   function projectCosts(db) {
     var res = {}, ix = index(db);
-    db.projects.forEach(function (p) { res[p.id] = { monthlyVND: 0, items: [] }; });
+    var cur = reportCurrencyOf(db);
+    db.projects.forEach(function (p) { res[p.id] = { monthly: 0, estimated: false, items: [] }; });
     db.subscriptions.forEach(function (s) {
       if (['active', 'trial'].indexOf(s.status) < 0 || !s.projectIds || !s.projectIds.length) return;
-      var v = monthlyVND(db, s), share = v.vnd / s.projectIds.length;
-      s.projectIds.forEach(function (pid) { if (res[pid]) { res[pid].monthlyVND += share; res[pid].items.push({ sub: s, shareVND: share, of: s.projectIds.length }); } });
+      var v = monthlyCost(db, s, cur), share = v.amount / s.projectIds.length;
+      s.projectIds.forEach(function (pid) {
+        var project = res[pid]; if (!project) return;
+        project.monthly += share; project.estimated = project.estimated || v.estimated;
+        project.items.push({ sub: s, share: share, of: s.projectIds.length });
+      });
     });
     db.domains.forEach(function (d) {
       if (!d.projectId || !res[d.projectId] || !d.renewalPrice || d.autoRenew === false || billedByPlan(ix, d)) return;
-      var v = toVND(db, d.renewalPrice, null); if (v.vnd) { res[d.projectId].monthlyVND += v.vnd / 12; res[d.projectId].items.push({ domain: d, shareVND: v.vnd / 12, of: 1 }); }
+      var v = convert(db, d.renewalPrice, null, cur), project = res[d.projectId];
+      if (v.amount) { project.monthly += v.amount / 12; project.estimated = project.estimated || v.estimated; project.items.push({ domain: d, share: v.amount / 12, of: 1 }); }
     });
     return res;
   }
+  // A budget is { id, scope, key, monthly, currency }: the limit per month in `currency` (unset: the report currency). limit = that in the
+  // report currency (null with no rate); used = spend this month in the report currency; pct = used / limit.
   function budgetStatus(db, y, mo) {
-    var r = monthRange(y, mo), items = ledger(db, r.from, r.to);
+    var r = monthRange(y, mo), items = ledger(db, r.from, r.to), cur = reportCurrencyOf(db);
     return (db.settings.budgets || []).map(function (b) {
-      var used = 0;
+      var used = 0, raw = b.monthly != null ? b.monthly : b.monthlyVND, bc = b.monthly != null ? b.currency : 'VND';
+      var limit = convert(db, { amount: raw, currency: bc || cur }, null, cur);
+      var result = { budget: b, limit: limit.amount, estimated: limit.estimated, partial: false, unknown: 0 };
       items.forEach(function (p) {
-        if (p.vnd == null) return;
-        var v = p.vnd;
-        if (b.scope === 'category' && p.category === b.key) used += v;
-        if (b.scope === 'scope' && p.scope === b.key) used += v;
-        if (b.scope === 'project' && p.projectIds.indexOf(b.key) >= 0) used += v / p.projectIds.length;
+        var matches = (b.scope === 'category' && p.category === b.key) || (b.scope === 'scope' && p.scope === b.key) ||
+          (b.scope === 'project' && p.projectIds.indexOf(b.key) >= 0);
+        if (matches && includePaid(result, p)) used += p.amount / (b.scope === 'project' ? p.projectIds.length : 1);
       });
-      return { budget: b, usedVND: Math.round(used), pct: b.monthlyVND ? Math.round(used * 100 / b.monthlyVND) : null };
+      result.used = roundTo(used, cur);
+      result.pct = result.limit ? Math.round(used * 100 / result.limit) : null;
+      return result;
     });
   }
 
   // ---------- reconciliation (suggest only; owner confirms) ----------
   function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
   function matchCandidates(db, t) {
-    var ix = index(db), at = txnTime(t), v = txnVND(db, t).vnd, out = [];
+    var ix = index(db), at = txnTime(t), cur = reportCurrencyOf(db), v = txnAmountTo(db, t, cur).amount, out = [];
     db.subscriptions.forEach(function (s) {
       var score = 0, why = [], prov = ix.providers[s.providerId];
       var names = [prov && prov.name].concat((prov && prov.merchantAliases) || []).filter(Boolean).map(norm);
       var md = norm(t.merchant);
-      if (md && names.some(function (n) { return n && (md.indexOf(n) >= 0 || n.indexOf(md) >= 0); })) { score += 35; why.push('tên merchant'); }
-      if (t.paymentMethodId && s.paymentMethodId === t.paymentMethodId) { score += 20; why.push('cùng thẻ'); }
+      if (md && names.some(function (n) { return n && (md.indexOf(n) >= 0 || n.indexOf(md) >= 0); })) { score += 35; why.push('merchant'); }
+      if (t.paymentMethodId && s.paymentMethodId === t.paymentMethodId) { score += 20; why.push('same_card'); }
       var exp = s.expectedRenewal || s.price;
       if (exp && v != null) {
-        if (t.original && t.original.currency === exp.currency && Math.abs(t.original.amount - exp.amount) < 0.01) { score += 25; why.push('đúng số tiền gốc'); }
-        else { var ev = toVND(db, exp, at).vnd; if (ev && Math.abs(v - ev) / ev <= 0.06) { score += 15; why.push('số VND lệch ≤6%'); } else if (ev) why.push('lệch số tiền'); }
+        if (t.original && t.original.currency === exp.currency && Math.abs(t.original.amount - exp.amount) < 0.01) { score += 25; why.push('orig_amount'); }
+        else { var ev = convert(db, exp, at, cur).amount; if (ev && Math.abs(v - ev) / ev <= 0.06) { score += 15; why.push('amount_close'); } else if (ev) why.push('amount_off'); }
       }
       var nr = parseT(s.nextRenewalAt);
       if (nr != null && at != null && s.cycle && PER_YEAR[s.cycle]) {
         var best = Infinity, x = nr;
         for (var n = -13; n <= 1; n++) { var c = addCycle(nr, s.cycle, n); if (c != null) best = Math.min(best, Math.abs(c - at)); }
-        if (best <= 3 * DAY) { score += 20; why.push('đúng ngày gia hạn ±3 ngày'); }
+        if (best <= 3 * DAY) { score += 20; why.push('renewal_date'); }
       }
       if (score >= 35) out.push({ sub: s, score: Math.min(score, 100), why: why });
     });
@@ -538,10 +885,10 @@ var core = (function () {
         if (m.status === 'superseded') return;
         if (c === 'subscriptions' && ['canceled', 'canceling', 'expired'].indexOf(r.status) >= 0) return;
         if (c === 'domains' && ['closed', 'expired'].indexOf(r.status) >= 0) return; // a dropped domain charges nothing more
-        if (m.status !== 'verified') reasons.push({ kind: 'record', status: m.status || 'unverified', text: m.status === 'inferred' ? 'suy luận' : 'chưa xác minh' });
-        Object.keys(m.fields || {}).forEach(function (f) { var st = m.fields[f].status; if (st !== 'verified' && !QUEUE_IGNORE_FIELDS[f] && !(QUEUE_IGNORE_BY[c] && QUEUE_IGNORE_BY[c][f]) && (st !== 'inferred' || (c === 'subscriptions' && QUEUE_MONEY_FIELDS[f]))) reasons.push({ kind: 'field', field: f, status: st, text: f + ': ' + (st === 'inferred' ? 'suy luận' : 'chưa xác minh') }); });
-        if (m.status === 'verified' && m.verifiedAt && nowMs - parseT(m.verifiedAt) > stale) reasons.push({ kind: 'stale', text: 'quá ' + (db.settings.staleDays || 45) + ' ngày chưa kiểm lại' });
-        if (c === 'transactions' && ['unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected'].indexOf(r.recon) >= 0) reasons.push({ kind: 'recon', status: r.recon, text: 'đối soát: ' + r.recon });
+        if (m.status !== 'verified') reasons.push({ kind: 'record', status: m.status || 'unverified' });
+        Object.keys(m.fields || {}).forEach(function (f) { var st = m.fields[f].status; if (st !== 'verified' && !QUEUE_IGNORE_FIELDS[f] && !(QUEUE_IGNORE_BY[c] && QUEUE_IGNORE_BY[c][f]) && (st !== 'inferred' || (c === 'subscriptions' && QUEUE_MONEY_FIELDS[f]))) reasons.push({ kind: 'field', field: f, status: st }); });
+        if (m.status === 'verified' && m.verifiedAt && nowMs - parseT(m.verifiedAt) > stale) reasons.push({ kind: 'stale', days: db.settings.staleDays || 45 });
+        if (c === 'transactions' && ['unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected'].indexOf(r.recon) >= 0) reasons.push({ kind: 'recon', status: r.recon });
         if (reasons.length) out.push({ c: c, rec: r, reasons: reasons });
       });
     });
@@ -569,102 +916,108 @@ var core = (function () {
     if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return m[0];
     return null;
   }
-  // profile: {id, bank, delimiter, decimal, dateFormat, skipRows, cols:{date, posted, merchant, amount, debit, credit, currency, ref}, paymentMethodId}
+  // profile: {id, bank, delimiter, decimal, dateFormat, skipRows, sign, cols:{date, posted, merchant, amount, debit, credit, currency, ref}, paymentMethodId}
+  // sign (only for a single `amount` column): 'debit-positive' (a charge is +, a negative row is a refund), 'debit-negative' (a charge is -,
+  // a positive row is money coming in, so it is skipped), or 'auto' (the default): debit-negative when negative rows outnumber positive ones
+  // (at least two of them), else debit-positive. With separate debit and credit columns the sign is not used.
+  // Returns { ops, skipped (line numbers, as before), skippedReasons: [{line, reason: 'unreadable' | 'income'}], sign (the one used, or null) }.
+  function csvSign(profile, amts) {
+    var want = profile.sign || 'auto';
+    if (want === 'debit-negative' || want === 'debit-positive') return want;
+    var neg = 0, pos = 0; amts.forEach(function (a) { if (a < 0) neg++; else if (a > 0) pos++; });
+    return neg >= 2 && neg > pos ? 'debit-negative' : 'debit-positive';
+  }
   function csvToOps(db, text, profile, evId) {
-    var rows = parseCSV(text, profile.delimiter).slice(profile.skipRows || 1), ops = [], col = profile.cols, skipped = [];
-    var existing = {}; db.transactions.forEach(function (t) { if (t.importKey) existing[t.importKey] = 1; });
+    var skip = profile.skipRows ?? 1; // 0 = a file without a header row
+    var rows = parseCSV(text, profile.delimiter).slice(skip), ops = [], col = profile.cols, skipped = [], reasons = [];
+    var existing = {}, seen = {}; db.transactions.forEach(function (t) { if (t.importKey) existing[t.importKey] = 1; });
+    var single = col.amount != null;
+    function line(r, k) { return col[k] == null ? null : r[col[k]]; }
+    function amountOf(r) { return single ? num(line(r, 'amount'), profile.decimal) : (num(line(r, 'debit'), profile.decimal) || -(num(line(r, 'credit'), profile.decimal) || 0)); }
+    var sign = single ? csvSign(profile, rows.filter(function (r) { return csvDate(line(r, 'date'), profile.dateFormat); }).map(amountOf).filter(function (a) { return a != null; })) : null;
     rows.forEach(function (r, i) {
-      function g(k) { return col[k] == null ? null : r[col[k]]; }
+      function g(k) { return line(r, k); }
       var date = csvDate(g('date'), profile.dateFormat), posted = csvDate(g('posted'), profile.dateFormat) || date;
-      var amt = col.amount != null ? num(g('amount'), profile.decimal) : (num(g('debit'), profile.decimal) || -(num(g('credit'), profile.decimal) || 0));
-      if (!date || amt == null || amt === 0) { skipped.push(i + (profile.skipRows || 1) + 1); return; }
-      var key = [profile.id, date, g('merchant'), amt, g('ref') || ''].join('|');
+      var raw = amountOf(r);
+      if (!date || raw == null || raw === 0) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: 'unreadable' }); return; }
+      if (sign === 'debit-negative' && raw > 0) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: 'income' }); return; }
+      var amt = sign === 'debit-negative' ? -raw : raw; // from here on: positive = charge, negative = refund
+      var key = [profile.id, date, g('merchant'), raw, g('ref') || ''].join('|');
+      // Two identical rows in one file are two real charges: the second, third... get an occurrence number in their key. Importing the same file again
+      // finds every key and adds nothing; the first row keeps the key it always had.
+      seen[key] = (seen[key] || 0) + 1;
+      if (seen[key] > 1) key = key + '|#' + seen[key];
       if (existing[key]) return; existing[key] = 1;
-      var type = amt < 0 ? 'refund' : 'charge', cur = (g('currency') || 'VND').trim().toUpperCase();
+      var type = amt < 0 ? 'refund' : 'charge', cur = ((g('currency') || '').trim() || (profile.currency || '').trim() || 'VND').toUpperCase();
       var id = 'txn_' + date.replace(/-/g, '') + '_' + Math.abs(hash(key)).toString(36);
       var set = { type: type, txnAt: date, postedAt: posted, merchant: (g('merchant') || '').trim(), original: { amount: Math.abs(amt), currency: cur },
         chargedVND: cur === 'VND' ? Math.abs(amt) : null, paymentMethodId: profile.paymentMethodId || null, recon: 'unmatched', bankRef: g('ref') || null, importKey: key };
       ops.push({ op: 'upsert', c: 'transactions', id: id, set: set, status: 'verified', ev: evId ? [evId] : [], note: 'import CSV ' + profile.id });
     });
-    return { ops: ops, skipped: skipped };
+    return { ops: ops, skipped: skipped, skippedReasons: reasons, sign: sign };
   }
   function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; } return h; }
 
-  // ---------- Vietnamese labels (shared by UI, CLI export and CSV) ----------
-  var L = {
-    sub: { active: 'Đang dùng', trial: 'Dùng thử', canceling: 'Sắp hủy', canceled: 'Đã hủy', paused: 'Tạm dừng', expired: 'Hết hạn', unknown: 'Chưa rõ' },
-    acct: { active: 'Đang hoạt động', restricted: 'Bị hạn chế', suspended: 'Bị khóa', recovering: 'Đang khôi phục', closed: 'Đã đóng', unknown: 'Chưa rõ' },
-    proj: { active: 'Đang chạy', building: 'Đang làm', paused: 'Tạm dừng', closed: 'Đã đóng' },
-    recon: { matched: 'Đã khớp', unmatched: 'Chưa khớp', possible: 'Có thể khớp', amount_mismatch: 'Lệch số tiền', duplicate_suspected: 'Nghi trùng', disputed: 'Đang khiếu nại', partially_refunded: 'Hoàn một phần', refunded: 'Đã hoàn' },
-    meta: { verified: 'Đã xác minh', unverified: 'Chưa xác minh', inferred: 'Suy luận', superseded: 'Đã thay' },
-    cl: { ready: 'Dùng được ngay', low: 'Gần hết', limited: 'Hết hạn mức', likely_reset: 'Cần ảnh mới', no_pct: 'Chưa biết %', no_data: 'Chưa có dữ liệu' },
-    cycle: { monthly: 'tháng', quarterly: 'quý', yearly: 'năm', term: 'kỳ trả trước', weekly: 'tuần', usage: 'theo mức dùng', 'one-time': 'một lần', lifetime: 'trọn đời' },
-    cat: { ai: 'AI', domain: 'Domain', hosting: 'Hosting', 'wp-license': 'WordPress', saas: 'SaaS', social: 'Mạng xã hội', email: 'Email', other: 'Khác' },
-    scope: { business: 'Công việc', personal: 'Cá nhân' },
-    twoFA: { on: 'Bật', off: 'Tắt', unknown: 'Chưa rõ' },
-    inv: { paid: 'Đã trả', due: 'Chờ trả', failed: 'Lỗi', refunded: 'Đã hoàn', void: 'Hủy', unknown: 'Chưa rõ' },
-    type: { charge: 'Trừ tiền', refund: 'Hoàn tiền', fee: 'Phí' },
-    dom: { active: 'Đang dùng', expired: 'Hết hạn', transferring: 'Đang chuyển', parked: 'Để không', closed: 'Đã bỏ', unknown: 'Chưa rõ' },
-    kind: { ai: 'AI', social: 'Mạng xã hội', registrar: 'Nhà đăng ký domain', hosting: 'Hosting', saas: 'SaaS', bank: 'Ngân hàng', payment: 'Thanh toán', email: 'Email', affiliate: 'Affiliate', ads: 'Quảng cáo', analytics: 'Analytics', webmaster: 'Webmaster', cms: 'CMS', other: 'Khác' }
-  };
-  var COLL_NAME = { providers: 'Nhà cung cấp', projects: 'Dự án', emails: 'Email', accounts: 'Tài khoản', paymentMethods: 'Thẻ', subscriptions: 'Gói dịch vụ', transactions: 'Giao dịch', invoices: 'Hóa đơn', domains: 'Domain', websites: 'Website', hostings: 'Hosting', usageObs: 'Quan sát usage', evidence: 'Bằng chứng' };
-  // ---------- CSV export columns (one copy: UI "Xuất CSV" and `stacktally export`) ----------
+  // ---------- CSV export columns (one copy: the UI export and `stacktally export`) ----------
+  // t(key) turns a header or label key (csv.*, l.<group>.<code>) into text in the caller's language; the core holds codes only.
   // view: ledger (rows from ledger()) | subscriptions | domains | accounts | websites (rows = records)
-  function exportCols(db, view) {
-    var ix = index(db);
+  function exportCols(db, view, t) {
+    var ix = index(db), T = typeof t === 'function' ? t : function (k) { return k; };
+    function lab(g, code) { if (code == null || code === '') return ''; var k = 'l.' + g + '.' + code, v = T(k); return v === k ? String(code) : v; }
     function nm(c, id) { var r = id && ix[c][id]; return r ? (r.name || r.label || r.address || r.handle || r.id) : ''; }
     function d(ms) { return ms == null ? '' : dayKey(ms); }
     function amt(m) { return m && m.amount != null ? m.amount : null; }
-    function cur(m) { return m ? m.currency || 'VND' : ''; }
-    function vnd(m, at) { return m ? toVND(db, m, at == null ? null : at).vnd : null; }
-    function ms(r) { return (r._meta && L.meta[r._meta.status]) || ''; }
-    function dec(r) { return r.renewDecision ? (r.renewDecision.value === 'keep' ? 'Giữ' : 'Bỏ') + ' (' + r.renewDecision.for + ')' : ''; }
+    var rc = reportCurrencyOf(db), CP = { cur: rc };
+    function cur(m) { return m ? m.currency || rc : ''; }
+    function rep(m, at) { return m ? convert(db, m, at == null ? null : at, rc).amount : null; }
+    function ms(r) { return r._meta ? lab('meta', r._meta.status) : ''; }
+    function dec(r) { return r.renewDecision ? T(r.renewDecision.value === 'keep' ? 'csv.keep' : 'csv.drop') + ' (' + r.renewDecision.for + ')' : ''; }
     var C = {
       ledger: [
-        { h: 'Ngày', v: function (p) { return d(p.at); } }, { h: 'Nhà cung cấp', v: function (p) { return nm('providers', p.providerId); } },
-        { h: 'Nội dung', v: function (p) { return p.label; } }, { h: 'Nhóm', v: function (p) { return L.cat[p.category] || p.category || ''; } },
-        { h: 'Công việc/Cá nhân', v: function (p) { return L.scope[p.scope] || ''; } }, { h: 'Website', v: function (p) { return nm('websites', p.websiteId); } },
-        { h: 'Dự án', v: function (p) { return p.projectIds.map(function (x) { return nm('projects', x); }).join('; '); } },
-        { h: 'Thẻ', v: function (p) { return nm('paymentMethods', p.paymentMethodId) + (p.pmFromPlan ? ' (theo gói)' : ''); } },
-        { h: 'Số gốc', v: function (p) { return amt(p.original); } }, { h: 'Tiền tệ', v: function (p) { return cur(p.original); } },
-        { h: 'VND', v: function (p) { return p.vnd; } }, { h: 'VND ước theo tỷ giá', v: function (p) { return p.estimated ? 'có' : ''; } },
-        { h: 'Nguồn', v: function (p) { return p.fromInvoice ? 'hóa đơn (chưa có sao kê)' : 'sao kê ngân hàng'; } },
-        { h: 'Số hóa đơn', v: function (p) { return p.fromInvoice ? p.src.number || '' : (p.src.invoiceId && ix.invoices[p.src.invoiceId] ? ix.invoices[p.src.invoiceId].number || '' : ''); } },
-        { h: 'Đối soát', v: function (p) { return p.recon ? L.recon[p.recon] || p.recon : ''; } }],
+        { h: T('csv.date'), v: function (p) { return d(p.at); } }, { h: T('csv.provider'), v: function (p) { return nm('providers', p.providerId); } },
+        { h: T('csv.content'), v: function (p) { return p.label; } }, { h: T('csv.category'), v: function (p) { return lab('cat', p.category); } },
+        { h: T('csv.scope'), v: function (p) { return lab('scope', p.scope); } }, { h: T('csv.website'), v: function (p) { return nm('websites', p.websiteId); } },
+        { h: T('csv.project'), v: function (p) { return p.projectIds.map(function (x) { return nm('projects', x); }).join('; '); } },
+        { h: T('csv.card'), v: function (p) { return nm('paymentMethods', p.paymentMethodId) + (p.pmFromPlan ? ' (' + T('csv.by_plan') + ')' : ''); } },
+        { h: T('csv.original'), v: function (p) { return amt(p.original); } }, { h: T('csv.currency'), v: function (p) { return cur(p.original); } },
+        { h: T('csv.amount', CP), v: function (p) { return p.amount; } }, { h: T('csv.amount_estimated', CP), v: function (p) { return p.estimated ? T('csv.yes') : ''; } },
+        { h: T('csv.source'), v: function (p) { return T(p.fromInvoice ? 'csv.src_invoice' : 'csv.src_statement'); } },
+        { h: T('csv.invoice_no'), v: function (p) { return p.fromInvoice ? p.src.number || '' : (p.src.invoiceId && ix.invoices[p.src.invoiceId] ? ix.invoices[p.src.invoiceId].number || '' : ''); } },
+        { h: T('csv.recon'), v: function (p) { return lab('recon', p.recon); } }],
       subscriptions: [
-        { h: 'Gói', v: function (s) { return s.name; } }, { h: 'Nhà cung cấp', v: function (s) { return nm('providers', s.providerId); } },
-        { h: 'Tài khoản', v: function (s) { var a = ix.accounts[s.accountId]; return a ? (a.loginEmailId && ix.emails[a.loginEmailId] ? ix.emails[a.loginEmailId].address : a.handle || a.id) : ''; } },
-        { h: 'Nhóm', v: function (s) { return L.cat[s.category] || ''; } }, { h: 'Trạng thái', v: function (s) { return L.sub[s.status] || s.status; } },
-        { h: 'Chu kỳ', v: function (s) { return s.cycle === 'term' ? s.termMonths + ' tháng' : L.cycle[s.cycle] || ''; } }, { h: 'Gia hạn', v: function (s) { return s.nextRenewalAt ? String(s.nextRenewalAt).slice(0, 10) : ''; } },
-        { h: 'Giá', v: function (s) { return amt(s.expectedRenewal || s.price); } }, { h: 'Tiền tệ', v: function (s) { return cur(s.expectedRenewal || s.price); } },
-        { h: 'VND/tháng', v: function (s) { var v = monthlyVND(db, s).vnd; return v ? Math.round(v) : null; } },
-        { h: 'Thẻ', v: function (s) { return nm('paymentMethods', s.paymentMethodId); } }, { h: 'Công việc/Cá nhân', v: function (s) { return L.scope[s.scope] || ''; } },
-        { h: 'Quyết định gia hạn', v: dec }, { h: 'Dữ liệu', v: ms }],
+        { h: T('csv.plan'), v: function (s) { return s.name; } }, { h: T('csv.provider'), v: function (s) { return nm('providers', s.providerId); } },
+        { h: T('csv.account'), v: function (s) { var a = ix.accounts[s.accountId]; return a ? (a.loginEmailId && ix.emails[a.loginEmailId] ? ix.emails[a.loginEmailId].address : a.handle || a.id) : ''; } },
+        { h: T('csv.category'), v: function (s) { return lab('cat', s.category); } }, { h: T('csv.status'), v: function (s) { return lab('sub', s.status); } },
+        { h: T('csv.cycle'), v: function (s) { return s.cycle === 'term' ? T('csv.months', { n: s.termMonths }) : lab('cycle', s.cycle); } }, { h: T('csv.renewal'), v: function (s) { return s.nextRenewalAt ? String(s.nextRenewalAt).slice(0, 10) : ''; } },
+        { h: T('csv.price'), v: function (s) { return amt(s.expectedRenewal || s.price); } }, { h: T('csv.currency'), v: function (s) { return cur(s.expectedRenewal || s.price); } },
+        { h: T('csv.amount_month', CP), v: function (s) { var v = monthlyCost(db, s, rc).amount; return v ? roundTo(v, rc) : null; } },
+        { h: T('csv.card'), v: function (s) { return nm('paymentMethods', s.paymentMethodId); } }, { h: T('csv.scope'), v: function (s) { return lab('scope', s.scope); } },
+        { h: T('csv.decision'), v: dec }, { h: T('csv.data'), v: ms }],
       domains: [
-        { h: 'Domain', v: function (x) { return x.name; } }, { h: 'Nhà đăng ký', v: function (x) { return nm('providers', x.registrarId); } },
-        { h: 'Tài khoản', v: function (x) { return nm('accounts', x.registrarAccountId); } }, { h: 'Hết hạn', v: function (x) { return x.expiresAt ? String(x.expiresAt).slice(0, 10) : ''; } },
-        { h: 'Tự gia hạn', v: function (x) { return x.autoRenew === true ? 'Bật' : x.autoRenew === false ? 'Tắt' : 'Chưa rõ'; } }, { h: 'Ngày tự gia hạn', v: function (x) { return x.autoRenewAt ? String(x.autoRenewAt).slice(0, 10) : ''; } },
-        { h: 'Giá gia hạn', v: function (x) { return amt(x.renewalPrice); } }, { h: 'Tiền tệ', v: function (x) { return cur(x.renewalPrice); } }, { h: 'VND', v: function (x) { return vnd(x.renewalPrice); } },
-        { h: 'Thẻ', v: function (x) { return nm('paymentMethods', x.paymentMethodId); } },
-        { h: 'Website', v: function (x) { var w = db.websites.find(function (w) { return w.domainId === x.id; }); return w ? w.name : ''; } },
-        { h: 'Quyết định gia hạn', v: dec }, { h: 'Dữ liệu', v: ms }],
+        { h: T('csv.domain'), v: function (x) { return x.name; } }, { h: T('csv.registrar'), v: function (x) { return nm('providers', x.registrarId); } },
+        { h: T('csv.account'), v: function (x) { return nm('accounts', x.registrarAccountId); } }, { h: T('csv.expires'), v: function (x) { return x.expiresAt ? String(x.expiresAt).slice(0, 10) : ''; } },
+        { h: T('csv.autorenew'), v: function (x) { return lab('twoFA', x.autoRenew === true ? 'on' : x.autoRenew === false ? 'off' : 'unknown'); } }, { h: T('csv.autorenew_at'), v: function (x) { return x.autoRenewAt ? String(x.autoRenewAt).slice(0, 10) : ''; } },
+        { h: T('csv.renew_price'), v: function (x) { return amt(x.renewalPrice); } }, { h: T('csv.currency'), v: function (x) { return cur(x.renewalPrice); } }, { h: T('csv.amount', CP), v: function (x) { return rep(x.renewalPrice); } },
+        { h: T('csv.card'), v: function (x) { return nm('paymentMethods', x.paymentMethodId); } },
+        { h: T('csv.website'), v: function (x) { var w = db.websites.find(function (w) { return w.domainId === x.id; }); return w ? w.name : ''; } },
+        { h: T('csv.decision'), v: dec }, { h: T('csv.data'), v: ms }],
       accounts: [
-        { h: 'Tài khoản', v: function (a) { return a.handle || ''; } }, { h: 'Nền tảng', v: function (a) { return a.platform || nm('providers', a.providerId); } },
-        { h: 'Email đăng nhập', v: function (a) { return nm('emails', a.loginEmailId); } }, { h: 'Trạng thái', v: function (a) { return L.acct[a.status] || ''; } },
-        { h: '2FA', v: function (a) { return L.twoFA[a.twoFA] || ''; } }, { h: 'Dự án', v: function (a) { return (a.projectIds || []).map(function (x) { return nm('projects', x); }).join('; '); } },
-        { h: 'Trang', v: function (a) { return a.profileUrl || ''; } }, { h: 'Dữ liệu', v: ms }],
+        { h: T('csv.account'), v: function (a) { return a.handle || ''; } }, { h: T('csv.platform'), v: function (a) { return a.platform || nm('providers', a.providerId); } },
+        { h: T('csv.login_email'), v: function (a) { return nm('emails', a.loginEmailId); } }, { h: T('csv.status'), v: function (a) { return lab('acct', a.status); } },
+        { h: T('csv.twofa'), v: function (a) { return lab('twoFA', a.twoFA); } }, { h: T('csv.project'), v: function (a) { return (a.projectIds || []).map(function (x) { return nm('projects', x); }).join('; '); } },
+        { h: T('csv.page'), v: function (a) { return a.profileUrl || ''; } }, { h: T('csv.data'), v: ms }],
       websites: [
-        { h: 'Website', v: function (w) { return w.name; } }, { h: 'Domain', v: function (w) { return nm('domains', w.domainId); } },
-        { h: 'Hosting', v: function (w) { return nm('hostings', w.hostingId); } }, { h: 'CMS', v: function (w) { return w.cms || ''; } },
-        { h: 'Dự án', v: function (w) { return nm('projects', w.projectId); } }, { h: 'Trạng thái', v: function (w) { return L.proj[w.status] || ''; } }]
+        { h: T('csv.website'), v: function (w) { return w.name; } }, { h: T('csv.domain'), v: function (w) { return nm('domains', w.domainId); } },
+        { h: T('csv.hosting'), v: function (w) { return nm('hostings', w.hostingId); } }, { h: T('csv.cms'), v: function (w) { return w.cms || ''; } },
+        { h: T('csv.project'), v: function (w) { return nm('projects', w.projectId); } }, { h: T('csv.status'), v: function (w) { return lab('proj', w.status); } }]
     };
     return C[view] || null;
   }
 
   // ---------- savings hints ----------
-  // kind: closed_projects | no_website | price_up | unknown_status. Each item: {kind, sub|domain, why, monthlyVND}
+  // kind: closed_projects | no_website | price_up | unknown_status. Each item: {kind, sub|domain, params?, monthly} (monthly in the report currency); the UI writes the sentence from kind + params.
   function savingsHints(db) {
-    var ix = index(db), out = [], hasWeb = {}, last = {};
+    var ix = index(db), out = [], hasWeb = {}, last = {}, cur = reportCurrencyOf(db);
     db.websites.forEach(function (w) { if (w.domainId && w.status !== 'closed') hasWeb[w.domainId] = 1; });
     // last amount actually paid per plan / per domain, in the original currency
     paidItems(db).forEach(function (p) {
@@ -673,23 +1026,22 @@ var core = (function () {
     });
     function priceUp(k, next) { var l = last[k]; return l && next && next.amount && l.money.currency === next.currency && l.money.amount > 0 && next.amount >= l.money.amount * 1.2 ? l : null; }
     db.subscriptions.forEach(function (s) {
-      var live = ['active', 'trial'].indexOf(s.status) >= 0, mv = monthlyVND(db, s).vnd;
+      var live = ['active', 'trial'].indexOf(s.status) >= 0, mv = monthlyCost(db, s, cur).amount;
       var ps = (s.projectIds || []).map(function (p) { return ix.projects[p]; }).filter(Boolean);
-      if (live && ps.length && ps.every(function (p) { return p.status === 'paused' || p.status === 'closed'; })) out.push({ kind: 'closed_projects', sub: s, why: 'mọi dự án dùng gói này đã tạm dừng/đóng', monthlyVND: mv });
+      if (live && ps.length && ps.every(function (p) { return p.status === 'paused' || p.status === 'closed'; })) out.push({ kind: 'closed_projects', sub: s, monthly: mv });
       var l = live && priceUp('sub:' + s.id, s.expectedRenewal || s.price);
-      if (l) out.push({ kind: 'price_up', sub: s, why: 'lần gia hạn tới ' + fmtMoneyPlain(s.expectedRenewal || s.price) + ', lần trước chỉ trả ' + fmtMoneyPlain(l.money), monthlyVND: mv });
-      if (s.status === 'unknown' && (s.expectedRenewal || s.price)) out.push({ kind: 'unknown_status', sub: s, why: 'chưa biết còn chạy không; nếu còn thì vẫn bị trừ ' + fmtMoneyPlain(s.expectedRenewal || s.price), monthlyVND: mv });
+      if (l) out.push({ kind: 'price_up', sub: s, params: { next: s.expectedRenewal || s.price, last: l.money }, monthly: mv });
+      if (s.status === 'unknown' && (s.expectedRenewal || s.price)) out.push({ kind: 'unknown_status', sub: s, params: { next: s.expectedRenewal || s.price }, monthly: mv });
     });
     db.domains.forEach(function (d) {
       if (d.status !== 'active' || d.autoRenew === false) return;
-      var v = d.renewalPrice ? toVND(db, d.renewalPrice, null).vnd : null;
-      if (!hasWeb[d.id] && !d.projectId) out.push({ kind: 'no_website', domain: d, why: 'chưa có website, chưa gắn dự án', monthlyVND: v ? v / 12 : null });
+      var v = d.renewalPrice ? convert(db, d.renewalPrice, null, cur).amount : null;
+      if (!hasWeb[d.id] && !d.projectId) out.push({ kind: 'no_website', domain: d, monthly: v ? v / 12 : null });
       var l = priceUp('dom:' + d.id, d.renewalPrice);
-      if (l) out.push({ kind: 'price_up', domain: d, why: 'gia hạn ' + fmtMoneyPlain(d.renewalPrice) + ', lần trước chỉ trả ' + fmtMoneyPlain(l.money), monthlyVND: v ? v / 12 : null });
+      if (l) out.push({ kind: 'price_up', domain: d, params: { next: d.renewalPrice, last: l.money }, monthly: v ? v / 12 : null });
     });
     return out;
   }
-  function fmtMoneyPlain(m) { return m ? (m.currency === 'VND' ? Math.round(m.amount).toLocaleString('vi-VN') + 'đ' : (m.currency === 'USD' ? '$' : m.currency + ' ') + m.amount) : '—'; }
 
   // ---------- renewal decisions ----------
   // renewDecision {value: 'keep'|'drop', for: 'YYYY-MM-DD'} holds for that one renewal date only; the next date asks again.
@@ -704,7 +1056,7 @@ var core = (function () {
       seen[key] = 1;
       var when = dayKey(e.at), dec = rec.renewDecision && rec.renewDecision.for === when ? rec.renewDecision.value : null;
       var auto = e.sub ? e.sub.autoRenew !== false : e.kind === 'domain_autorenew' || e.domain.autoRenew === true;
-      var item = { c: c, rec: rec, at: e.at, when: when, money: e.money, vnd: e.vnd, autoRenew: auto, decision: dec };
+      var item = { c: c, rec: rec, at: e.at, when: when, money: e.money, amount: e.amount, autoRenew: auto, decision: dec };
       if (!dec) pending.push(item);
       else if (dec === 'drop' && auto) todos.push(Object.assign({ todo: 'turn_off' }, item));
       else if (dec === 'keep' && !auto) todos.push(Object.assign({ todo: 'renew_manually' }, item));
@@ -739,10 +1091,10 @@ var core = (function () {
 
   return { SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
-    fxRate: fxRate, fxInfo: fxInfo, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnVND: txnVND, txnTime: txnTime,
-    statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyVND: monthlyVND, recurring: recurring, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
+    fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
+    statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
-    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, L: L, COLL_NAME: COLL_NAME, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
+    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();
 
 export { core };

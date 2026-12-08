@@ -24,7 +24,7 @@ function seed() {
 test('seed is valid, revision bumps once per apply, audit written', () => {
   const db = seed();
   const v = core.validate(db);
-  assert.equal(v.ok, true, v.errors.join('\n'));
+  assert.equal(v.ok, true, v.errors.map((e) => JSON.stringify(e)).join('\n'));
   assert.equal(db.meta.revision, 1);
   assert.ok(db.audit.length >= 9);
   assert.equal(db.accounts[0]._meta.status, 'verified');
@@ -38,11 +38,12 @@ test('validate catches broken refs, bad last4 and secrets', () => {
   db.accounts[0].note = 'card 4111 1111 1111 1111';
   const v = core.validate(db);
   assert.equal(v.ok, false);
-  const all = v.errors.join('\n');
-  assert.match(all, /pm_missing/);
-  assert.match(all, /last4/);
-  assert.match(all, /password/);
-  assert.match(all, /số thẻ/);
+  const has = (code, test) => v.errors.some((e) => e.code === code && test(e));
+  assert.ok(has('dangling_ref', (e) => e.params.value === 'pm_missing'));
+  assert.ok(has('bad_last4', (e) => /paymentMethods/.test(e.at)));
+  assert.ok(has('secret_key', (e) => /password$/.test(e.at)));
+  assert.ok(has('secret_value', (e) => e.params.what === 'card'));
+  assert.ok(v.errors.every((e) => core.ERROR_CODES.includes(e.code)), 'every code is listed in ERROR_CODES');
 });
 
 test('weekly reset: pending before the reset, likely_reset after, never guessed from billing', () => {
@@ -64,7 +65,7 @@ test('renewals: monthly repeat, overdue not rolled forward, cancel stops charges
   const now = T('2026-12-06T09:00:00+07:00');
   const r = core.renewals(db, now, now + 60 * core.DAY).filter((e) => e.sub);
   assert.equal(JSON.stringify(r.map((e) => core.isoVN(e.at).slice(0, 10))), JSON.stringify(['2026-12-17', '2027-01-17']));
-  assert.equal(r[0].vnd, 2600000);
+  assert.equal(r[0].amount, 2600000);
   assert.equal(r[0].estimated, true);
   const late = core.renewals(db, T('2026-12-20'), T('2027-01-01')).filter((e) => e.sub);
   assert.equal(late[0].kind, 'overdue');
@@ -85,20 +86,20 @@ test('actual spend, forecast and annualized stay separate', () => {
     { op: 'upsert', c: 'transactions', id: 'txn_2', set: { type: 'refund', postedAt: '2026-12-03', merchant: 'X', chargedVND: 200000, recon: 'unmatched' } },
   ], 't', T('2026-12-06')).db;
   const m = core.monthRange(2026, 12);
-  assert.equal(core.spend(db, m.from, m.to).vnd, 2500000);
+  assert.equal(core.spend(db, m.from, m.to).total, 2500000);
   const f = core.forecastMonth(db, 2026, 12, T('2026-12-06T09:00:00+07:00'));
-  assert.equal(f.actualVND, 2500000);
-  assert.equal(f.upcomingVND, 2600000);
-  assert.equal(f.totalVND, 5100000);
+  assert.equal(f.actual, 2500000);
+  assert.equal(f.rest, 2600000);
+  assert.equal(f.total, 5100000);
   const r = core.recurring(db);
-  assert.equal(r.monthlyVND, 2600000);
-  assert.equal(r.annualVND, 31200000);
+  assert.equal(r.monthly, 2600000);
+  assert.equal(r.annual, 31200000);
 });
 
 test('project costs split equally', () => {
   const pc = core.projectCosts(seed());
-  assert.equal(pc.proj_a.monthlyVND, 1300000);
-  assert.equal(pc.proj_b.monthlyVND, 1300000);
+  assert.equal(pc.proj_a.monthly, 1300000);
+  assert.equal(pc.proj_b.monthly, 1300000);
 });
 
 test('match candidates rank by merchant, card, amount, date — never auto-confirm', () => {
@@ -148,11 +149,11 @@ test('paid invoice without a bank transaction counts as spend, once', () => {
   ], 't').db;
   const m = core.monthRange(2026, 12);
   let s = core.spend(db, m.from, m.to);
-  assert.equal(s.vnd, 2600000);
+  assert.equal(s.total, 2600000);
   assert.equal(s.fromInvoice, 1);
   db = core.applyOps(db, [{ op: 'upsert', c: 'transactions', id: 'txn_b', set: { type: 'charge', postedAt: '2026-12-03', chargedVND: 2710000, invoiceId: 'inv_1', recon: 'matched' } }], 't').db;
   s = core.spend(db, m.from, m.to);
-  assert.equal(s.vnd, 2710000);
+  assert.equal(s.total, 2710000);
   assert.equal(s.fromInvoice, 0);
 });
 
@@ -187,7 +188,7 @@ test('prepaid term plans repeat every termMonths and spread cost per month', () 
   db = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_vps', set: { providerId: 'prov_anthropic', name: 'VPS 24m', status: 'active', cycle: 'term', termMonths: 24, price: { amount: 600, currency: 'USD' }, nextRenewalAt: '2027-01-16' } }], 't').db;
   const r = core.renewals(db, T('2026-12-06'), T('2029-12-31')).filter((e) => e.sub && e.sub.id === 'sub_vps');
   assert.equal(JSON.stringify(r.map((e) => core.isoVN(e.at).slice(0, 10))), JSON.stringify(['2027-01-16', '2029-01-16']));
-  assert.equal(core.monthlyVND(db, db.subscriptions.find((s) => s.id === 'sub_vps')).vnd, 600 * 26000 / 24);
+  assert.equal(core.monthlyCost(db, db.subscriptions.find((s) => s.id === 'sub_vps')).amount, 600 * 26000 / 24);
 });
 
 test('a domain with its own priced plan is charged once, through the plan', () => {
@@ -214,7 +215,7 @@ test('ledger carries provider, category and card; card falls back to the plan; t
   assert.equal(L[0].src.id, 'txn_1'); // newest first
   const inv = L.find((p) => p.fromInvoice);
   assert.equal(inv.providerId, 'prov_anthropic'); assert.equal(inv.category, 'ai'); assert.equal(inv.paymentMethodId, 'pm_visa'); assert.equal(inv.pmFromPlan, true);
-  assert.equal(L.reduce((s, p) => s + p.vnd, 0), core.spend(db, r.from, r.to).vnd);
+  assert.equal(L.reduce((s, p) => s + p.amount, 0), core.spend(db, r.from, r.to).total);
 });
 
 test('toCSV writes a BOM, quotes commas and quotes, and neutralises formulas', () => {
@@ -275,8 +276,8 @@ test('domains on a shared registrar fee plan (no price) still count in recurring
     { op: 'upsert', c: 'subscriptions', id: 'sub_cf', set: { providerId: 'prov_anthropic', name: 'Phí domain', status: 'active', category: 'domain' } },
     { op: 'upsert', c: 'domains', id: 'dom_cf', set: { name: 'a.com', status: 'active', autoRenew: true, subscriptionId: 'sub_cf', projectId: 'proj_a', renewalPrice: { amount: 12, currency: 'USD' } } },
   ], 't').db;
-  const before = core.recurring(seed()).monthlyVND;
-  assert.equal(core.recurring(db).monthlyVND - before, 12 * 26000 / 12);
+  const before = core.recurring(seed()).monthly;
+  assert.equal(core.recurring(db).monthly - before, 12 * 26000 / 12);
   assert.ok(core.projectCosts(db).proj_a.items.some((i) => i.domain && i.domain.id === 'dom_cf'));
 });
 
@@ -295,7 +296,7 @@ test('spendByMonth: each month equals spend for that month, groups add up to the
   ], 't').db;
   const from = core.monthRange(2026, 9).from, to = core.monthRange(2026, 11).to, r = core.spendByMonth(db, from, to, 'category');
   assert.equal(JSON.stringify(r.map((b) => b.ym)), JSON.stringify(['2026-09', '2026-10', '2026-11']));
-  r.forEach((b) => { const mr = core.monthRange(+b.ym.slice(0, 4), +b.ym.slice(5)); assert.equal(b.totalVND, core.spend(db, mr.from, mr.to).vnd); assert.equal(Object.values(b.by).reduce((s, v) => s + v, 0), b.totalVND); });
+  r.forEach((b) => { const mr = core.monthRange(+b.ym.slice(0, 4), +b.ym.slice(5)); assert.equal(b.total, core.spend(db, mr.from, mr.to).total); assert.equal(Object.values(b.by).reduce((s, v) => s + v, 0), b.total); });
   assert.equal(r[2].by.ai, 2600000); assert.equal(r[2].by.none, 500000);
 });
 
@@ -306,7 +307,7 @@ test('spendByMonth filter keeps only matching ledger rows', () => {
     { op: 'upsert', c: 'transactions', id: 'txn_x', set: { type: 'charge', postedAt: '2026-11-03', merchant: 'X', chargedVND: 500000 } },
   ], 't').db;
   const r = core.spendByMonth(db, core.monthRange(2026, 11).from, core.monthRange(2026, 11).to, 'category', (p) => p.category === 'ai');
-  assert.equal(r[0].totalVND, 2600000);
+  assert.equal(r[0].total, 2600000);
 });
 
 test('addCycle goes back across a year boundary correctly (January minus one month is December of the year before)', () => {
@@ -355,4 +356,226 @@ test('safeUrl only lets web pages and our own evidence files through', () => {
   assert.equal(core.safeUrl('https://a.com/x?y=1'), 'https://a.com/x?y=1');
   assert.equal(core.safeUrl('imports/2026/inv.png'), 'imports/2026/inv.png');
   for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'file:///c:/x', 'imports/../.env', '//evil.com', null]) assert.equal(core.safeUrl(bad), null, String(bad));
+});
+
+test('validate rejects a bad money currency; formatMoney never throws on one', () => {
+  const db = seed();
+  db.subscriptions[0].price.currency = 'US';
+  const v = core.validate(db);
+  assert.ok(v.errors.some((e) => e.code === 'bad_currency' && e.params.field === 'price' && /subscriptions/.test(e.at)));
+  for (const cur of ['US', 'dollars', '', 'ZZZZ']) {
+    assert.doesNotThrow(() => core.formatMoney(1234.5, cur));
+    assert.doesNotThrow(() => core.formatMoney(5e7, cur, { compact: true }));
+  }
+  assert.equal(core.formatMoney(1234.5, 'US'), '1,234.50 US');
+  assert.equal(core.formatMoney(1234.5, 'USD'), '$1,234.50');
+});
+
+test('validate checks statementCloseDay, dueDay, expMonth and expYear on a payment method', () => {
+  const bad = (patch) => {
+    const db = seed(); Object.assign(db.paymentMethods[0], patch);
+    return core.validate(db).errors.filter((e) => /paymentMethods/.test(e.at)).map((e) => e.code + ':' + (e.params.field || ''));
+  };
+  assert.deepEqual(bad({ statementCloseDay: '20' }), ['bad_day_of_month:statementCloseDay']);
+  assert.deepEqual(bad({ dueDay: 32 }), ['bad_day_of_month:dueDay']);
+  assert.deepEqual(bad({ dueDay: 0 }), ['bad_day_of_month:dueDay']);
+  assert.deepEqual(bad({ dueDay: 1.5 }), ['bad_day_of_month:dueDay']);
+  assert.deepEqual(bad({ expMonth: 13 }), ['bad_exp_month:']);
+  assert.deepEqual(bad({ expMonth: '12' }), ['bad_exp_month:']);
+  assert.deepEqual(bad({ expYear: 28 }), ['bad_exp_year:']);
+  assert.deepEqual(bad({ expYear: '2028' }), ['bad_exp_year:']);
+  assert.deepEqual(bad({ statementCloseDay: null, dueDay: 31, expMonth: 12, expYear: 2028 }), []);
+});
+
+// ---- 0.2.0 data safety ----
+const luhnOk = (s) => { let sum = 0, dbl = false; for (let i = s.length - 1; i >= 0; i--) { let n = +s[i]; if (dbl) { n *= 2; if (n > 9) n -= 9; } sum += n; dbl = !dbl; } return sum % 10 === 0; };
+// the audit log holds a copy of every edit, so one bad value shows up twice: look at the record itself
+const secretsOf = (db) => core.validate(db).errors.filter((e) => (e.code === 'secret_value' || e.code === 'secret_key') && !e.at.startsWith('$.audit'));
+
+test('card numbers: a 16-digit bank reference that fails Luhn passes, a Luhn-valid number in a note is still blocked', () => {
+  assert.equal(luhnOk('2026120112345678'), false, 'the test value must not be Luhn-valid');
+  assert.equal(luhnOk('4111111111111111'), true);
+  const db = seed();
+  const ok = core.applyOps(db, [{ op: 'upsert', c: 'transactions', id: 'txn_ref', set: { type: 'charge', bankRef: '2026120112345678', importKey: 'p|2026-12-01|SHOP|10|2026120112345678', note: 'ref 2026120112345678' } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(ok), []);
+  const bad = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_note', set: { providerId: 'prov_anthropic', name: 'N', status: 'active', note: 'paid with 4111 1111 1111 1111 today' } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(bad).map((e) => e.params.what), ['card']);
+  const dashed = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_note', set: { providerId: 'prov_anthropic', name: 'N', status: 'active', note: '4111-1111-1111-1111' } }], 'test', T('2026-12-07')).db;
+  assert.equal(secretsOf(dashed).length, 1);
+  assert.ok(core.validate(bad).errors.some((e) => e.at.startsWith('$.audit')), 'the audit copy is scanned too');
+});
+
+test('card numbers: a Luhn-valid number inside a reference or id field is not a card, but the same value in a note is', () => {
+  const db = seed(), card = '4111111111111111';
+  const inRef = core.applyOps(db, [{ op: 'upsert', c: 'transactions', id: 'txn_ref', set: { type: 'charge', bankRef: card, importKey: card } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(inRef), []);
+  const inNote = core.applyOps(db, [{ op: 'upsert', c: 'transactions', id: 'txn_ref', set: { type: 'charge', note: card } }], 'test', T('2026-12-07')).db;
+  assert.equal(secretsOf(inNote).length >= 1, true);
+});
+
+test('card numbers: the field-name rules (CVV, PIN, full PAN) and the other secret shapes are unchanged', () => {
+  const db = seed();
+  for (const key of ['cvv', 'pin', 'cardNumber', 'pan', 'password', 'apiKey']) {
+    const d = core.applyOps(db, [{ op: 'upsert', c: 'paymentMethods', id: 'pm_x', set: { label: 'X', [key]: 'x' } }], 'test', T('2026-12-07')).db;
+    assert.ok(core.validate(d).errors.some((e) => e.code === 'secret_key'), key);
+  }
+  const k = core.applyOps(db, [{ op: 'upsert', c: 'providers', id: 'prov_k', set: { name: 'K', kind: 'saas', note: 'key ' + ['sk', 'abcdefghijklmnopqrstuvwxyz0123'].join('-') } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(k).map((e) => e.params.what), ['api_key']);
+});
+
+test('card numbers: a phone number and an epoch timestamp are not cards', () => {
+  const epoch = '1733580000000';
+  assert.equal(luhnOk(epoch), false, 'the test value must not be Luhn-valid');
+  const db = seed();
+  const d = core.applyOps(db, [{ op: 'upsert', c: 'providers', id: 'prov_p', set: { name: 'P', kind: 'saas', note: 'call +84 912 345 678 or +1 (415) 555-0132, ts ' + epoch } }], 'test', T('2026-12-07')).db;
+  assert.deepEqual(secretsOf(d), []);
+});
+
+test('a CSV file with a 16-digit reference imports into a workspace that still validates', () => {
+  const db = seed(), profile = { id: 'csv_ref', delimiter: ',', decimal: '.', dateFormat: 'DD/MM/YYYY', skipRows: 1, cols: { date: 0, merchant: 1, amount: 2, ref: 3 }, paymentMethodId: 'pm_visa' };
+  const csv = 'Date,Desc,Amount,Ref\n02/12/2026,SHOP,10.5,2026120112345678\n';
+  const r = core.csvToOps(db, csv, profile, null);
+  const out = core.applyOps(db, r.ops, 'test', T('2026-12-07'));
+  assert.equal(core.validate(out.db).ok, true, JSON.stringify(core.validate(out.db).errors));
+});
+
+test('migrate refuses a newer file and a bad format number, and keeps a file without a number as version 1', () => {
+  const mk = (v) => { const d = core.emptyDb(); d.meta.schemaVersion = v; return d; };
+  assert.throws(() => core.migrate(mk(core.SCHEMA_VERSION + 1)), (e) => e.code === 'newer_schema' && e.params.supported === core.SCHEMA_VERSION);
+  for (const v of [0, -1, 2.5, '2', NaN, Infinity, true, {}]) assert.throws(() => core.migrate(mk(v)), (e) => e.code === 'bad_schema_version', String(v));
+  const none = core.emptyDb(); delete none.meta.schemaVersion;
+  assert.equal(core.migrate(none).meta.schemaVersion, core.SCHEMA_VERSION);
+  assert.equal(core.migrate(mk(core.SCHEMA_VERSION)).meta.schemaVersion, core.SCHEMA_VERSION);
+});
+
+test('serialize keeps top-level keys this version does not know, and they survive an edit', () => {
+  const db = seed(); db.futureThings = [{ id: 'f1', n: 1 }]; db.futureNote = 'kept';
+  const after = core.applyOps(db, [{ op: 'upsert', c: 'providers', id: 'prov_z', set: { name: 'Z', kind: 'saas' } }], 'test', T('2026-12-07')).db;
+  const back = JSON.parse(core.serialize(after));
+  assert.deepEqual(back.futureThings, [{ id: 'f1', n: 1 }]); assert.equal(back.futureNote, 'kept');
+  assert.equal(back.providers.some((p) => p.id === 'prov_z'), true);
+  assert.deepEqual(Object.keys(back).slice(0, 2), ['meta', 'settings']);
+});
+
+test('dates that do not exist are rejected: 2026-13-45, 2026-02-30, month 00', () => {
+  for (const d of ['2026-13-45', '2026-02-30', '2026-00-10', '2026-04-31', '2026-01-00']) {
+    assert.equal(core.parseT(d), null, d);
+    const db = seed(); db.subscriptions[0].nextRenewalAt = d;
+    assert.ok(core.validate(db).errors.some((e) => e.code === 'bad_date' && e.params.field === 'nextRenewalAt'), d);
+  }
+  assert.notEqual(core.parseT('2028-02-29'), null);
+  assert.equal(core.parseT('2027-02-29'), null);
+  assert.notEqual(core.parseT('2026-12-31'), null);
+});
+
+test('money amounts must be finite numbers', () => {
+  for (const amount of ['abc', '12.5', NaN, Infinity, {}, [1], true]) {
+    const db = seed(); db.subscriptions[0].price = { amount, currency: 'USD' };
+    const errs = core.validate(db).errors.filter((e) => e.code === 'bad_amount');
+    // NaN and Infinity do not survive JSON; the check also guards a database held in memory
+    assert.equal(errs.length, 1, String(amount));
+  }
+  const ok = seed(); ok.subscriptions[0].price = { amount: 0, currency: 'USD' }; ok.subscriptions[0].price2 = { amount: null, currency: 'USD' };
+  assert.equal(core.validate(ok).errors.filter((e) => e.code === 'bad_amount').length, 0);
+});
+
+test('tzOffsetMin must be a whole number of minutes from -720 to 840', () => {
+  const bad = (v) => { const db = seed(); db.settings.tzOffsetMin = v; return core.validate(db).errors.filter((e) => e.code === 'bad_tz_offset').length; };
+  for (const v of [99999, -721, 841, 420.5, '420', NaN]) assert.equal(bad(v), 1, String(v));
+  for (const v of [-720, 0, 420, 840, 345]) assert.equal(bad(v), 0, String(v));
+  core.configure({ tzOffsetMin: 99999 }); assert.equal(core.configure({}).tzOffsetMin, 420); // a bad value never reaches the clock
+});
+
+test('new validation codes have sentences in both languages (CLI and UI)', async () => {
+  const { MESSAGES } = await import('../src/i18n/cli.js');
+  const ui = { en: (await import('../ui/i18n/en.js')), vi: (await import('../ui/i18n/vi.js')) };
+  for (const code of ['bad_amount', 'bad_tz_offset', 'bad_date']) {
+    assert.ok(core.ERROR_CODES.includes(code), code);
+    for (const l of ['en', 'vi']) assert.ok(MESSAGES[l]['err.' + code], 'cli ' + l + ' ' + code);
+    for (const l of ['en', 'vi']) assert.ok(JSON.stringify(ui[l]).includes('err.' + code), 'ui ' + l + ' ' + code);
+  }
+});
+
+const csvProfile = (extra) => Object.assign({ id: 'csv_dup', delimiter: ',', decimal: '.', dateFormat: 'DD/MM/YYYY', skipRows: 1, cols: { date: 0, merchant: 1, amount: 2 }, paymentMethodId: 'pm_visa' }, extra);
+
+test('CSV import: two identical rows on one day both import, and importing the file again adds nothing', () => {
+  const db = seed(), profile = csvProfile();
+  const csv = 'Date,Desc,Amount\n02/12/2026,COFFEE,4.5\n02/12/2026,COFFEE,4.5\n02/12/2026,COFFEE,4.5\n03/12/2026,BOOK,12\n';
+  const r1 = core.csvToOps(db, csv, profile, null);
+  assert.equal(r1.ops.length, 4);
+  assert.equal(new Set(r1.ops.map((o) => o.id)).size, 4, 'distinct ids');
+  assert.equal(new Set(r1.ops.map((o) => o.set.importKey)).size, 4, 'distinct import keys');
+  const db2 = core.applyOps(db, r1.ops, 'test', T('2026-12-07')).db;
+  assert.equal(core.validate(db2).ok, true);
+  assert.equal(core.csvToOps(db2, csv, profile, null).ops.length, 0, 'the same file again adds nothing');
+  // a later statement that shows the same charge twice, when one was imported before: only the second is new
+  const db3 = core.applyOps(db, core.csvToOps(db, 'Date,Desc,Amount\n02/12/2026,COFFEE,4.5\n', profile, null).ops, 'test', T('2026-12-07')).db;
+  assert.equal(core.csvToOps(db3, 'Date,Desc,Amount\n02/12/2026,COFFEE,4.5\n02/12/2026,COFFEE,4.5\n', profile, null).ops.length, 1);
+});
+
+test('CSV import: skipRows 0 keeps the first row, no skipRows still skips one header row', () => {
+  const db = seed(), body = '02/12/2026,COFFEE,4.5\n03/12/2026,BOOK,12\n03/12/2026,PEN,1\n';
+  assert.equal(core.csvToOps(db, body, csvProfile({ skipRows: 0 }), null).ops.length, 3);
+  const noKey = csvProfile(); delete noKey.skipRows;
+  assert.equal(core.csvToOps(db, 'Date,Desc,Amount\n' + body, noKey, null).ops.length, 3);
+  assert.equal(core.csvToOps(db, 'Date,Desc,Amount\n' + body, csvProfile({ skipRows: 1 }), null).ops.length, 3);
+  // a row that cannot be read is reported with its line number, counted from the first line of the file
+  const r = core.csvToOps(db, 'x,y,z\n02/12/2026,COFFEE,4.5\nbad,row,\n', csvProfile({ skipRows: 0 }), null);
+  assert.deepEqual(r.skipped, [1, 3]);
+});
+
+test('forecastWindow counts every renewal in a window that starts in the future (a monthly $10 plan over 3 months is $30)', () => {
+  const now = T('2026-12-06T09:00:00+07:00');
+  let db = core.applyOps(core.emptyDb(), [
+    { op: 'setting', key: 'reportCurrency', value: 'USD' },
+    { op: 'upsert', c: 'providers', id: 'prov_x', set: { name: 'X', kind: 'saas' } },
+    { op: 'upsert', c: 'subscriptions', id: 'sub_x', set: { providerId: 'prov_x', name: 'X plan', status: 'active', cycle: 'monthly', price: { amount: 10, currency: 'USD' }, nextRenewalAt: '2026-12-17' } },
+  ], 'test', now).db;
+  const win = (i) => { const p = core.vn(now), y = p.y + Math.floor((p.m - 1 + i) / 12), m = (p.m - 1 + i) % 12 + 1; return core.monthRange(y, m); };
+  const total = (from, to) => core.forecastWindow(db, from, to, now).reduce((s, e) => s + (e.amount || 0), 0);
+  assert.equal(total(win(1).from, win(3).to), 30, 'Jan, Feb and Mar: one charge each');
+  assert.equal(total(win(1).from, win(1).to), 10);
+  // the old call counted nothing here: a plan that renews before the window was read as overdue
+  assert.equal(core.renewals(db, win(1).from, win(1).to).filter((e) => e.kind === 'charge').length, 0);
+  // a plan whose date is already past stays overdue (not rolled forward), as in renewals()
+  db = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_x', set: { nextRenewalAt: '2026-12-01' } }], 'test', now).db;
+  assert.equal(total(win(1).from, win(3).to), 0);
+  // a plan that cancels stops charging
+  db = core.applyOps(db, [{ op: 'upsert', c: 'subscriptions', id: 'sub_x', set: { nextRenewalAt: '2026-12-17', cancelsAt: '2027-03-10' } }], 'test', now).db;
+  assert.equal(total(win(1).from, win(3).to), 20);
+});
+
+const usProfile = (extra) => Object.assign({ id: 'csv_us', delimiter: ',', decimal: '.', dateFormat: 'MM/DD/YYYY', skipRows: 1, currency: 'USD', cols: { date: 0, merchant: 1, amount: 2 }, paymentMethodId: 'pm_visa' }, extra);
+const US_CSV = 'Date,Description,Amount\n12/01/2026,NETFLIX,-15.49\n12/02/2026,SPOTIFY,-10.99\n12/03/2026,PAYROLL ACME,2400.00\n12/04/2026,KROGER,-83.20\n12/05/2026,REFUND AMAZON,12.00\n';
+
+test('CSV import, US bank (debits negative): auto detects the sign, charges import, payroll is skipped as income', () => {
+  const db = seed(), r = core.csvToOps(db, US_CSV, usProfile(), null);
+  assert.equal(r.sign, 'debit-negative');
+  assert.equal(r.ops.length, 3);
+  assert.deepEqual(r.ops.map((o) => [o.set.type, o.set.merchant, o.set.original.amount]), [['charge', 'NETFLIX', 15.49], ['charge', 'SPOTIFY', 10.99], ['charge', 'KROGER', 83.2]]);
+  assert.deepEqual(r.skipped, [4, 6]);
+  assert.deepEqual(r.skippedReasons, [{ line: 4, reason: 'income' }, { line: 6, reason: 'income' }]);
+  const out = core.applyOps(db, r.ops, 'test', T('2026-12-07')).db;
+  assert.equal(core.validate(out).ok, true);
+  assert.equal(core.csvToOps(out, US_CSV, usProfile(), null).ops.length, 0, 'the same file again adds nothing');
+  // explicit settings override detection
+  assert.equal(core.csvToOps(db, US_CSV, usProfile({ sign: 'debit-negative' }), null).ops.length, 3);
+  const flipped = core.csvToOps(db, US_CSV, usProfile({ sign: 'debit-positive' }), null);
+  assert.equal(flipped.ops.length, 5);
+  assert.equal(flipped.ops.filter((o) => o.set.type === 'refund').length, 3);
+});
+
+test('CSV import, VN bank (debits positive): auto keeps the old behaviour, a negative row is a refund', () => {
+  const db = seed(), csv = 'Ngay,Mo ta,So tien\n02/12/2026,CLAUDE.AI,2700000\n03/12/2026,GRAB,85000\n04/12/2026,HOAN TIEN,-200000\n05/12/2026,SHOPEE,150000\n';
+  const p = { id: 'csv_vn', delimiter: ',', decimal: '.', dateFormat: 'DD/MM/YYYY', skipRows: 1, cols: { date: 0, merchant: 1, amount: 2 }, paymentMethodId: 'pm_visa' };
+  const r = core.csvToOps(db, csv, p, null);
+  assert.equal(r.sign, 'debit-positive');
+  assert.equal(r.ops.length, 4);
+  assert.deepEqual(r.ops.map((o) => o.set.type), ['charge', 'charge', 'refund', 'charge']);
+  assert.deepEqual(r.skipped, []);
+  // a lone negative row is not enough to flip the sign
+  assert.equal(core.csvToOps(db, 'x,y,z\n02/12/2026,A,-5\n', Object.assign({}, p, { skipRows: 1 }), null).sign, 'debit-positive');
+  // debit and credit columns do not use the sign
+  const dc = core.csvToOps(db, 'a,b,c,d\n02/12/2026,X,5,\n', { id: 'dc', delimiter: ',', decimal: '.', dateFormat: 'DD/MM/YYYY', skipRows: 1, cols: { date: 0, merchant: 1, debit: 2, credit: 3 } }, null);
+  assert.equal(dc.sign, null);
 });
