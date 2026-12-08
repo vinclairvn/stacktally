@@ -1494,5 +1494,24 @@ export default {
   // review-022
   'undo.changed': 'Changed since — undo skipped',
   'bk.changed': 'The workspace changed. Review the reloaded data and confirm again.',
-  'j5.save_counts': '{done} saved, {pending} awaiting confirmation, {remaining} remaining.'
+  'j5.save_counts': '{done} saved, {pending} awaiting confirmation, {remaining} remaining.',
+  // reminders
+  'rem.server': 'While the local server is running',
+  'rem.os': 'Desktop notification',
+  'rem.ntfy': 'Send to ntfy',
+  'rem.webhook': 'Send to a webhook',
+  'rem.masked': '•••••••• (saved URL)',
+  'rem.preview': 'Example request body',
+  'rem.test': 'Send a test',
+  'rem.update_hint': 'Allow a daily GET to api.github.com/repos/vinclairvn/stacktally/releases/latest with User-Agent stacktally/{version}.',
+  'rem.update_on': 'Enable update checks',
+  'rem.update_off': 'Disable update checks',
+  'rem.release': 'Version {version} is available',
+  'rem.sent': 'Test sent.',
+  'rem.failed': 'Could not complete the request. Check the saved settings and try again.',
+  'rem.https': 'Enter an HTTPS URL for each enabled destination.',
+  'rem.saved': 'Notification settings saved.',
+  'rem.reset': 'Claude weekly usage may have reset',
+  'rem.browser': 'The browser shows reminders while a tab is open. Enabling a server channel moves delivery to the server.',
+  'rem.local': 'Your workspace is stored on this computer.'
 };

@@ -19,6 +19,28 @@ async function boot(dir, port = 0) { const s = createServer(dir); const p = awai
 const close = (s) => new Promise((r) => s.close(r));
 const upsert = (id, name) => [{ op: 'upsert', c: 'providers', id, set: { name, kind: 'saas' } }];
 
+test('sent claims use the session, write header and one atomic winner across tabs', async () => {
+  const dir = tmpDir(), { s, url } = await boot(dir);
+  try {
+    const headers = { 'x-stacktally-token': s.token, 'x-stacktally': '1', 'content-type': 'application/json' };
+    const target = url + '/api/reminders/sent';
+    assert.equal((await fetch(target)).status, 401);
+    assert.deepEqual(await (await fetch(target, { headers })).json(), { sent: [] });
+    const ops = [...upsert('prov_a', 'Sample'), { op: 'upsert', c: 'subscriptions', id: 'sub_test',
+      set: { name: 'Example', providerId: 'prov_a', status: 'active', nextRenewalAt: core.dayKey(Date.now() + core.DAY) } }];
+    const save = await fetch(url + '/api/ops', { method: 'POST', headers, body: JSON.stringify({ baseRev: 0, ops }) });
+    const db = JSON.parse((await save.json()).text);
+    const [{ key }] = core.dueReminders(db, Date.now());
+    const post = h => fetch(target, { method: 'POST', headers: h, body: JSON.stringify({ key }) });
+    assert.equal((await post({ ...headers, 'x-stacktally': '' })).status, 403);
+    const replies = await Promise.all([post(headers), post(headers)]);
+    assert.deepEqual((await Promise.all(replies.map(r => r.json()))).map(x => x.claimed).sort(), [false, true]);
+    const wipe = await fetch(url + '/api/wipe', { method: 'POST', headers, body: JSON.stringify({ confirm: 'delete', baseRev: db.meta.revision }) });
+    assert.equal(wipe.status, 200);
+    assert.deepEqual(await (await fetch(target, { headers })).json(), { sent: [] });
+  } finally { await close(s); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('replace import shares restore validation, safety copy and revision guard', async () => {
   const dir = tmpDir(), { s, url } = await boot(dir);
   try {

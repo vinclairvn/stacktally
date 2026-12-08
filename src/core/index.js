@@ -97,7 +97,36 @@ var core = (function () {
   function groupOn(db, g) { return trackingOf(db).groups.indexOf(g) >= 0; }
   // notSubscriptions = merchant keys (see recurringSuspects) the owner said are not subscriptions.
   function checkNotSubs(v) { return Array.isArray(v) && v.length <= 500 && v.every(function (k) { return typeof k === 'string' && k.length > 0 && k.length <= 60 && /^[a-z0-9 ]+$/.test(k); }); }
-  var SETTINGS_SPEC = { notSubscriptions: { check: checkNotSubs, allowed: '[merchant key, ...] (lower-case letters, digits and spaces)' }, lang: { enums: ['en', 'vi'] }, reportCurrency: { pattern: CURRENCY_RE, allowed: 'AAA (ISO 4217)' }, ui: { check: checkUiSetting, allowed: '{ layout: { page: [{ id, w: 1|2|3, hidden }] } }' } };
+  function notificationDefaults() {
+    return { os: false, ntfy: { on: false, url: '' }, webhook: { on: false, url: '' }, updateCheck: false };
+  }
+  function httpsEndpoint(value) {
+    if (typeof value !== 'string' || value.length > 2048 || !/^https:\/\/[^/]/i.test(value) || /[\s\\#]/.test(value)) return false;
+    try { var u = new URL(value); return !!u.hostname && !u.username && !u.password; } catch { return false; }
+  }
+  function validNotifications(n) {
+    if (!importObject(n) || Object.keys(n).length !== 4 || typeof n.os !== 'boolean' || typeof n.updateCheck !== 'boolean') return false;
+    return ['ntfy', 'webhook'].every(function (k) {
+      var ch = n[k];
+      return importObject(ch) && Object.keys(ch).length === 2 && typeof ch.on === 'boolean' &&
+        (httpsEndpoint(ch.url) || (!ch.on && ch.url === ''));
+    });
+  }
+  function redactNotificationAudit(db) {
+    if (!Array.isArray(db.audit)) return;
+    db.audit.forEach(function (entry) {
+      if (entry && entry.op === 'setting' && entry.ref === 'notifications') {
+        entry.before = null; entry.after = null; delete entry.note;
+      }
+    });
+  }
+  function exportJson(db) {
+    var copy = clone(db);
+    delete copy.settings.notifications;
+    redactNotificationAudit(copy);
+    return serialize(copy);
+  }
+  var SETTINGS_SPEC = { notifications: { check: validNotifications, allowed: '{ os, ntfy, webhook, updateCheck } (HTTPS)' }, notSubscriptions: { check: checkNotSubs, allowed: '[merchant key, ...] (lower-case letters, digits and spaces)' }, lang: { enums: ['en', 'vi'] }, reportCurrency: { pattern: CURRENCY_RE, allowed: 'AAA (ISO 4217)' }, ui: { check: checkUiSetting, allowed: '{ layout: { page: [{ id, w: 1|2|3, hidden }] } }' } };
   var COLLECTIONS = Object.keys(SPEC);
   var META_STATUS = ['verified', 'unverified', 'inferred', 'superseded'];
 
@@ -140,6 +169,7 @@ var core = (function () {
     if (typeof v !== 'number' || !isFinite(v) || Math.floor(v) !== v || v < 1) { var bad = new Error('invalid schemaVersion: ' + JSON.stringify(raw)); bad.code = 'bad_schema_version'; bad.params = { version: JSON.stringify(raw).slice(0, 40), supported: SCHEMA_VERSION }; throw bad; }
     if (v > SCHEMA_VERSION) { var newer = new Error('this file was made by a newer stacktally (schemaVersion ' + v + ', supported ' + SCHEMA_VERSION + '): update first'); newer.code = 'newer_schema'; newer.params = { version: v, supported: SCHEMA_VERSION }; throw newer; }
     while (v < SCHEMA_VERSION) { out = MIGRATIONS[v](out); v++; out.meta.schemaVersion = v; }
+    redactNotificationAudit(out);
     // fill only collections that are absent; a present collection of the wrong type is kept so validate() rejects it
     COLLECTIONS.forEach(function (c) { if (out[c] === undefined) out[c] = []; });
     return out;
@@ -393,17 +423,18 @@ var core = (function () {
     return false;
   }
   // returns [{code: 'secret_key' | 'secret_value', at: path, params: {what}}]; key = the field name the value sits under
-  function scanSecrets(obj, path, out, key) {
+  function scanSecrets(obj, path, out, key, endpoints) {
     if (obj == null) return out;
     if (typeof obj === 'string') {
       SECRET_VALUES.forEach(function (s) { if (s.re.test(obj)) out.push(issue('secret_value', path, { what: s.what })); });
       if (!(key && REF_FIELD.test(key)) && cardIn(obj)) out.push(issue('secret_value', path, { what: 'card' }));
       return out;
     }
-    if (Array.isArray(obj)) { obj.forEach(function (v, i) { scanSecrets(v, path + '[' + i + ']', out, key); }); return out; }
+    if (Array.isArray(obj)) { obj.forEach(function (v, i) { scanSecrets(v, path + '[' + i + ']', out, key, endpoints); }); return out; }
     if (typeof obj === 'object') Object.keys(obj).forEach(function (k) {
       if (SECRET_KEYS.test(k)) out.push(issue('secret_key', path + '.' + k));
-      scanSecrets(obj[k], path + '.' + k, out, k);
+      if (k === 'url' && endpoints && endpoints.includes(obj) && httpsEndpoint(obj[k])) return;
+      scanSecrets(obj[k], path + '.' + k, out, k, endpoints);
     });
     return out;
   }
@@ -461,13 +492,14 @@ var core = (function () {
       else cycleSeen[r.cycleKey] = r.id;
     });
     Object.keys(SETTINGS_SPEC).forEach(function (k) {
-      var v = (db.settings || {})[k], sp = SETTINGS_SPEC[k]; if (v == null) return;
+      var v = (db.settings || {})[k], sp = SETTINGS_SPEC[k]; if (v === undefined || (v === null && k !== 'notifications')) return;
       var good = sp.check ? sp.check(v) : sp.enums ? sp.enums.indexOf(v) >= 0 : typeof v === 'string' && sp.pattern.test(v);
-      if (!good) errors.push(issue('bad_setting', 'settings.' + k, { key: k, value: JSON.stringify(v).slice(0, 60), allowed: sp.enums ? sp.enums.join(' | ') : sp.allowed }));
+      if (!good) errors.push(issue('bad_setting', 'settings.' + k, { key: k, value: k === 'notifications' ? '…' : JSON.stringify(v).slice(0, 60), allowed: sp.enums ? sp.enums.join(' | ') : sp.allowed }));
     });
     if ((db.settings || {}).tzOffsetMin != null && !validTzOffset(db.settings.tzOffsetMin)) errors.push(issue('bad_tz_offset', 'settings.tzOffsetMin', { value: JSON.stringify(db.settings.tzOffsetMin).slice(0, 40) }));
     if ((db.settings || {}).tracking != null) trackingIssues(db.settings.tracking).forEach(function (e) { errors.push(e); });
-    scanSecrets(db, '$', []).forEach(function (s) { errors.push(s); });
+    var notifications = (db.settings || {}).notifications;
+    scanSecrets(db, '$', [], null, notifications ? [notifications.ntfy, notifications.webhook] : []).forEach(function (s) { errors.push(s); });
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
 
@@ -498,7 +530,8 @@ var core = (function () {
           if (same(before, op.value)) return;
           db.settings[op.key] = clone(op.value);
         }
-        audit({ op: 'setting', entity: 'settings', ref: op.key, before: before === undefined ? null : before, after: op.unset === true ? null : op.value, note: op.note || null });
+        if (op.key === 'notifications') audit({ op: 'setting', entity: 'settings', ref: op.key, before: null, after: null });
+        else audit({ op: 'setting', entity: 'settings', ref: op.key, before: before === undefined ? null : before, after: op.unset === true ? null : op.value, note: op.note || null });
         changes.push({ op: 'setting', key: op.key }); return;
       }
       if (!SPEC[op.c] || op.c === 'audit') throw new Error('op #' + k + ': unknown collection: ' + op.c);
@@ -1228,7 +1261,10 @@ var core = (function () {
     out.needsRate = replace ? importMissingRates(src, src.subscriptions) :
       importMissingRates(db, out.ops.filter(function (op) { return op.c === 'subscriptions'; }).map(function (op) { return op.set; }), out.ops);
     out.records = replace ? COLLECTIONS.filter(function (c) { return c !== 'audit'; }).reduce(function (n, c) { return n + src[c].length; }, 0) : out.ops.length;
-    if (replace) out.replacement = src;
+    if (replace) {
+      delete src.settings.notifications;
+      out.replacement = src;
+    }
     return out;
   }
 
@@ -1746,6 +1782,41 @@ var core = (function () {
     return out;
   }
 
+  // Keep identifiers in the local claim key. Only the four payload fields may leave the machine.
+  function dueReminders(db, tm) {
+    var days = (Array.isArray(db.settings.alertDays) ? db.settings.alertDays : [7, 14, 30])
+      .filter(function (d) { return Number.isFinite(d) && d > 0; }).sort(function (a, b) { return a - b; });
+    var win = days[days.length - 1] || 7, out = [];
+    renewals(db, tm, tm + win * DAY).forEach(function (e) {
+      var trial = e.kind === 'trial_ends';
+      if (trial ? e.late || e.decision : !['charge', 'domain_autorenew'].includes(e.kind)) return;
+      var rec = e.sub || e.domain, threshold = days.find(function (d) { return d >= Math.ceil((e.at - tm) / DAY); }) || win;
+      // Free-form plan and domain names sometimes contain account addresses or payment identifiers.
+      var name = String(rec.name || '').replace(/\S*@\S*|\S*\d{4,}\S*|https?:\/\/\S+/gi, '').replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 80);
+      out.push({ key: (trial ? 'trial:' : 'renew:') + rec.id + ':' + e.at + ':' + threshold,
+        kind: e.kind, name: name || 'StackTally', at: e.at, money: trial ? e.after : e.money,
+        estimate: e.estimated && e.amount != null ? { amount: e.amount, currency: reportCurrencyOf(db) } : null });
+    });
+    db.accounts.forEach(function (a) {
+      if (a.platform !== 'claude' || a.status === 'closed') return;
+      var st = claudeStatus(db, a.id, tm);
+      if (st.state === 'likely_reset') out.push({ key: 'reset:' + a.id + ':' + st.lastResetAt, kind: 'reset', at: st.lastResetAt });
+    });
+    return out;
+  }
+  function reminderPayload(e, t, locale) {
+    var date = dayKey(e.at), trial = e.kind === 'trial_ends', reset = e.kind === 'reset';
+    function price(m) { return formatMoney(m.amount, m.currency, { locale: locale }); }
+    var title = reset ? t('rem.reset') : t(trial ? 'notify.trial_ends' : 'notify.renews', { name: e.name, date: date });
+    var body = reset ? date : trial ? (e.money ? t('notify.trial_after', { price: price(e.money) }) : t('notify.trial_no_price')) :
+      (e.money ? price(e.money) : '') + (e.estimate ? ' ≈ ' + price(e.estimate) : '');
+    return { title: title, body: body, at: new Date(e.at).toISOString(), kind: e.kind };
+  }
+  function exampleReminder(t, locale) {
+    return reminderPayload({ kind: 'charge', name: 'Example', at: Date.UTC(2030, 0, 15, 12), money: { amount: 12, currency: 'USD' } }, t, locale);
+  }
+  function reminderText(msg) { return [msg.title, msg.body].filter(Boolean).join('\n'); }
+
   // ---------- cards that will fail a charge ----------
   // A card is valid through the end of its expiry month. Flag: cards already expired or expiring within 90 days (every live item on them),
   // and items whose next known charge date falls after the card expires. Grouped by provider: one fix per provider page.
@@ -1771,7 +1842,8 @@ var core = (function () {
     return out;
   }
 
-  return { SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets,
+  return { notificationDefaults: notificationDefaults, dueReminders: dueReminders, reminderPayload: reminderPayload, reminderText: reminderText,
+    exampleReminder: exampleReminder, exportJson: exportJson, SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,

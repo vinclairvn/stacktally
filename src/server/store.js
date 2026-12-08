@@ -27,7 +27,7 @@ export const DATA_FILE = 'stacktally.json';
 export const LEGACY_DATA_FILE = 'acc.json'; // the name used before 0.1.0 was published
 
 export function paths(dir) {
-  return { dir, data: path.join(dir, 'data', DATA_FILE), legacy: path.join(dir, 'data', LEGACY_DATA_FILE), backups: path.join(dir, 'backups'), imports: path.join(dir, 'imports'), state: path.join(dir, '.stacktally'), lock: path.join(dir, 'data', DATA_FILE + '.lock') };
+  return { dir, data: path.join(dir, 'data', DATA_FILE), sent: path.join(dir, 'data', 'reminders-sent.json'), legacy: path.join(dir, 'data', LEGACY_DATA_FILE), backups: path.join(dir, 'backups'), imports: path.join(dir, 'imports'), state: path.join(dir, '.stacktally'), lock: path.join(dir, 'data', DATA_FILE + '.lock') };
 }
 
 // Language of a workspace: settings.lang if the file has one, else STACKTALLY_LANG, else en. Reads the file only when asked.
@@ -145,7 +145,7 @@ export function releaseLock(lock, token) {
 // Write a file so it survives a crash: data is flushed before the caller renames or relies on it.
 // exclusive: create the file new (never follow or replace an existing one), owner-only mode.
 function writeDurable(file, text, { exclusive = false } = {}) {
-  const fd = exclusive ? fs.openSync(file, 'wx', 0o600) : fs.openSync(file, 'w');
+  const fd = exclusive ? fs.openSync(file, 'wx', 0o600) : fs.openSync(file, 'w', 0o600);
   try {
     fs.writeFileSync(fd, text, 'utf8');
     if (exclusive) { try { fs.fchmodSync(fd, 0o600); } catch { } }
@@ -196,9 +196,21 @@ function rotateBackups(dir, nowMs = Date.now()) {
 }
 
 // Replace the data file: a temp file in the same folder, flushed, then renamed over it.
+// Sibling state files use the same exclusive lock, flush and atomic rename as the database.
+export function changeSidecar(file, fallback, change) {
+  const lock = file + '.lock', token = acquireLock(lock);
+  try {
+    let state;
+    try { state = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (e) { if (e.code !== 'ENOENT') throw e; state = fallback; }
+    const next = change(state);
+    if (next !== undefined) replaceData({ data: file }, JSON.stringify(next));
+  } finally { releaseLock(lock, token); }
+}
+
 function replaceData(p, text) {
   const tmp = `${p.data}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  try { writeDurable(tmp, text); fs.renameSync(tmp, p.data); }
+  try { writeDurable(tmp, text, { exclusive: true }); fs.renameSync(tmp, p.data); }
   catch (e) { try { fs.unlinkSync(tmp); } catch { } throw e; }
   syncDir(path.dirname(p.data));
 }
@@ -275,6 +287,8 @@ function replaceWorkspace(dir, db, name, baseRev) {
   try {
     const { rev: curRev, saved } = currentForReplacement(p, baseRev == null ? undefined : baseRev, t);
     const out = JSON.parse(JSON.stringify(db)), rev = Math.max(curRev, db.meta.revision || 0) + 1, at = core.isoVN(Date.now());
+    // Opening a backup must not silently turn an old network destination back on.
+    delete out.settings.notifications;
     out.meta.revision = rev; out.meta.updatedAt = at; out.meta.updatedBy = 'restore';
     const ids = new Set(out.audit.map((entry) => entry.id));
     let seq = 1;
@@ -302,6 +316,7 @@ export function wipeData(dir, { baseRev } = {}) {
     const v = core.validate(out);
     if (!v.ok) throw new StoreError('invalid', t('stInvalid', { list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
     replaceData(p, core.serialize(out));
+    if (fs.existsSync(p.sent)) changeSidecar(p.sent, [], () => []);
     rotateBackups(dir);
     return { saved, newRevision: rev };
   } finally { releaseLock(p.lock, token); }
