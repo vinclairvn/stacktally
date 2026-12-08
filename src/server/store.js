@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { core } from '../core/index.js';
-import { fmtError, pickLang, translator } from '../i18n/cli.js';
+import { fmtError, fmtImportError, pickLang, translator } from '../i18n/cli.js';
 
 // Backups are kept by time, never by revision number (a restore makes the numbers go back): the newest KEEP_BACKUPS writes, then the newest
 // of each of the last KEEP_DAYS days, then the newest of each of the last KEEP_WEEKS weeks.
@@ -242,21 +242,39 @@ export function restoreBackup(dir, ref, { dry = false } = {}) {
   }
   const info = { file, name, revision: db.meta.revision, dry: !!dry };
   if (dry) return info;
+  return Object.assign(info, replaceWorkspace(dir, db, name));
+}
+
+export function replaceImport(dir, raw, baseRev) {
+  const t = tFor(dir);
+  let db;
+  try { db = core.mergeOps(core.emptyDb(), raw, true).replacement; }
+  catch (e) { throw new StoreError(e.code || 'import_shape', fmtImportError(t, e)); }
+  return replaceWorkspace(dir, db, 'import', baseRev);
+}
+
+function replaceWorkspace(dir, db, name, baseRev) {
+  const p = paths(dir), t = tFor(dir);
   const token = acquireLock(p.lock, t);
   try {
     let curText = null, curRev = 0;
-    try { curText = fs.readFileSync(p.data, 'utf8'); } catch { }
+    try { curText = fs.readFileSync(p.data, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     if (curText != null) { try { curRev = Number(JSON.parse(curText).meta.revision) || 0; } catch { } }
-    fs.mkdirSync(p.backups, { recursive: true });
-    const saved = curText != null ? saveCopy(p, curText, curRev) : null;
+    if (baseRev != null && curRev !== baseRev) throw new StoreError('conflict', t('stConflict', { rev: curRev }));
     const out = JSON.parse(JSON.stringify(db)), rev = Math.max(curRev, db.meta.revision || 0) + 1, at = core.isoVN(Date.now());
     out.meta.revision = rev; out.meta.updatedAt = at; out.meta.updatedBy = 'restore';
-    out.audit.push({ id: `au_${rev}_1`, at, by: 'restore', op: 'restore', entity: 'workspace', ref: name, before: null, after: { revision: db.meta.revision }, note: null });
+    const ids = new Set(out.audit.map((entry) => entry.id));
+    let seq = 1;
+    while (ids.has(`au_${rev}_${seq}`)) seq++;
+    out.audit.push({ id: `au_${rev}_${seq}`, at, by: 'restore', op: 'restore', entity: 'workspace', ref: name, before: null, after: { revision: db.meta.revision }, note: null });
     const v = core.validate(out);
     if (!v.ok) throw new StoreError('restore_invalid', t('stRestoreInvalid', { file: name, list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
+    fs.mkdirSync(p.backups, { recursive: true });
+    const saved = curText != null ? saveCopy(p, curText, curRev) : null;
+    if (saved) syncDir(p.backups);
     replaceData(p, core.serialize(out));
     rotateBackups(dir);
-    return Object.assign(info, { newRevision: rev, saved });
+    return { newRevision: rev, saved };
   } finally { releaseLock(p.lock, token); }
 }
 

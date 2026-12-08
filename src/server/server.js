@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { ensureWorkspace, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError, backupInfo, restoreBackup, wipeData, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from './store.js';
+import { ensureWorkspace, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError, backupInfo, restoreBackup, replaceImport, wipeData, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from './store.js';
 import { core } from '../core/index.js';
 import { listLogos, readLogo } from './logos.js';
 
@@ -75,6 +75,25 @@ export function createServer(dir, opts = {}) {
         if (p === '/api/info' && req.method === 'GET') return send(res, 200, Object.assign({ name: 'stacktally', version: VERSION }, workspaceInfo(dir), { logos: listLogos(dir) }));
         if (p === '/api/rev' && req.method === 'GET') { try { return send(res, 200, { rev: core.migrate(JSON.parse(readText(dir))).meta.revision }); } catch { return send(res, 500, { error: t('srvDataBroken') }); } }
         if (p === '/api/db' && req.method === 'GET') { const r = readDb(dir); return send(res, 200, { text: readText(dir), rev: r.db.meta.revision, ok: r.ok, errors: r.errors.slice(0, 20) }); }
+        if (p === '/api/import/replace' && req.method === 'POST') {
+          if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: t('srvNeedJson') });
+          let body;
+          try { body = JSON.parse(await readBody(req, t)); }
+          catch (e) { return send(res, e.code === 'too_big' ? 413 : 400, { error: e.code === 'too_big' ? e.message : t('srvBadJson') }); }
+          if (body?.confirm !== 'replace') return send(res, 400, { error: t('importConfirm') });
+          if (!Number.isSafeInteger(body.baseRev) || body.baseRev < 0) return send(res, 422, { error: t('srvNeedRev') });
+          try {
+            const out = replaceImport(dir, body.data, body.baseRev);
+            return send(res, 200, { rev: out.newRevision, saved: out.saved });
+          } catch (e) {
+            if (e.code === 'conflict') return send(res, 409, { error: e.message });
+            if (e.code === 'locked') return send(res, 423, { error: e.message });
+            if (['import_format', 'import_shape', 'import_invalid', 'newer_schema', 'bad_schema_version', 'restore_invalid'].includes(e.code)) {
+              return send(res, 422, { error: e.message });
+            }
+            throw e;
+          }
+        }
         if (p === '/api/ops' && req.method === 'POST') {
           if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: t('srvNeedJson') });
           let body;

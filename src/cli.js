@@ -6,11 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { core } from './core/index.js';
-import { defaultDataDir, ensureWorkspace, migrateLegacy, readDb, applyAndWrite, paths, workspaceInfo, backupInfo, restoreBackup, langOf } from './server/store.js';
+import { defaultDataDir, ensureWorkspace, migrateLegacy, migrateChecked, readDb, applyAndWrite, paths, workspaceInfo, backupInfo, restoreBackup, replaceImport, langOf } from './server/store.js';
 import { createServer, findRunning, DEFAULT_PORT, VERSION } from './server/server.js';
 import { addLogo, findLogo, slugOf } from './server/logos.js';
 import { buildDemo, demoDir, isDemoWorkspace, DemoError } from './demo.js';
-import { translator, fmtMoney, fmtError, fmtWhy } from './i18n/cli.js';
+import { translator, fmtMoney, fmtError, fmtImportError, fmtWhy } from './i18n/cli.js';
 
 const VALUE_FLAGS = ['data', 'port', 'by', 'ev', 'from', 'to', 'card', 'out', 'slug', 'file', 'color'];
 
@@ -44,6 +44,64 @@ async function write(dir, ops, by, baseRev, t) {
   }
   const out = applyAndWrite(dir, ops, by, baseRev);
   return { rev: out.db.meta.revision, changes: out.changes.length, via: 'file' };
+}
+
+async function importJson(dir, file, flags, t, say) {
+  if (!file) throw new Error(t('importUsage'));
+  let raw;
+  try { raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); }
+  catch { throw new Error(t('importRead')); }
+  const format = core.detectImportFormat(raw), dry = !!flags.dry, replace = !!flags.replace;
+  if (!format || flags.wallos && format !== 'wallos') throw new Error(t('importFormat'));
+  if (replace && format !== 'stacktally') throw new Error(t('importReplace'));
+  const p = paths(dir);
+  const db = fs.existsSync(p.data) ? readDb(dir).db :
+    fs.existsSync(p.legacy) ? migrateChecked(JSON.parse(fs.readFileSync(p.legacy, 'utf8')), t) : core.emptyDb();
+  core.configure(db.settings);
+  let plan, parts;
+  try {
+    plan = format === 'wallos' ? core.wallosToOps(db, raw) : core.mergeOps(db, raw, replace);
+    parts = format === 'wallos' ? core.wallosBatches(plan.ops) : plan.ops.length ? [plan.ops] : [];
+  } catch (e) { throw new Error(fmtImportError(t, e)); }
+  const { ops, replacement, ...preview } = plan;
+  if (ops.length) {
+    const v = core.validate(core.applyOps(db, ops, 'cli').db);
+    if (!v.ok) throw new Error(fmtImportError(t, { errors: v.errors }));
+  }
+  const lines = [t('importSummary', preview), ...preview.rows.map((x) => '  ' + x.name + (x.date ? '  ' + x.date : '')),
+    ...preview.issues.map((x) => t('importRow', x)), ...preview.conflicts.map((x) => t('importConflict', x))];
+  const result = { ok: true, format, dry, replace, ...preview };
+  if (dry || !replace && !ops.length) return say(result, lines.join('\n'));
+  ensureWorkspace(dir);
+  let rev = db.meta.revision;
+  if (replace) {
+    const run = await findRunning(dir);
+    if (run) {
+      const r = await fetch(`http://127.0.0.1:${run.port}/api/import/replace`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-stacktally': '1', 'x-stacktally-token': run.token },
+        body: JSON.stringify({ confirm: 'replace', baseRev: rev, data: raw }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || t('serverStatus', { status: r.status }));
+      rev = j.rev; result.saved = j.saved;
+    } else {
+      const out = replaceImport(dir, raw, rev);
+      rev = out.newRevision; result.saved = out.saved;
+    }
+  } else {
+    let saved = 0;
+    try {
+      for (const batch of parts) {
+        const out = await write(dir, batch, 'cli', rev, t);
+        rev = out.rev; saved += out.changes;
+      }
+    } catch (e) {
+      if (!saved) throw e;
+      throw new Error(t('importPartial', { n: saved, msg: e.message }));
+    }
+  }
+  if (result.saved) lines.push(t('importSafety', { file: result.saved }));
+  return say({ ...result, revision: rev }, lines.concat(t('importDone', { rev })).join('\n'));
 }
 
 // Exports never replace a file and never land inside the workspace's data, backups or server-state folders.
@@ -94,6 +152,7 @@ async function main(argv) {
     else { const r = buildDemo(dir); console.log(t0('demoBuilt', { file: r.file, n: r.records })); }
     return serve(dir, a, translator(langOf(dir)), 'demo');
   }
+  if (cmd === 'import') return importJson(dir, rest[0], a.flags, translator(langOf(dir)), say);
   if (cmd !== 'stop' && cmd !== 'status') migrateLegacy(dir);
   let cur = 'USD'; // the report currency; set once the data is read
   const lang = langOf(dir), t = translator(lang), money = (n) => fmtMoney(lang, n, cur);

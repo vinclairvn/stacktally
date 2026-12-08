@@ -462,6 +462,7 @@ var core = (function () {
 
   // ---------- ops (the only write path, shared by UI and Claude) ----------
   // op: {op:'upsert', c, id, set:{}, unset:[], status, fieldStatus:{f:'verified'|...}, ev:'ev_x'|[..], note}
+  //     importMeta, when present, preserves a new record's metadata (null preserves its absence).
   //     {op:'delete', c, id, note}
   //     {op:'setting', key, value, note}
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
@@ -509,6 +510,10 @@ var core = (function () {
         });
         if (op.verified) m.verifiedAt = now;
         rec._meta = m;
+        if (created && Object.hasOwn(op, 'importMeta')) {
+          if (op.importMeta == null) delete rec._meta;
+          else rec._meta = clone(op.importMeta);
+        }
         if (JSON.stringify(m) !== mBefore && !Object.keys(a).length) { a._meta = 'source or verification updated'; }
       }
       if (!created && !Object.keys(a).length) return;
@@ -1086,6 +1091,207 @@ var core = (function () {
   }
   function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; } return h; }
 
+  // ---------- JSON import ----------
+  function importObject(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
+  function wallosRows(data) { return Array.isArray(data) ? data : data && data.subscriptions; }
+  function detectImportFormat(data) {
+    if (importObject(data) && importObject(data.meta) && Object.hasOwn(data.meta, 'schemaVersion')) return 'stacktally';
+    if (data && data.success === false) return null;
+    var rows = wallosRows(data);
+    if (!Array.isArray(rows)) return null;
+    if (!rows.length) return Array.isArray(data) || data.success === true ? 'wallos' : null;
+    return rows.some(function (r) {
+      return importObject(r) && (Object.hasOwn(r, 'Name') && Object.hasOwn(r, 'Payment Cycle') ||
+        Object.hasOwn(r, 'name') && Object.hasOwn(r, 'price') && (Object.hasOwn(r, 'cycle') || Object.hasOwn(r, 'next_payment')));
+    }) ? 'wallos' : null;
+  }
+  function importResult() { return { ops: [], rows: [], newPlans: 0, alreadyHere: 0, needsRate: 0, skippedRows: 0, issues: [], conflicts: [] }; }
+  function importProblem(code, errors) { var e = new Error(code); e.code = code; e.errors = errors; throw e; }
+  function importName(x) { return typeof x === 'string' ? x.trim().toLowerCase() : ''; }
+  function importPlanRow(result, rec, state) {
+    if (result.rows.length < 10) result.rows.push({ name: rec.name, price: rec.price, cycle: rec.cycle, termMonths: rec.termMonths, date: rec.nextRenewalAt, state: state });
+  }
+  function importMissingRates(db, records, ops) {
+    // The default report currency depends on the records, including the ones about to be added.
+    var view = Object.assign({}, db), added = new Map(), missing = new Map();
+    (ops || []).forEach(function (op) {
+      if (!added.has(op.c)) added.set(op.c, []);
+      added.get(op.c).push(op.set);
+    });
+    added.forEach(function (rows, c) { view[c] = view[c].concat(rows); });
+    var target = reportCurrencyOf(view);
+    return records.filter(function (rec) {
+      var from = rec.price && rec.price.currency;
+      if (!from) return false;
+      if (!missing.has(from)) missing.set(from, fxRate(db, from, target, null) == null);
+      return missing.get(from);
+    }).length;
+  }
+
+  function mergeOps(db, raw, replace) {
+    if (detectImportFormat(raw) !== 'stacktally') importProblem('import_format');
+    if (raw.meta.schemaVersion == null) importProblem('import_shape');
+    var src = migrate(clone(raw));
+    if (!Object.hasOwn(raw, 'subscriptions') || !importObject(src.settings) || !Number.isSafeInteger(src.meta.revision) || src.meta.revision < 0 ||
+        src.meta.revision >= Number.MAX_SAFE_INTEGER - 1) importProblem('import_shape');
+    var check;
+    try { check = validate(src); } catch { importProblem('import_shape'); }
+    if (!check.ok) importProblem('import_invalid', check.errors);
+    var out = importResult(), current = index(db), groups = new Set(customGroupsOf(db).map(function (g) { return g.id; }));
+    COLLECTIONS.forEach(function (c) {
+      if (c === 'audit') return;
+      src[c].forEach(function (r, i) {
+        var old = current[c][r.id];
+        if (replace) {
+          if (c !== 'subscriptions') return;
+          out.newPlans++;
+          importPlanRow(out, r, 'new');
+          return;
+        }
+        var set = Object.fromEntries(Object.entries(r).filter(function (kv) { return kv[0] !== 'id' && kv[0] !== '_meta'; }));
+        if (c === 'subscriptions' && set.groupId != null && !groups.has(set.groupId)) {
+          delete set.groupId;
+          out.issues.push({ row: i + 1, field: 'groupId' });
+        }
+        if (old) {
+          var oldFields = Object.fromEntries(Object.entries(old).filter(function (kv) { return kv[0] !== 'id' && kv[0] !== '_meta'; }));
+          var keys = Object.keys(set);
+          if (keys.length !== Object.keys(oldFields).length || keys.some(function (k) { return !same(set[k], oldFields[k]); }) ||
+              r._meta && !same(r._meta, old._meta)) out.conflicts.push({ collection: c, id: r.id });
+          if (c === 'subscriptions') { out.alreadyHere++; importPlanRow(out, r, 'existing'); }
+          return;
+        }
+        out.ops.push({ op: 'upsert', c: c, id: r.id, set: set, importMeta: r._meta || null });
+        if (c === 'subscriptions') {
+          out.newPlans++;
+          importPlanRow(out, r, 'new');
+        }
+      });
+    });
+    out.needsRate = replace ? importMissingRates(src, src.subscriptions) :
+      importMissingRates(db, out.ops.filter(function (op) { return op.c === 'subscriptions'; }).map(function (op) { return op.set; }), out.ops);
+    out.records = replace ? COLLECTIONS.filter(function (c) { return c !== 'audit'; }).reduce(function (n, c) { return n + src[c].length; }, 0) : out.ops.length;
+    if (replace) out.replacement = src;
+    return out;
+  }
+
+  // The Wallos download combines a currency symbol and the amount. Ambiguous symbols (including bare $ and ¥) need a currency code.
+  var WALLOS_CURRENCY = { '€': 'EUR', '£': 'GBP', '₫': 'VND', '₹': 'INR', '₩': 'KRW', '₽': 'RUB', '₺': 'TRY',
+    'US$': 'USD', 'CA$': 'CAD', 'C$': 'CAD', 'AU$': 'AUD', 'A$': 'AUD', 'NZ$': 'NZD', 'HK$': 'HKD', 'R$': 'BRL', 'NT$': 'TWD' };
+  var WALLOS_CATEGORIES = { software: 'saas', entertainment: 'other', streaming: 'other', utilities: 'bill',
+    internet: 'bill', phone: 'bill', domains: 'domain', memberships: 'membership', loans: 'loan', 'artificial intelligence': 'ai' };
+  function wallosPrice(raw, currency) {
+    if (importObject(currency)) currency = currency.code;
+    var cur = typeof currency === 'string' ? currency.trim().toUpperCase() : '';
+    var m = /^([^\d+.-]*?)\s*([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*([^\d]*?)$/i.exec(String(raw == null ? '' : raw).trim());
+    if (!m || !Number.isFinite(Number(m[2]))) return { field: 'price' };
+    var label = (m[1] || m[3]).trim().toUpperCase();
+    if (!CURRENCY_RE.test(cur)) cur = Object.hasOwn(WALLOS_CURRENCY, label) ? WALLOS_CURRENCY[label] : label;
+    return CURRENCY_RE.test(cur) ? { price: { amount: Number(m[2]), currency: cur } } : { field: 'currency' };
+  }
+  function wallosCycle(cycle, frequency) {
+    var key = importName(String(cycle == null ? '' : cycle)), n = frequency == null || frequency === '' ? 1 : Number(frequency);
+    var every = /^every (\d+) (days|weeks|months|years)$/.exec(key);
+    if (every) { key = every[2]; n = Number(every[1]); }
+    if (!Number.isSafeInteger(n) || n < 1) return null;
+    if (n === 1 && ['weekly', 'quarterly', 'yearly', 'monthly', 'one-time', 'lifetime'].includes(key)) return { cycle: key };
+    if (n === 1 && ['2', 'week', 'weeks'].includes(key)) return { cycle: 'weekly' };
+    var months = ['3', 'month', 'months', 'monthly'].includes(key) ? n : ['4', 'year', 'years', 'yearly'].includes(key) ? n * 12 : 0;
+    if (!months || !Number.isSafeInteger(months)) return null;
+    var standard = { 1: 'monthly', 3: 'quarterly', 12: 'yearly' };
+    return standard[months] ? { cycle: standard[months] } : { cycle: 'term', termMonths: months };
+  }
+  function wallosToOps(db, data) {
+    if (detectImportFormat(data) !== 'wallos') importProblem('import_format');
+    var out = importResult(), providers = new Map(), cards = new Map(), existing = new Map(), uses = new Map(), plans = [];
+    var ids = new Set(db.providers.concat(db.subscriptions).map(function (r) { return r.id; }));
+    db.providers.forEach(function (p) { var k = importName(p.name); if (!providers.has(k)) providers.set(k, p.id); });
+    db.paymentMethods.forEach(function (p) { var k = importName(p.label); cards.set(k, cards.has(k) ? null : p.id); });
+    db.subscriptions.forEach(function (s) {
+      var k = importName(s.name);
+      if (providers.get(k) === s.providerId) existing.set(k, (existing.get(k) || 0) + 1);
+    });
+    function nextId(prefix, name) {
+      var base = prefix + '_wallos_' + (hash(name) >>> 0).toString(36), id = base, i = 1;
+      while (ids.has(id)) id = base + '_' + (++i);
+      ids.add(id);
+      return id;
+    }
+    wallosRows(data).forEach(function (r, i) {
+      function skip(field) { out.issues.push({ row: i + 1, field: field }); }
+      if (!importObject(r)) { out.skippedRows++; skip('name'); return; }
+      var known = new Set();
+      function get() {
+        var keys = Array.from(arguments);
+        keys.forEach(function (k) { known.add(k); });
+        var k = keys.find(function (k) { return r[k] != null && r[k] !== ''; });
+        return k === undefined ? undefined : r[k];
+      }
+      var name = get('Name', 'name'), key = importName(name);
+      if (!key) { out.skippedRows++; skip('name'); return; }
+      var occurrence = (uses.get(key) || 0) + 1;
+      uses.set(key, occurrence);
+      var set = { name: name.trim() }, status = get('State', 'Active', 'inactive');
+      var flag = importName(String(status));
+      set.status = ['disabled', 'no', '1', 'true'].includes(flag) ? 'paused' : 'active';
+      if (status !== undefined && !['disabled', 'no', '1', 'true', 'enabled', 'yes', '0', 'false'].includes(flag)) {
+        set.status = 'unknown'; skip('inactive');
+      }
+      var renewal = get('Renewal', 'auto_renew'), auto = importName(String(renewal));
+      if (['automatic', '1', 'true'].includes(auto)) set.autoRenew = true;
+      else if (['manual', '0', 'false'].includes(auto)) set.autoRenew = false;
+      else if (renewal !== undefined) skip('auto_renew');
+      var cycle = wallosCycle(get('Payment Cycle', 'cycle'), get('frequency'));
+      if (cycle) Object.assign(set, cycle); else skip('cycle');
+      var date = get('Next Payment', 'next_payment');
+      if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && parseT(date) != null) set.nextRenewalAt = date;
+      else if (date !== undefined) skip('next_payment');
+      var price = wallosPrice(get('Price', 'price'), get('Currency', 'currency', 'currency_code'));
+      if (price.price) set.price = price.price; else skip(price.field);
+      var category = get('Category', 'category'), cat = importName(category);
+      if (Object.hasOwn(WALLOS_CATEGORIES, cat)) cat = WALLOS_CATEGORIES[cat];
+      if (cat && SPEC.subscriptions.enums.category.includes(cat)) set.category = cat;
+      else if (category !== undefined) skip('category');
+      var card = get('Payment Method', 'payment_method', 'paymentMethod'), paymentId = cards.get(importName(card));
+      if (paymentId) set.paymentMethodId = paymentId;
+      else if (card !== undefined) skip('payment_method');
+      var notes = get('Notes', 'notes'), url = get('URL', 'url');
+      if (typeof notes === 'string') set.notes = notes;
+      else if (notes !== undefined) skip('notes');
+      var link = safeUrl(url);
+      if (link && /^https?:\/\//i.test(link)) set.billingUrl = link;
+      else if (url !== undefined) skip('url');
+      Object.keys(r).filter(function (k) { return !known.has(k) && r[k] != null && r[k] !== ''; }).forEach(skip);
+      if (occurrence <= (existing.get(key) || 0)) { out.alreadyHere++; importPlanRow(out, set, 'existing'); return; }
+      if (price.field === 'currency') out.needsRate++;
+      if (!providers.has(key)) {
+        var providerId = nextId('prov', key);
+        providers.set(key, providerId);
+        out.ops.push({ op: 'upsert', c: 'providers', id: providerId, set: { name: set.name, kind: 'other' } });
+      }
+      set.providerId = providers.get(key);
+      out.ops.push({ op: 'upsert', c: 'subscriptions', id: nextId('sub', key), set: set });
+      plans.push(set);
+      out.newPlans++;
+      importPlanRow(out, set, 'new');
+    });
+    out.needsRate += importMissingRates(db, plans, out.ops);
+    out.records = out.ops.length;
+    return out;
+  }
+  // Keep Wallos requests below the server limit. Providers precede the plans that reference them.
+  function wallosBatches(ops) {
+    var encoder = new TextEncoder(), parts = [], batch = [], bytes = 0;
+    ops.forEach(function (op) {
+      var size = encoder.encode(JSON.stringify(op)).length + 1;
+      if (size > 4 * 1024 * 1024) importProblem('import_size');
+      if (batch.length && (bytes + size > 1000000 || batch.length >= 2000)) { parts.push(batch); batch = []; bytes = 0; }
+      batch.push(op); bytes += size;
+    });
+    if (batch.length) parts.push(batch);
+    return parts;
+  }
+
   // ---------- CSV export columns (one copy: the UI export and `stacktally export`) ----------
   // t(key) turns a header or label key (csv.*, l.<group>.<code>) into text in the caller's language; the core holds codes only.
   // view: ledger (rows from ledger()) | subscriptions | domains | accounts | websites (rows = records)
@@ -1506,6 +1712,7 @@ var core = (function () {
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
+    detectImportFormat: detectImportFormat, wallosToOps: wallosToOps, wallosBatches: wallosBatches, mergeOps: mergeOps,
     ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, priceHistory: priceHistory, priceRises: priceRises, priceRiseSeenOps: priceRiseSeenOps, chargedAfterCancel: chargedAfterCancel, recurringSuspects: recurringSuspects, notSubscriptionOps: notSubscriptionOps, PRICE_RISE_DAYS: PRICE_RISE_DAYS, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();
 

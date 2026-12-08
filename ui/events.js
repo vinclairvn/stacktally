@@ -10,7 +10,7 @@ import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/
 import { render, route } from './render.js';
 import { setupAct, setupField, setupKey } from './wizard.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
-import { budgetPrompt, fxField, fxOpen, fxSubmit, trackAct } from './views/settings.js';
+import { budgetPrompt, fxField, fxOpen, fxSubmit, importField, trackAct } from './views/settings.js';
 
 // ---------- paid, match and undo ----------
 // Writes ops through the normal path and offers "Undo" for a few seconds: the undo ops are worked out first, from the records as they are now.
@@ -43,6 +43,7 @@ function resumePlan(subId) {
 }
 // ---------- events ----------
 $app.addEventListener('click', function (e) {
+  if (S.jsonImport && S.jsonImport.busy) { e.preventDefault(); return; }
   var a = e.target.closest('[data-act],[data-open],[data-go]'); if (!a) return;
   if (S.arrange && !a.dataset.act) { e.preventDefault(); return; } // arrange mode: the blocks are for moving, not for opening
   if (a.dataset.go) { location.hash = '#/' + a.dataset.go; return; }
@@ -120,6 +121,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'budget-del') { var bs = (S.db.settings.budgets || []).slice(); bs.splice(+v, 1); commit([{ op: 'setting', key: 'budgets', value: bs }], t('ev.budget_deleted')); }
 });
 $app.addEventListener('submit', function (e) {
+  if (S.jsonImport && S.jsonImport.busy) { e.preventDefault(); return; }
   e.preventDefault();
   if (e.target.id === 'csvform') return; // the dialog has its own buttons; Enter in a box must not import
   if (e.target.id === 'cfform') { var fd = new FormData(e.target), ch = S.modal.conflicts.map(function (_, i) { return fd.get('c' + i); }); resolveConflicts(ch); return; }
@@ -145,6 +147,8 @@ $app.addEventListener('input', function (e) {
   if (e.target.dataset.tq) { tbState(e.target.dataset.tq).q = e.target.value; tbSave(); render(); }
 });
 $app.addEventListener('change', function (e) {
+  if (S.jsonImport && S.jsonImport.busy) return;
+  if (importField(e)) return;
   clearError(e.target);
   if (csvField(e)) return;
   if (setupField(e)) return;

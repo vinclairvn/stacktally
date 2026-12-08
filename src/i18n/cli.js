@@ -23,6 +23,7 @@ Usage: stacktally [command] [--data <folder>] [--json]
   summary                     Claude usage, charges in the next 30 days, this month, risks
   risks                       places where losing one thing breaks many
   import-csv <profile> <file.csv> [--ev id] [--dry]    import a bank statement
+  import <file.json> [--wallos] [--replace] [--dry]    import a stacktally or Wallos export
   match                       suggest matches for unmatched transactions
   export <ledger|subscriptions|domains|accounts|websites> [--from D --to D --card id --out file]
   export ics [--out file]     write a calendar file (.ics): each plan and domain as a repeating all-day event with reminders
@@ -138,6 +139,19 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   srvDataBroken: 'The data file is damaged.',
   srvNeedJson: 'JSON is required.',
   srvBadJson: 'Could not read the JSON.',
+  importUsage: 'Use stacktally import <file.json> [--wallos] [--replace] [--dry].',
+  importConfirm: 'Confirm that you want to replace the workspace.',
+  importFormat: 'Choose a stacktally or Wallos JSON export. Use --wallos only with a Wallos export.',
+  importReplace: 'Only a stacktally export can replace the workspace.',
+  importShape: 'The stacktally export is incomplete or has invalid data.',
+  importSize: 'An import record is too large to send to the server.',
+  importSummary: '{records} records. {newPlans} plans to import, {alreadyHere} already here, {needsRate} need a currency code or rate, {skippedRows} rows skipped.',
+  importRow: 'Row {row}: skipped field {field}.',
+  importConflict: 'Kept the existing record {id} in {collection}.',
+  importDone: 'Import complete. Workspace revision {rev}.',
+  importSafety: 'Safety copy saved as {file}.',
+  importRead: 'Could not read the JSON file.',
+  importPartial: 'Saved {n} records before the import stopped. {msg}',
   srvNeedOps: 'The ops list is missing.',
   srvNeedRev: 'baseRev is missing (an integer, 0 or more): every write must say which revision it is based on.',
   srvNoRoute: 'No such route.',
@@ -378,6 +392,7 @@ Dùng:  stacktally [lệnh] [--data <thư mục>] [--json]
   summary                     tóm tắt: Claude, sắp trừ 30 ngày, tiền tháng này, rủi ro
   risks                       chỗ nào mất một thứ là hỏng nhiều thứ
   import-csv <profile> <file.csv> [--ev id] [--dry]    nhập sao kê ngân hàng
+  import <file.json> [--wallos] [--replace] [--dry]    nhập bản xuất của stacktally hoặc Wallos
   match                       gợi ý khớp giao dịch chưa khớp
   export <ledger|subscriptions|domains|accounts|websites> [--from D --to D --card id --out file]
   export ics [--out file]     ghi file lịch (.ics): mỗi gói và domain là một sự kiện cả ngày lặp lại, có nhắc trước
@@ -485,6 +500,19 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   srvDataBroken: 'File dữ liệu bị hỏng.',
   srvNeedJson: 'Cần JSON.',
   srvBadJson: 'JSON không đọc được.',
+  importUsage: 'Dùng lệnh stacktally import <file.json> [--wallos] [--replace] [--dry].',
+  importConfirm: 'Bạn cần xác nhận để thay toàn bộ dữ liệu.',
+  importFormat: 'Hãy chọn tệp JSON xuất từ stacktally hoặc Wallos. Chỉ dùng --wallos với tệp của Wallos.',
+  importReplace: 'Bạn chỉ có thể dùng tệp xuất từ stacktally để thay toàn bộ dữ liệu.',
+  importShape: 'Tệp xuất từ stacktally bị thiếu dữ liệu hoặc có dữ liệu sai.',
+  importSize: 'Một mục trong tệp quá lớn để gửi đến máy chủ.',
+  importSummary: '{records} mục. {newPlans} gói sẽ nhập, {alreadyHere} gói đã có, {needsRate} gói cần mã tiền tệ hoặc tỷ giá, bỏ qua {skippedRows} dòng.',
+  importRow: 'Dòng {row}: bỏ qua trường {field}.',
+  importConflict: 'Đã giữ mục {id} trong {collection}.',
+  importDone: 'Đã nhập xong. Dữ liệu đang ở bản {rev}.',
+  importSafety: 'Đã sao lưu dữ liệu cũ vào {file}.',
+  importRead: 'Không đọc được tệp JSON.',
+  importPartial: 'Đã lưu {n} mục trước khi dừng nhập. {msg}',
   srvNeedOps: 'Thiếu danh sách ops.',
   srvNeedRev: 'Thiếu baseRev (số nguyên từ 0 trở lên): mỗi lần ghi phải nói rõ nó dựa trên lần lưu nào.',
   srvNoRoute: 'Không có đường này.',
@@ -734,6 +762,11 @@ export function fmtError(t, e) {
   const params = { ...e.params };
   if (e.code === 'secret_value') params.what = t('errwhat.' + params.what);
   return (e.at ? e.at + ': ' : '') + t('err.' + e.code, params);
+}
+export function fmtImportError(t, e) {
+  if (e.errors?.length) return t('stInvalid', { list: e.errors.slice(0, 5).map((x) => fmtError(t, x)).join('\n') });
+  const key = { import_format: 'importFormat', import_size: 'importSize', newer_schema: 'stNewer', bad_schema_version: 'stBadVersion' }[e.code];
+  return t(key || 'importShape', e.params);
 }
 // "why" codes of a match candidate -> text
 export function fmtWhy(t, why) { return why.map((w) => t('why.' + w)).join(', '); }

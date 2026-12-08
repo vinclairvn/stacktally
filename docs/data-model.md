@@ -122,6 +122,14 @@ Bank statements are imported with a CSV profile stored in `settings.csvProfiles`
 
 The web page (Ledger > Import bank CSV) builds the same profile: it guesses the columns, shows `N new, M duplicates, K skipped` from a dry run of the core, and with "Save as profile" stores it in `settings.csvProfiles` (`id` is the profile name in lowercase letters, digits and dashes; the import key starts with it, so import a bank under the same name every time). `cols.last4` (the column with the last 4 digits of the card) is read by the page only: it lets one file be imported card by card. The page saves a file in batches of at most 2,000 rows, because the server refuses a request over 5 MB.
 
+## JSON import
+
+Use **Settings > Data > Import data…** or `stacktally import`. The browser previews the first ten plans and checks the workspace revision again when you confirm.
+
+- A stacktally export has `meta.schemaVersion`. **Add what's missing** keeps existing records by collection and id, reports differing matches, and copies new records with their verification metadata. It keeps the destination settings and audit history. If a plan refers to a custom group that is absent from the destination, the plan is added without that group and the preview lists the omission. **Replace everything** imports the records, settings and audit history, first backing up the current workspace and then recording the restore at a new revision.
+- A Wallos subscription export adds plans and reuses providers by name. A card is linked when its label matches the payment method unambiguously. Wallet details and accounts are left empty. Weekly, monthly, quarterly and yearly cycles are supported, and longer monthly or yearly intervals become plans with a term in months. Daily and multi-week intervals are flagged as skipped fields. Unambiguous currency codes and symbols keep their amount in the original currency. A price with an ambiguous symbol such as `$` is left empty and listed in the preview. Prices with known currencies and missing exchange rates are saved in their original currency.
+- Wallos adds are sent in batches. If a later batch fails, review the file again to see what is still missing. A stacktally merge uses one write so references across collections stay valid. The server limits each request to 5 MB. For bigger stacktally files, stop the server and import from the CLI.
+
 ## Adding or changing a field
 
 1. Change `SPEC` (and the UI form if the field is editable).

@@ -90,6 +90,34 @@ export function exportFile() {
   var blob = new Blob([core.serialize(S.db)], { type: 'application/json' }), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'stacktally.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
 }
+// Import confirmation is tied to the preview revision. In particular, a retry must never rebase an add over a newly created record.
+export async function writeImport(plan, data, replace, baseRev) {
+  var rev = baseRev, saved = 0;
+  async function post(path, body) {
+    var j = await api(path, { method: 'POST', body: body });
+    if (j._status !== 200) {
+      var e = new Error(j.error || t('api.status', { status: j._status }));
+      e.stale = j._status === 409;
+      throw e;
+    }
+    return j;
+  }
+  try {
+    if (replace) {
+      var j = await post('/api/import/replace', { confirm: 'replace', baseRev: rev, data: data });
+      return { backup: j.saved };
+    }
+    var parts = core.detectImportFormat(data) === 'wallos' ? core.wallosBatches(plan.ops) : [plan.ops];
+    for (var ops of parts) {
+      var result = await post('/api/ops', { baseRev: rev, ops: ops });
+      rev = result.rev; saved += result.changes;
+    }
+    return { saved: saved };
+  } catch (e) {
+    e.saved = saved;
+    throw e;
+  }
+}
 // One calendar file (.ics) from the current data, built by core.toICS in the language of the page.
 export function icsFile() {
   var text = core.toICS(S.db, { version: S.info && S.info.version, t: t, locale: locale() }), n = (text.match(/^BEGIN:VEVENT$/gm) || []).length;

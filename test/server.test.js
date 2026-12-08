@@ -9,7 +9,8 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createServer, findRunning } from '../src/server/server.js';
-import { paths, ensureWorkspace } from '../src/server/store.js';
+import { paths, ensureWorkspace, readText } from '../src/server/store.js';
+import { core } from '../src/core/index.js';
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'stacktally.js');
 
@@ -17,6 +18,43 @@ function tmpDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-tes
 async function boot(dir, port = 0) { const s = createServer(dir); const p = await s.start(port); return { s, p, url: `http://127.0.0.1:${p}` }; }
 const close = (s) => new Promise((r) => s.close(r));
 const upsert = (id, name) => [{ op: 'upsert', c: 'providers', id, set: { name, kind: 'saas' } }];
+
+test('replace import shares restore validation, safety copy and revision guard', async () => {
+  const dir = tmpDir(), { s, url } = await boot(dir);
+  try {
+    const headers = { 'content-type': 'application/json', 'x-stacktally': '1', 'x-stacktally-token': s.token };
+    const post = (route, body, extra) => fetch(url + route, { method: 'POST',
+      headers: { ...headers, ...extra }, body: JSON.stringify(body) });
+    const target = '/api/import/replace';
+    const data = core.applyOps(core.emptyDb(), upsert('prov_import', 'Sample import'), 'test').db;
+    const body = { data, confirm: 'replace', baseRev: 0 };
+    assert.equal((await post(target, body, { 'x-stacktally-token': '' })).status, 401);
+    assert.equal((await post(target, body, { 'x-stacktally': '' })).status, 403);
+    assert.equal((await post(target, body, { origin: 'https://sample.example' })).status, 403);
+    assert.equal((await post(target, { ...body, confirm: false })).status, 400);
+    const before = readText(dir);
+    const newer = structuredClone(data);
+    newer.meta.schemaVersion = core.SCHEMA_VERSION + 1;
+    assert.equal((await post(target, { ...body, data: newer })).status, 422);
+    const invalid = structuredClone(data);
+    delete invalid.providers[0].name;
+    assert.equal((await post(target, { ...body, data: invalid })).status, 422);
+    assert.equal(readText(dir), before);
+    assert.equal(fs.readdirSync(paths(dir).backups).length, 0);
+    assert.equal((await post('/api/ops', { ops: upsert('prov_other', 'Current draft'), baseRev: 0 })).status, 200);
+    const latest = readText(dir);
+    assert.equal((await post(target, body)).status, 409);
+    assert.equal(readText(dir), latest);
+    const ok = await post(target, { ...body, baseRev: 1 });
+    assert.equal(ok.status, 200);
+    const { saved, rev } = await ok.json();
+    assert.equal(rev, 2);
+    assert.equal(fs.readFileSync(path.join(paths(dir).backups, saved), 'utf8'), latest);
+    const loaded = JSON.parse(readText(dir));
+    assert.deepEqual(loaded.providers, data.providers);
+    assert.equal(loaded.audit.at(-1).op, 'restore');
+  } finally { await close(s); fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 test('serves the app, sets an HttpOnly session cookie, refuses foreign Host and Origin', async () => {
   const dir = tmpDir(), { s, url, p } = await boot(dir);
