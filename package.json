@@ -1,6 +1,6 @@
 {
   "name": "stacktally",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Know what renews. A local-first tracker for subscriptions, domains, cards and AI plans: what renews, what it costs, what to cut.",
   "type": "module",
   "bin": { "stacktally": "bin/stacktally.js" },
