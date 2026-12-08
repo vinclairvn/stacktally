@@ -5,11 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { ensureWorkspace, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError, backupInfo, restoreBackup, replaceImport, wipeData, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from './store.js';
+import { ensureWorkspace, workspaceRoot, pidAlive, langOf, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError, backupInfo, restoreBackup, replaceImport, wipeData, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from './store.js';
+import { translator } from '../i18n/cli.js';
 import { reminderService } from './reminders.js';
 import { core } from '../core/index.js';
-import { findLogo, listLogos, readLogo } from './logos.js';
-import { ensurePrivateDir, writePrivateFile } from './private-fs.js';
+import { findLogo, listLogos, validateSvg } from './logos.js';
+import { protectEntry, readPrivateFile, removePrivateFile, writePrivateFile } from './private-fs.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const DEFAULT_PORT = 4747;
@@ -34,9 +35,21 @@ function same(a, b) {
 // Authenticate the listener on the same TCP connection that will carry the privileged request.
 // Node's http client does not follow redirects. Only the challenge can open a connection.
 export async function requestControl(dir, route, body) {
-  let info; try { info = JSON.parse(fs.readFileSync(serverFile(dir), 'utf8')); } catch { return null; }
-  if (!validPort(info?.port) || !Number.isSafeInteger(info.pid) || info.pid <= 0 ||
-      typeof info.token !== 'string' || !/^([0-9a-f]{64}|[A-Za-z0-9_-]{43})$/.test(info.token)) return null;
+  const file = serverFile(dir);
+  protectEntry(path.dirname(file));
+  protectEntry(file);
+  let info; try { info = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT' || e instanceof SyntaxError) return null; throw e; }
+  if (!pidAlive(info?.pid)) return null;
+  function blocked(kind, version) {
+    const message = translator(langOf(dir, { discovery: true }))(kind === 'legacy' ? 'legacyServer' : 'unknownServer', { running: version, pid: info.pid });
+    if (route !== '/api/control' && route !== '/api/shutdown') throw new StoreError(kind, message);
+    return { kind, message, port: validPort(info.port) ? info.port : null, data: { pid: info.pid, version } };
+  }
+  if (!validPort(info.port) || typeof info.token !== 'string' || !/^([0-9a-f]{48}|[0-9a-f]{64}|[A-Za-z0-9_-]{43})$/.test(info.token)) return blocked('unverified');
+  // Health is public. Only compare with paths supplied by the workspace owner.
+  const matchesDir = candidate => typeof candidate === 'string' && path.isAbsolute(candidate) &&
+    [path.resolve(dir), workspaceRoot(dir)].some(root => path.relative(root, candidate) === '');
   const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
   function request(path, options, payload) {
     return new Promise((resolve, reject) => {
@@ -58,16 +71,28 @@ export async function requestControl(dir, route, body) {
       req.end(payload);
     });
   }
+  async function probeLegacy() {
+    let r;
+    try { r = await request('/api/health', { signal: AbortSignal.timeout(1500) }); } catch { /* A live marker still reserves this workspace. */ }
+    const data = r?.data;
+    if (r?.status === 200 && data?.name === 'stacktally' && typeof data.version === 'string' &&
+        /^[0-9][0-9A-Za-z.+-]{0,63}$/.test(data.version) && matchesDir(data.dataDir)) {
+      return blocked('legacy', data.version);
+    }
+    return blocked('unverified');
+  }
   try {
+    if (info.token.length === 48) return await probeLegacy();
     const nonce = crypto.randomBytes(16).toString('hex');
     let health;
     try { health = await request('/api/health?nonce=' + nonce, { signal: AbortSignal.timeout(1500) }); }
-    catch { return null; }
-    if (health.status !== 200 || health.data?.name !== 'stacktally' || !same(health.data.proof, proof(info.token, nonce))) return null;
+    catch { return await probeLegacy(); }
+    if (health.status !== 200 || health.data?.name !== 'stacktally' || !same(health.data.proof, proof(info.token, nonce))) return await probeLegacy();
     agent.createConnection = (_opts, cb) => cb(new Error(tFor(dir)('notRunning')));
     const headers = { 'x-stacktally-token': info.token, 'x-stacktally': '1', 'content-type': 'application/json' };
-    const meta = await request('/api/control', { headers, signal: AbortSignal.timeout(1500) });
-    if (meta.status !== 200 || meta.data?.dataDir !== path.resolve(dir) || meta.data.pid !== info.pid) return null;
+    let meta;
+    try { meta = await request('/api/control', { headers, signal: AbortSignal.timeout(1500) }); } catch { return blocked('unverified'); }
+    if (meta.status !== 200 || !matchesDir(meta.data?.dataDir) || meta.data.pid !== info.pid) return blocked('unverified');
     if (route === '/api/control') return meta;
     return await request(route, { headers, method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(30000) }, JSON.stringify(body));
   } finally { agent.destroy(); }
@@ -76,6 +101,7 @@ export async function requestControl(dir, route, body) {
 export async function findRunning(dir) {
   const r = await requestControl(dir, '/api/control');
   if (!r) return null;
+  if (r.kind) return { kind: r.kind, message: r.message, port: r.port, ...r.data };
   return { port: r.port, version: r.data.version, pid: r.data.pid };
 }
 
@@ -98,10 +124,19 @@ function readBody(req, t, limit = BODY_LIMIT) {
 }
 
 export function createServer(dir, opts = {}) {
-  ensurePrivateDir(paths(dir).state);
-  ensureWorkspace(dir);
+  dir = ensureWorkspace(dir).dir;
   let token, browser;
   const codes = new Map(), now = opts.now || Date.now;
+  const state = paths(dir).state;
+  const redirects = new Map();
+  function clearRedirects() {
+    for (const name of fs.readdirSync(state)) {
+      if (!/^pair-[a-f0-9]{32}\.html$/.test(name)) continue;
+      removePrivateFile(path.join(state, name));
+    }
+    for (const timer of redirects.values()) clearTimeout(timer);
+    redirects.clear();
+  }
   let published = false;
   const reminders = reminderService(dir, VERSION, opts.reminders);
   let port = null;
@@ -122,10 +157,27 @@ export function createServer(dir, opts = {}) {
         if (req.method !== 'GET' && req.headers['x-stacktally'] !== '1') return send(res, 403, { error: t('srvHeader') });
         if (p === '/api/control' && req.method === 'GET') return send(res, 200, { pid: process.pid, version: VERSION, dataDir: path.resolve(dir) });
         if (p === '/api/pair/new' && req.method === 'POST') {
+          const options = JSON.parse(await readBody(req, t, 1024) || '{}');
           const time = now();
           for (const [code, expires] of codes) if (expires <= time) codes.delete(code);
           const code = crypto.randomBytes(32).toString('base64url');
           codes.set(code, time + 60000);
+          if (process.platform !== 'win32' || options?.redirect || redirects.size) {
+            protectEntry(state);
+            clearRedirects();
+            if (options?.redirect) {
+              const name = 'pair-' + crypto.randomBytes(16).toString('hex') + '.html';
+              const file = path.join(state, name);
+              const link = `http://127.0.0.1:${port}/#pair=${code}`;
+              writePrivateFile(file, '<!doctype html><meta name="referrer" content="no-referrer"><script>location.replace(' + JSON.stringify(link) + ')</script>', { exclusive: true });
+              const timer = setTimeout(() => {
+                try { removePrivateFile(file); } catch (e) { if (e.code !== 'ENOENT') console.error(e.message); }
+                redirects.delete(name);
+              }, 60000);
+              redirects.set(name, timer.unref());
+              return send(res, 200, { code, name });
+            }
+          }
           return send(res, 200, { code });
         }
         if (exchange) {
@@ -137,9 +189,12 @@ export function createServer(dir, opts = {}) {
         }
         const lg = /^\/api\/logos\/([a-z0-9][a-z0-9-]{0,63})\.svg$/.exec(p);
         if (lg && req.method === 'GET') {
-          const logo = readLogo(dir, lg[1]);
+          const logo = findLogo(dir, lg[1]);
           if (logo?.where !== 'workspace') return send(res, 404, t('srvNotFound'));
-          return send(res, 200, logo.text, { 'content-type': MIME['.svg'], 'content-security-policy': SVG_CSP });
+          protectEntry(path.dirname(logo.file));
+          const svg = readPrivateFile(logo.file);
+          if (!validateSvg(svg).ok) return send(res, 404, t('srvNotFound'));
+          return send(res, 200, svg, { 'content-type': MIME['.svg'], 'content-security-policy': SVG_CSP });
         }
         if (p === '/api/reminders/sent' && req.method === 'GET') return send(res, 200, { sent: reminders.sent() });
         if (p === '/api/reminders/status' && req.method === 'GET') {
@@ -288,6 +343,10 @@ export function createServer(dir, opts = {}) {
   });
   server.on('close', () => {
     reminders.close();
+    for (const [name, timer] of redirects) {
+      clearTimeout(timer);
+      try { removePrivateFile(path.join(state, name)); } catch (e) { if (e.code !== 'ENOENT') console.error(e.message); }
+    }
     if (!published) return;
     try { const s = JSON.parse(fs.readFileSync(serverFile(dir), 'utf8')); if (s.token === token) fs.unlinkSync(serverFile(dir)); } catch { }
   });

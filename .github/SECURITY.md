@@ -19,7 +19,7 @@ The **Rủi ro dồn một chỗ** (concentration risks) panel in the app and `s
 
 ## Known limitations
 
-- **OS account access.** Pairing relies on the workspace files and browser profile being private. Programs running as the same OS user that can read those files, and administrators or root, can access the workspace. The one-time code can appear in browser launch arguments or terminal output. Anyone who obtains it before use or expiry can pair for the lifetime of that server.
+- **OS account access.** Pairing relies on the workspace files and browser profile being private. Programs running as the same OS user that can read those files, and administrators or root, can access the workspace. On Windows the one-time code is passed directly to Explorer, whose command line is visible to the same user and administrators. On Linux and macOS the opener receives the path of an owner-only redirect file. The CLI prints the URL in the user's terminal with `--no-open` or if the opener fails to launch. Anyone who obtains the code before use or expiry can pair for the lifetime of that server.
 
 ## Reporting a vulnerability
 

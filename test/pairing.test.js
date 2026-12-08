@@ -15,7 +15,7 @@ import { core } from '../src/core/index.js';
 const cli = fileURLToPath(new URL('../bin/stacktally.js', import.meta.url));
 const exec = promisify(execFile);
 const run = (dir, ...args) => exec(process.execPath, [cli, ...args, '--data', dir], {
-  timeout: 15000, env: { ...process.env, STACKTALLY_LANG: 'en' }
+  timeout: 15000, env: { ...process.env, LOCALAPPDATA: dir, HOME: dir, USERPROFILE: dir, STACKTALLY_LANG: 'en' }
 });
 const close = s => new Promise(resolve => s.close(resolve));
 const headers = { 'x-stacktally': '1', 'content-type': 'application/json' };
@@ -77,6 +77,9 @@ test('public files and health issue no credentials, workspace data and custom lo
   const info = await (await fetch(url + '/api/info', { headers: browser })).json();
   assert.deepEqual(info.workspaceLogos, ['visa']);
   assert.equal(await (await fetch(url + '/api/logos/visa.svg', { headers: browser })).text(), logo);
+  fs.linkSync(path.join(ws.dir, 'logos', 'visa.svg'), path.join(ws.dir, 'other-name'));
+  assert.equal((await fetch(url + '/api/logos/visa.svg', { headers: browser })).status, 404);
+  assert.deepEqual((await (await fetch(url + '/api/info', { headers: browser })).json()).workspaceLogos, []);
 });
 
 test('exchange requires a live code and the write header, and has exactly one concurrent winner', async t => {
@@ -117,6 +120,31 @@ function opsFile(dir) {
   fs.writeFileSync(file, JSON.stringify([{ op: 'upsert', c: 'providers', id: 'prov_demo', set: { name: 'Demo', kind: 'saas' } }]));
   return file;
 }
+test('a live legacy marker blocks a second start and shutdown uses no credentials', async t => {
+  const { dir } = workspace(t);
+  fs.mkdirSync(path.dirname(serverFile(dir)), { mode: 0o700 });
+  let dataDir = dir;
+  const requests = [];
+  const url = await listener(t, (req, res) => {
+    requests.push({ url: req.url, headers: req.headers });
+    res.end(JSON.stringify({ name: 'stacktally', version: '0.2.1', dataDir }));
+  });
+  const marker = { pid: process.pid, port: Number(new URL(url).port), token: randomBytes(24).toString('hex') };
+  fs.writeFileSync(serverFile(dir), JSON.stringify(marker));
+  for (const kind of ['legacy', 'unverified']) {
+    const status = JSON.parse((await run(dir, 'status', '--json')).stdout);
+    assert.equal(status.kind, kind);
+    assert.match((await run(dir, 'stop')).stdout, /close|stop the other process/i);
+    await assert.rejects(run(dir, 'start', '--port', '0', '--no-open'), e => e.code === 1 && /close|stop the other process/i.test(e.stderr));
+    assert.deepEqual(JSON.parse(fs.readFileSync(serverFile(dir))), marker);
+    dataDir = path.join(dir, 'different');
+  }
+  assert.ok(requests.length > 0);
+  for (const req of requests) {
+    assert.equal(req.url, '/api/health');
+    assert.equal(JSON.stringify(req).includes(marker.token), false);
+  }
+});
 test('discovery sends only fresh nonces to a stale listener and rejects malformed state before connecting', async t => {
   const { dir } = workspace(t);
   ensureWorkspace(dir);
@@ -131,17 +159,19 @@ test('discovery sends only fresh nonces to a stale listener and rejects malforme
   const state = values => fs.writeFileSync(serverFile(dir), JSON.stringify({ pid: process.pid, port, token, ...values }));
   for (const invalid of [{ port: String(port) }, { port: 65536 }, { port: 0 }, { token: 'incorrect' }]) {
     state(invalid);
-    assert.equal(await findRunning(dir), null);
+    assert.equal((await findRunning(dir)).kind, 'unverified');
   }
   assert.equal(requests.length, 0);
   state({});
-  assert.equal(JSON.parse((await run(dir, 'status', '--json')).stdout).running, false);
-  assert.match((await run(dir, 'stop')).stdout, /not running/);
-  assert.match((await run(dir, 'apply', opsFile(dir))).stderr, /not running/);
-  assert.equal(requests.length, 3);
-  assert.equal(new Set(requests.map(r => r.url)).size, 3);
+  assert.equal(JSON.parse((await run(dir, 'status', '--json')).stdout).kind, 'unverified');
+  assert.match((await run(dir, 'stop')).stdout, /Stop the other process/);
+  await assert.rejects(run(dir, 'apply', opsFile(dir)), e => /Stop the other process/.test(e.stderr));
+  assert.equal(requests.filter(r => r.url === '/api/health').length, 3);
+  const challenges = requests.filter(r => r.url !== '/api/health');
+  assert.equal(challenges.length, 3);
+  assert.equal(new Set(challenges.map(r => r.url)).size, 3);
   for (const r of requests) {
-    assert.match(r.url, /^\/api\/health\?nonce=[a-f0-9]{32}$/);
+    assert.match(r.url, /^\/api\/health(?:\?nonce=[a-f0-9]{32})?$/);
     assert.equal(r.headers['x-stacktally-token'], undefined);
     assert.equal(r.headers['x-stacktally-auth'], undefined);
     assert.equal(r.body, '');
@@ -154,8 +184,8 @@ test('CLI status, open, start --no-open, apply and stop use the authenticated li
   assert.equal(JSON.parse((await run(ws.dir, 'status', '--json')).stdout).port, port);
   for (const command of ['open', 'start']) {
     const { stdout, stderr } = await run(ws.dir, command, '--no-open', '--port', '0');
-    const [, code] = stdout.match(/\/#pair=([A-Za-z0-9_-]{43}) /);
-    assert.match(stdout, /60 s[\s\S]+stacktally open/);
+    const [, code] = stdout.match(/Open this link within 60 seconds: http:\/\/127\.0\.0\.1:\d+\/#pair=([A-Za-z0-9_-]{43})\r?\n/);
+    assert.ok(stdout.includes('New link: stacktally open --data "' + ws.dir + '"'));
     const { credential } = await (await exchange(url, code)).json();
     assert.ok(credential);
     for (const secret of [s.token, credential]) assert.equal((stdout + stderr).includes(secret), false);
@@ -174,6 +204,41 @@ test('failure to publish private state closes the listener and preserves the exi
   await assert.rejects(s.start(0));
   assert.equal(s.listening, false);
   assert.ok(fs.statSync(serverFile(dir)).isDirectory());
+});
+
+test('pairing redirect holds the code privately until expiry or the next open', async t => {
+  const ws = workspace(t), { s, url } = await ws.start();
+  const headers = { 'x-stacktally-token': s.token };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const expiry of [false, true]) {
+    const r = await post(url, '/api/pair/new', { redirect: true }, headers);
+    const { name, code } = await r.json();
+    assert.match(name, /^pair-[a-f0-9]{32}\.html$/);
+    const file = path.join(path.dirname(serverFile(ws.dir)), name);
+    assert.ok(fs.readFileSync(file, 'utf8').includes(url + '/#pair=' + code));
+    if (expiry) t.mock.timers.tick(60000);
+    else await issue({ s, url });
+    assert.equal(fs.existsSync(file), false);
+  }
+});
+
+test('POSIX opener receives only a private redirect filename', { skip: process.platform === 'win32' && 'requires a POSIX opener' }, async t => {
+  const ws = workspace(t);
+  await ws.start();
+  const opener = path.join(ws.dir, process.platform === 'darwin' ? 'open' : 'xdg-open');
+  const capture = path.join(ws.dir, 'opener-argument');
+  fs.writeFileSync(opener, '#!/bin/sh\nprintf "%s" "$1" > "$CAPTURE"\n', { mode: 0o700 });
+  await exec(process.execPath, [cli, 'open', '--data', ws.dir], {
+    env: { ...process.env, LOCALAPPDATA: ws.dir, HOME: ws.dir, PATH: ws.dir + ':' + process.env.PATH, CAPTURE: capture }
+  });
+  for (let i = 0; i < 100 && !fs.existsSync(capture); i++) await new Promise(resolve => setTimeout(resolve, 20));
+  const file = fs.readFileSync(capture, 'utf8');
+  assert.equal(path.dirname(file), path.dirname(serverFile(ws.dir)));
+  assert.doesNotMatch(file, /#pair=/);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.match(fs.readFileSync(file, 'utf8'), /#pair=[A-Za-z0-9_-]{43}/);
+  await run(ws.dir, 'open', '--no-open');
+  assert.equal(fs.existsSync(file), false);
 });
 
 test('browser wrapper scrubs the fragment, scopes authentication to relative API calls and refuses redirects', async t => {
@@ -198,6 +263,12 @@ test('browser wrapper scrubs the fragment, scopes authentication to relative API
     return fetchUrl(new URL(route, url), init);
   });
   assert.equal(await connectBrowser(), true);
+  const original = [...storage.entries()];
+  for (const invalid of ['x', code]) {
+    globalThis.location = new URL(url + '/#pair=' + invalid);
+    assert.equal(await connectBrowser(), true, 'a bad or spent code keeps the paired session');
+    assert.deepEqual([...storage.entries()], original);
+  }
   assert.equal((await apiRequest('/api/db')).status, 200);
   for (const input of [foreign + '/api/db', '//' + new URL(foreign).host, '/api/../outside']) await assert.rejects(apiRequest(input));
   const [handle] = s.listeners('request');

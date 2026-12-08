@@ -29,7 +29,7 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 | `--data <dir>` | Workspace folder |
 | `--json` | Print JSON instead of text |
 | `--help` | Print the command list (same as `help`) |
-| `--no-open` | With `open`, `start` and `demo`, print a single-use pairing URL valid for 60 seconds. Run `stacktally open` with the same data folder for a fresh link. |
+| `--no-open` | With `open`, `start` and `demo`, print a single-use pairing URL valid for 60 seconds and the command for a fresh link. Without this flag, macOS and Linux open a private temporary redirect file. Windows opens the URL directly. |
 
 ## Commands
 

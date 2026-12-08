@@ -10,12 +10,36 @@ import { translator, pickLang } from '../i18n/cli.js';
 const windows = process.platform === 'win32';
 const mac = process.platform === 'darwin';
 const aclPlatform = windows || mac;
-const directories = new Map(), files = new Map();
+const directories = new Map(), files = new Map(), workspaceRoots = new Set();
+export function registerWorkspaceRoot(dir) { workspaceRoots.add(dir); }
 export class StoreError extends Error {
   constructor(code, msg, extra) { super(msg); this.code = code; Object.assign(this, extra); }
 }
 const fail = details => new StoreError('private_permissions', translator(pickLang())('stPrivate'), details);
 let principals, scratch;
+
+// A killed process can leave an ACL dump behind. Only remove the flat,
+// UUID-named dumps our reader creates. Never descend into another directory.
+function cleanOldAclScratch() {
+  const tmp = os.tmpdir(), cutoff = Date.now() - 3600000;
+  for (const name of fs.readdirSync(tmp)) {
+    const match = /^stacktally-acl-(?:(\d+)-)?[a-zA-Z0-9]{6}$/.exec(name);
+    if (!match) continue;
+    const dir = path.join(tmp, name);
+    try {
+      const st = safeStat(dir);
+      if (!st?.isDirectory() || Number(st.mtimeMs) >= cutoff) continue;
+      if (match[1]) {
+        try { process.kill(Number(match[1]), 0); continue; }
+        catch (e) { if (e.code !== 'ESRCH') continue; }
+      }
+      const names = fs.readdirSync(dir);
+      if (!names.every(n => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(n) && safeStat(path.join(dir, n))?.isFile())) continue;
+      for (const n of names) fs.unlinkSync(path.join(dir, n));
+      fs.rmdirSync(dir);
+    } catch { /* A different user or an active reader can own this folder. */ }
+  }
+}
 
 function systemTool(name, args, input) {
   const exe = path.join(process.env.SystemRoot, 'System32', name);
@@ -40,13 +64,14 @@ function grant(p, dir) {
 
 function readAcl(p) {
   if (!scratch) {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-acl-'));
+    cleanOldAclScratch();
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-acl-' + process.pid + '-'));
     try { grant(d, true); } catch (e) { fs.rmdirSync(d); throw e; }
     scratch = d;
     try {
       if (!validAcl(readAcl(d), true, false)) throw fail();
     } catch (e) { scratch = undefined; fs.rmdirSync(d); throw e; }
-    process.once('exit', () => fs.rmdirSync(d));
+    process.once('exit', () => { try { fs.rmdirSync(d); } catch { /* Reclaimed on next start. */ } });
   }
   const out = path.join(scratch, crypto.randomUUID());
   try {
@@ -84,6 +109,40 @@ function setWindows(p, dir) {
   if (!validAcl(readAcl(p), dir, false)) throw fail();
 }
 
+// With skipped descendants, inheritance propagation could also change an
+// outside hard link. SetSecurityInfo on a MAXIMUM_ALLOWED handle updates this
+// directory alone. Future children still inherit the normal private DACL.
+function setDirectoryOnly(dir) {
+  const script = `$ErrorActionPreference='Stop'
+[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using Microsoft.Win32.SafeHandles;
+public class StackTallyDirectory {
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr sa, uint creation, uint flags, IntPtr template);
+  [DllImport("advapi32.dll")]
+  static extern uint SetSecurityInfo(SafeFileHandle handle, int type, uint info, IntPtr owner, IntPtr group, byte[] acl, IntPtr sacl);
+  public static void Protect(string path, string sddl) {
+    var acl = new RawSecurityDescriptor(sddl).DiscretionaryAcl;
+    var bytes = new byte[acl.BinaryLength];
+    acl.GetBinaryForm(bytes, 0);
+    using (var handle = CreateFile(path, 0x02000000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
+      if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+      uint result = SetSecurityInfo(handle, 1, 0x80000004, IntPtr.Zero, IntPtr.Zero, bytes, IntPtr.Zero);
+      if (result != 0) throw new Win32Exception((int)result);
+    }
+  }
+}
+'@
+[StackTallyDirectory]::Protect([Console]::In.ReadToEnd(), 'D:P${allowed().map(s => '(A;OICI;FA;;;' + s + ')').join('')}')`;
+  systemTool('WindowsPowerShell/v1.0/powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], dir);
+  if (!validAcl(readAcl(dir), true, false)) throw fail();
+}
+
 function checked(action) {
   try { return action(); } catch (e) { if (e.code === 'private_permissions') throw e; throw fail({ systemCode: e.code }); }
 }
@@ -92,25 +151,45 @@ function checked(action) {
 // macOS exposes its system temp directories via /tmp and /var aliases.
 function inspectPath(p) {
   const full = path.resolve(p), parent = path.dirname(full);
-  if (parent !== full && !inspectPath(parent)?.isDirectory()) return undefined;
+  if (parent !== full && !workspaceRoots.has(full) && !inspectPath(parent)?.isDirectory()) return undefined;
   const st = checked(() => fs.lstatSync(full, { bigint: true, throwIfNoEntry: false }));
   if (st?.isSymbolicLink()) {
     if (process.platform === 'darwin' && ['/tmp', '/var'].includes(full) && st.uid === 0n &&
         fs.realpathSync(full) === '/private' + full) return fs.statSync(full, { bigint: true });
-    throw fail();
+    throw fail({ unsafeEntry: full });
   }
-  if (st && !st.isDirectory() && (!st.isFile() || st.nlink !== 1n)) throw fail();
+  if (st && !st.isDirectory() && (!st.isFile() || st.nlink !== 1n)) throw fail({ unsafeEntry: full });
   return st;
 }
 
-export function safeStat(p) {
+function strictStat(p) {
   const st = inspectPath(p);
-  if (windows && st && path.relative(path.resolve(p), checked(() => fs.realpathSync.native(p))) !== '') throw fail();
+  if (windows && st && path.relative(path.resolve(p), checked(() => fs.realpathSync.native(p))) !== '') throw fail({ unsafeEntry: path.resolve(p) });
   return st;
+}
+
+const optionalNames = new Set(['imports', 'exports', 'backups', 'logos']), reported = new Set();
+function skipEntry(error) {
+  const entry = error.unsafeEntry;
+  if (!entry) return false;
+  for (let p = path.dirname(entry); p !== path.dirname(p); p = path.dirname(p)) {
+    if (workspaceRoots.has(p)) return false;
+    if (!workspaceRoots.has(path.dirname(p)) || !optionalNames.has(path.basename(p))) continue;
+    if (!reported.has(entry)) {
+      console.error(translator(pickLang())('stSkipLink', { file: entry }));
+      reported.add(entry);
+    }
+    return true;
+  }
+  return false;
+}
+export function safeStat(p) {
+  try { return strictStat(p); }
+  catch (e) { if (!skipEntry(e)) throw e; }
 }
 
 function identity(st) { if (!st) throw fail(); return [st.dev, st.ino, st.birthtimeNs].join(':'); }
-function version(st) { return identity(st) + ':' + st.ctimeNs; }
+function version(st) { return [identity(st), st.ctimeNs, st.mtimeNs].join(':'); }
 
 function cachedDirectory(dir) {
   const st = safeStat(dir);
@@ -139,20 +218,24 @@ export function assertPrivate(p) {
   } else if (!posixPrivate(st) || (mac && hasMacAcl(p))) throw fail();
 }
 
-function protect(p, st, fresh = false, inspected = false) {
+function protect(p, st, fresh = false, inspected = false, upgrading, noPropagation = false) {
   const dir = st.isDirectory(), cache = dir ? directories : files, key = path.resolve(p);
   const known = cache.get(key);
-  if (aclPlatform && known === version(st)) return;
+  if (known === version(st)) return;
   if (windows) {
     const inherited = !dir && cachedDirectory(path.dirname(p));
     if (fresh || !validAcl(checked(() => readAcl(key)), dir, inherited)) {
-      if (dir && !fresh && !inspected) inspectTree(key);
-      checked(() => setWindows(key, dir));
+      upgrading?.();
+      if (dir && !fresh && !inspected) noPropagation = inspectTree(key).skipped;
+      checked(() => noPropagation && dir ? setDirectoryOnly(key) : setWindows(key, dir));
     }
     // An object's owner can rewrite its DACL. Claim existing objects the first
     // time we verify them, even when their ACEs already look correct.
-    if (!fresh && !known?.startsWith(identity(st) + ':')) checked(() => systemTool('icacls.exe', [key, '/setowner', '*' + allowed()[0], '/L']));
+    if (!fresh && !known?.startsWith(identity(st) + ':')) {
+      checked(() => systemTool('icacls.exe', [key, '/setowner', '*' + allowed()[0], '/L']));
+    }
   } else if (!posixPrivate(st)) {
+    upgrading?.();
     checked(() => {
       if (st.uid !== BigInt(process.getuid())) throw fail();
       const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
@@ -164,16 +247,36 @@ function protect(p, st, fresh = false, inspected = false) {
     });
   }
   if (mac && hasMacAcl(p)) {
+    upgrading?.();
     checked(() => childProcess.execFileSync('/bin/chmod', ['-N', key], { stdio: 'ignore' }));
     if (hasMacAcl(p)) throw fail();
   }
   const after = safeStat(p);
   if (!after || identity(after) !== identity(st)) throw fail();
-  if (dir || aclPlatform) cache.set(key, version(after));
+  cache.set(key, version(after));
 }
 
-export function ensurePrivateDir(dir) {
-  let st = safeStat(dir), fresh = false;
+export function protectEntry(p, upgrading) {
+  const st = strictStat(p);
+  if (st) protect(p, st, false, false, upgrading);
+}
+
+// Optional trees can receive files from outside the app. Bind the check and
+// read to the same inode, even if a link appears after listing the directory.
+export function readPrivateFile(file) {
+  const st = strictStat(file);
+  if (!st?.isFile()) throw fail();
+  protect(file, st);
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | fs.constants.O_NONBLOCK);
+  try {
+    const opened = fs.fstatSync(fd, { bigint: true });
+    if (opened.nlink !== 1n || identity(opened) !== identity(st)) throw fail();
+    return fs.readFileSync(fd, 'utf8');
+  } finally { fs.closeSync(fd); }
+}
+
+export function ensurePrivateDir(dir, upgrading) {
+  let st = strictStat(dir), fresh = false;
   if (!st) {
     const parent = path.dirname(path.resolve(dir));
     if (!safeStat(parent)) {
@@ -191,15 +294,18 @@ export function ensurePrivateDir(dir) {
     st = safeStat(dir);
   }
   if (!st?.isDirectory()) throw fail();
-  protect(dir, st, fresh);
+  protect(dir, st, fresh, false, fresh ? undefined : upgrading);
 }
 
 // Check the complete tree before changing inheritable ACEs on a directory.
 // The caller passes only app-owned directories. Never enumerate a chosen root.
 function inspectTree(dir) {
   const entries = [];
+  let skipped = false;
   function inspect(p) {
-    const st = safeStat(p);
+    let st;
+    try { st = strictStat(p); }
+    catch (e) { if (!skipEntry(e)) throw e; skipped = true; return; }
     if (!st) return; // another writer can finish and remove its lock or temp
     if (entries.length && st.dev !== entries[0][1].dev) throw fail();
     entries.push([p, st]);
@@ -207,21 +313,23 @@ function inspectTree(dir) {
   }
   if (!safeStat(dir)?.isDirectory()) throw fail();
   inspect(dir);
-  return entries;
+  return { entries, skipped };
 }
 
-export function protectTree(dir) {
-  for (const [p, before] of inspectTree(dir)) {
+export function protectTree(dir, upgrading) {
+  const { entries, skipped } = inspectTree(dir);
+  for (const [p, before] of entries) {
     const st = safeStat(p);
     if (!st) continue;
     if (identity(st) !== identity(before)) throw fail();
-    protect(p, st, false, true);
+    protect(p, st, false, true, upgrading, skipped);
   }
 }
 
 export function writePrivateFile(file, text, { exclusive = false } = {}) {
-  const dir = path.dirname(file), target = safeStat(file);
+  const dir = path.dirname(file), target = strictStat(file);
   if (target && !target.isFile()) throw fail();
+  if (exclusive && target) throw new StoreError('EEXIST', translator(pickLang())('exportExists', { file }));
   const parentId = identity(safeStat(dir)), known = directories.get(path.resolve(dir));
   if (aclPlatform && known?.startsWith(parentId + ':')) ensurePrivateDir(dir);
   const inherited = aclPlatform && cachedDirectory(dir);
@@ -230,7 +338,7 @@ export function writePrivateFile(file, text, { exclusive = false } = {}) {
   // on the destination volume, then publish the already protected file.
   const stage = aclPlatform && !inherited ? checked(() => fs.mkdtempSync(path.join(dir, '.stacktally-'))) : null;
   const dest = stage ? path.join(stage, 'export') : exclusive ? file : path.join(dir, '.stacktally-' + crypto.randomUUID() + '.tmp');
-  let createdId;
+  let createdId, publishedId;
   try {
     if (stage) ensurePrivateDir(stage);
     const fd = fs.openSync(dest, 'wx', 0o600);
@@ -246,31 +354,45 @@ export function writePrivateFile(file, text, { exclusive = false } = {}) {
       if (identity(safeStat(dir)) !== parentId || identity(safeStat(dest)) !== identity(st)) throw fail();
       fs.writeFileSync(fd, text);
       fs.fsyncSync(fd);
-    } finally { fs.closeSync(fd); }
+    } catch (e) {
+      try { fs.closeSync(fd); } catch { /* Preserve the write error. */ }
+      throw e;
+    }
+    fs.closeSync(fd);
     if (identity(safeStat(dir)) !== parentId) throw fail();
     if (stage && exclusive) fs.linkSync(dest, file); // atomic no-overwrite publication
     else if (!exclusive) fs.renameSync(dest, file);
+    publishedId = createdId;
     if (!stage || !exclusive) createdId = undefined;
   } finally {
     // After publication via a hard link the staging inode has two names.
     // Inspect the parent before unlinking only the inode we created.
-    if (createdId && identity(safeStat(dir)) === parentId) {
-      const st = fs.lstatSync(dest, { bigint: true, throwIfNoEntry: false });
-      if (st && identity(st) === createdId) fs.unlinkSync(dest);
+    try {
+      if (createdId && identity(strictStat(dir)) === parentId) {
+        const st = fs.lstatSync(dest, { bigint: true, throwIfNoEntry: false });
+        if (st && identity(st) === createdId) fs.unlinkSync(dest);
+      }
+    } catch { /* Preserve the result of publication. */ }
+    if (stage) {
+      directories.delete(path.resolve(stage));
+      try { fs.rmdirSync(stage); } catch { /* The staging file may still exist. */ }
     }
-    if (stage) { directories.delete(path.resolve(stage)); fs.rmdirSync(stage); }
   }
   if (aclPlatform) {
     if (files.size >= 2048) files.clear();
-    files.set(path.resolve(file), version(safeStat(file)));
-    if (inherited) directories.set(path.resolve(dir), version(safeStat(dir)));
+    try {
+      const st = strictStat(file);
+      if (identity(st) !== publishedId) throw fail();
+      files.set(path.resolve(file), version(st));
+      if (inherited) directories.set(path.resolve(dir), version(strictStat(dir)));
+    } catch { files.delete(path.resolve(file)); directories.delete(path.resolve(dir)); }
   }
 }
 
 export function removePrivateFile(file) {
   const dir = path.dirname(file);
   const inherited = aclPlatform && cachedDirectory(dir);
-  safeStat(file);
+  strictStat(file);
   fs.unlinkSync(file);
   files.delete(path.resolve(file));
   if (inherited) directories.set(path.resolve(dir), version(safeStat(dir)));

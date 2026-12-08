@@ -9,7 +9,7 @@ import { core } from './core/index.js';
 import { defaultDataDir, ensureWorkspace, migrateLegacy, migrateChecked, readDb, applyAndWrite, paths, workspaceInfo, backupInfo, restoreBackup, replaceImport, langOf } from './server/store.js';
 import { checkUpdate } from './server/reminders.js';
 import { createServer, findRunning, requestControl, serverFile, validPort, DEFAULT_PORT, VERSION } from './server/server.js';
-import { writePrivateFile } from './server/private-fs.js';
+import { ensurePrivateDir, readPrivateFile, safeStat, writePrivateFile } from './server/private-fs.js';
 import { addLogo, findLogo, slugOf } from './server/logos.js';
 import { buildDemo, demoDir, isDemoWorkspace, DemoError } from './demo.js';
 import { translator, fmtMoney, fmtError, fmtImportError, fmtWhy } from './i18n/cli.js';
@@ -48,10 +48,15 @@ async function write(dir, ops, by, baseRev, t) {
   return { rev: out.db.meta.revision, changes: out.changes.length, via: 'file' };
 }
 
+function readInput(dir, file) {
+  const folder = path.relative(dir, path.resolve(file)).split(path.sep)[0];
+  return ['imports', 'exports', 'backups', 'logos'].includes(folder) ? readPrivateFile(file) : fs.readFileSync(file, 'utf8');
+}
+
 async function importJson(dir, file, flags, t, say) {
   if (!file) throw new Error(t('importUsage'));
   let raw;
-  try { raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); }
+  try { raw = JSON.parse(readInput(dir, file).replace(/^\uFEFF/, '')); }
   catch { throw new Error(t('importRead')); }
   const format = core.detectImportFormat(raw), dry = !!flags.dry, replace = !!flags.replace;
   if (!format || flags.wallos && format !== 'wallos') throw new Error(t('importFormat'));
@@ -119,6 +124,7 @@ async function serve(dir, a, t, cmd) {
   const run = await findRunning(dir);
   let srv, port;
   if (run) {
+    if (run.kind) throw new Error(run.message);
     port = run.port;
     const url = `http://127.0.0.1:${port}/`;
     // a server left running from an older copy would show the old app on the new files: say so instead of opening it
@@ -128,15 +134,19 @@ async function serve(dir, a, t, cmd) {
     port = await srv.start(a.flags.port === undefined ? DEFAULT_PORT : Number(a.flags.port));
   }
   try {
-    const r = await requestControl(dir, '/api/pair/new', {});
+    const redirect = !a.flags['no-open'] && process.platform !== 'win32';
+    const r = await requestControl(dir, '/api/pair/new', { redirect });
     if (!r || !validPort(port) || r.port !== port) throw new Error(t('notRunning'));
     if (r.status !== 200 || typeof r.data?.code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(r.data.code)) throw new Error(t('srvSession'));
     const url = `http://127.0.0.1:${port}/`, link = url + '#pair=' + r.data.code;
     console.log(t(run ? 'alreadyRunning' : 'started', { url, dir }));
     if (cmd === 'demo') console.log(t('startedDemo', { dir }));
-    const printLink = () => console.log(link + ' (60 s)\nstacktally open --data "' + dir + '"');
+    const printLink = () => console.log(t('pairLink', { link }) + '\n' + t('pairAgain', { dir }));
     if (a.flags['no-open']) printLink();
-    else openBrowser(link, printLink);
+    else if (redirect) {
+      if (!/^pair-[a-f0-9]{32}\.html$/.test(r.data.name)) throw new Error(t('srvSession'));
+      openBrowser(path.join(paths(dir).state, r.data.name), printLink);
+    } else openBrowser(link, printLink);
   } catch (e) {
     if (srv) await new Promise(resolve => srv.close(resolve));
     throw e;
@@ -149,7 +159,8 @@ async function serve(dir, a, t, cmd) {
 
 async function main(argv) {
   const a = parse(argv), cmd = a._[0] || 'open', rest = a._.slice(1), json = !!a.flags.json;
-  const dir = path.resolve(a.flags.data || (cmd === 'demo' ? demoDir() : defaultDataDir()));
+  const selected = path.resolve(a.flags.data || (cmd === 'demo' ? demoDir() : defaultDataDir()));
+  const dir = cmd === 'demo' ? selected : paths(selected).dir;
   const say = (obj, text) => { if (json) console.log(JSON.stringify(obj, null, 2)); else console.log(text); };
   if (cmd === 'help' || a.flags.help) { console.log(translator(langOf(dir))('help')); return; }
 
@@ -161,20 +172,23 @@ async function main(argv) {
     return serve(dir, a, translator(langOf(dir)), 'demo');
   }
   if (cmd === 'import') return importJson(dir, rest[0], a.flags, translator(langOf(dir)), say);
-  if (cmd !== 'stop' && cmd !== 'status') migrateLegacy(dir);
+  const discovery = ['open', 'start', 'stop', 'status'].includes(cmd);
+  if (!discovery) migrateLegacy(dir);
   let cur = 'USD'; // the report currency; set once the data is read
-  const lang = langOf(dir), t = translator(lang), money = (n) => fmtMoney(lang, n, cur);
+  const lang = langOf(dir, { discovery }), t = translator(lang), money = (n) => fmtMoney(lang, n, cur);
   const fmtT = (ms) => (ms == null ? '—' : core.isoVN(ms).slice(0, 16).replace('T', ' '));
 
-  if (cmd === 'open' || cmd === 'start') return serve(dir, a, t, cmd);
+  if (cmd === 'open' || cmd === 'start') return serve(selected, a, t, cmd);
   if (cmd === 'stop') {
-    const run = await requestControl(dir, '/api/shutdown', {});
+    const run = await requestControl(selected, '/api/shutdown', {});
     if (!run) return say({ running: false }, t('notRunning'));
+    if (run.kind) return say({ stopped: false, kind: run.kind, message: run.message }, run.message);
     if (run.status !== 200) throw new Error(t('serverStatus', { status: run.status }));
     return say({ stopped: true, port: run.port }, t('stopped', { port: run.port }));
   }
   if (cmd === 'status') {
-    const run = await findRunning(dir);
+    const run = await findRunning(selected);
+    if (run?.kind) return say({ running: run.kind === 'legacy' ? true : null, kind: run.kind, pid: run.pid, version: run.version, port: run.port, dataDir: dir, message: run.message }, run.message);
     return say({ running: !!run, port: run ? run.port : null, dataDir: dir }, run ? t('statusRunning', { port: run.port, dir }) : t('statusStopped', { dir }));
   }
 
@@ -228,7 +242,7 @@ async function main(argv) {
   }
   if (cmd === 'apply') {
     const file = rest[0]; if (!file) throw new Error(t('missingOps'));
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8')), ops = Array.isArray(raw) ? raw : raw.ops, by = a.flags.by || 'cli';
+    const raw = JSON.parse(readInput(dir, file)), ops = Array.isArray(raw) ? raw : raw.ops, by = a.flags.by || 'cli';
     const res = core.applyOps(db, ops, by, now), v = core.validate(res.db);
     const lines = res.changes.map((c) => `${c.op.padEnd(7)} ${c.c || 'settings'} ${c.id || c.key}${c.fields ? ' [' + c.fields.join(',') + ']' : ''}`);
     if (!v.ok) { say({ ok: false, errors: v.errors }, lines.concat(v.errors.map((e) => t('tagError') + fmtError(t, e))).join('\n')); process.exitCode = 1; return; }
@@ -273,7 +287,7 @@ async function main(argv) {
   if (cmd === 'import-csv') {
     const [profileId, file] = rest, profile = (db.settings.csvProfiles || []).find((x) => x.id === profileId);
     if (!profile) throw new Error(t('noProfile', { id: profileId }));
-    const res = core.csvToOps(db, fs.readFileSync(file, 'utf8').replace(new RegExp('^' + String.fromCharCode(0xfeff)), ''), profile, a.flags.ev || null);
+    const res = core.csvToOps(db, readInput(dir, file).replace(new RegExp('^' + String.fromCharCode(0xfeff)), ''), profile, a.flags.ev || null);
     const income = res.skippedReasons.filter((x) => x.reason === 'income').length, incomeNote = income ? ' ' + t('csvIncome', { n: income }) : '';
     if (a.flags.dry || !res.ops.length) return say({ newTransactions: res.ops.length, skipped: res.skipped, skippedReasons: res.skippedReasons, sign: res.sign, dry: true }, t('csvDry', { n: res.ops.length, skipped: res.skipped.join(',') || t('csvNone') }) + incomeNote);
     const w = await write(dir, res.ops, 'cli', db.meta.revision, t);
@@ -312,8 +326,13 @@ async function main(argv) {
   }
   if (cmd === 'inbox') {
     const inbox = path.join(paths(dir).imports, 'inbox');
-    fs.mkdirSync(inbox, { recursive: true });
-    const files = fs.readdirSync(inbox).filter((f) => !f.startsWith('.')).map((f) => { const st = fs.statSync(path.join(inbox, f)); return { file: f, kb: Math.round(st.size / 1024), modified: fmtT(st.mtimeMs) }; });
+    if (fs.lstatSync(inbox, { throwIfNoEntry: false }) && !safeStat(inbox)) return say([], t('inboxEmpty'));
+    ensurePrivateDir(paths(dir).imports);
+    ensurePrivateDir(inbox);
+    const files = fs.readdirSync(inbox).filter(f => !f.startsWith('.')).flatMap(file => {
+      const st = safeStat(path.join(inbox, file));
+      return st?.isFile() ? [{ file, kb: Math.round(Number(st.size) / 1024), modified: fmtT(Number(st.mtimeMs)) }] : [];
+    });
     return say(files, files.length ? files.map((f) => `${f.file}\t${f.kb} KB\t${f.modified}`).join('\n') + '\n' + t('inboxCount', { n: files.length }) : t('inboxEmpty'));
   }
   if (cmd === 'logo') {
