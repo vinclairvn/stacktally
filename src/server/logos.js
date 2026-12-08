@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pickLang, translator } from '../i18n/cli.js';
+import { ensurePrivateDir, protectTree, safeStat, writePrivateFile } from './private-fs.js';
+import { ensureWorkspaceRoot } from './store.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const BUNDLED_DIR = path.join(ROOT, 'assets', 'logos');
@@ -100,7 +102,7 @@ export function bakeColor(svg, color, lang) {
 export function findLogo(dir, slug) {
   if (typeof slug !== 'string' || !SLUG_RE.test(slug)) return null;
   const mine = path.join(logosDir(dir), slug + '.svg');
-  try { const st = fs.lstatSync(mine); if (st.isFile() && !st.isSymbolicLink()) return { where: 'workspace', file: mine }; } catch { }
+  if (safeStat(mine)?.isFile()) return { where: 'workspace', file: mine };
   const bundled = path.join(BUNDLED_DIR, slug + '.svg');
   try { if (fs.statSync(bundled).isFile()) return { where: 'bundled', file: bundled }; } catch { }
   return null;
@@ -108,6 +110,7 @@ export function findLogo(dir, slug) {
 
 // Every slug the server can answer with a logo: the workspace's own files and the bundled set. The page uses it to ask only for logos that exist.
 export function listLogos(dir) {
+  safeStat(logosDir(dir));
   const out = new Set();
   for (const d of [logosDir(dir), BUNDLED_DIR]) {
     let names = []; try { names = fs.readdirSync(d); } catch { }
@@ -119,6 +122,7 @@ export function listLogos(dir) {
 // Text of a logo that is safe to serve, or null. The workspace file is checked again on every read.
 export function readLogo(dir, slug) {
   const f = findLogo(dir, slug); if (!f) return null;
+  if (f.where === 'workspace') protectTree(logosDir(dir));
   let text; try { text = fs.readFileSync(f.file, 'utf8'); } catch { return null; }
   return validateSvg(text).ok ? { where: f.where, text } : null;
 }
@@ -150,7 +154,7 @@ export async function addLogo(opts) {
   let svg, hex = opts.color || null, source;
   if (file) {
     source = path.resolve(file);
-    const st = fs.statSync(source); if (!st.isFile() || st.size > MAX_SVG_BYTES) throw new LogoError(t('logoBadFile'));
+    const st = safeStat(source); if (!st?.isFile() || st.size > MAX_SVG_BYTES) throw new LogoError(t('logoBadFile'));
     svg = fs.readFileSync(source, 'utf8');
   } else if (from === 'simpleicons') {
     source = `${SI_BASE}/icons/${slug}.svg`; log(t('logoDownload', { url: source }));
@@ -172,7 +176,9 @@ export async function addLogo(opts) {
   const ink = inkFor(hex);
   const out = bakeColor(svg, ink, lang);
   const v2 = validateSvg(out, lang); if (!v2.ok) throw new LogoError(v2.error);
-  fs.mkdirSync(logosDir(dir), { recursive: true });
-  fs.writeFileSync(target, out.endsWith('\n') ? out : out + '\n');
+  ensureWorkspaceRoot(dir);
+  if (safeStat(logosDir(dir))) protectTree(logosDir(dir));
+  else ensurePrivateDir(logosDir(dir));
+  writePrivateFile(target, out.endsWith('\n') ? out : out + '\n', { exclusive: !force });
   return { slug, file: target, source, color: ink };
 }

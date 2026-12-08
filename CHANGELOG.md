@@ -4,6 +4,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [0.2.2] - 2026-12-08
 
+### Security
+- Stacktally restricts access to workspace data, backups, logos and state files on creation and upgrades existing workspace permissions on open.
+
 ### Added
 - Arrange page: each block has a drag handle, a size switch S / M / L (1, 2 or 3 columns, replacing the 1/2/3 switch) and a "-" button that takes the block off the page (it is only hidden; your data is not touched). A toast says "<Block> removed" with Undo, and an empty dashed slot stays where the block was until you press Done. "Add block" opens a panel on the right that lists every block of the page: the ones on the page ("Added"), the ones you removed and the optional ones the page hides by default, each with an icon, a one-line description and an Add button. Add puts the block back into its own slot, else into the first empty slot, else at the end. In arrange mode "Done" is the only amber button of the page. A block definition may carry `desc` (an i18n key) for its description (else `blk.<page>.<id>`, else its name). The saved layout (`settings.ui.layout[page]`) keeps its format.
 - Every section head has a thin line after its title that runs to the right edge of the block (before its link or buttons), on every page.

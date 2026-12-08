@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { core } from './core/index.js';
-import { paths, userDataDir } from './server/store.js';
+import { paths, userDataDir, ensureWorkspaceRoot, protectWorkspace } from './server/store.js';
+import { ensurePrivateDir, safeStat, writePrivateFile } from './server/private-fs.js';
 import { fmtError, pickLang, translator } from './i18n/cli.js';
 
 // A per-user folder next to the real data folder (never inside it): %LOCALAPPDATA%\StackTally-demo, or ~/.stacktally-demo.
@@ -13,8 +14,9 @@ export class DemoError extends Error { constructor(msg) { super(msg); this.name 
 
 // Is there a data file in this workspace that is marked meta.demo === true? Anything else (no file, unreadable, real data) is false.
 export function isDemoWorkspace(dir) {
-  const p = paths(dir), files = [p.data, p.legacy].filter((f) => fs.existsSync(f));
+  const p = paths(dir), files = [p.data, p.legacy].filter((f) => safeStat(f));
   if (!files.length) return false;
+  protectWorkspace(dir);
   return files.every((f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')).meta.demo === true; } catch { return false; } });
 }
 
@@ -79,8 +81,10 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
   const v = core.validate(res.db);
   if (!v.ok) throw new DemoError(v.errors.map((e) => fmtError(t, e)).join('; '));
   res.db.meta.demo = true;
-  fs.mkdirSync(path.dirname(p.data), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(p.data, core.serialize(res.db), { mode: 0o600 });
+  protectWorkspace(dir);
+  ensureWorkspaceRoot(dir);
+  ensurePrivateDir(path.dirname(p.data));
+  writePrivateFile(p.data, core.serialize(res.db));
   if (fs.existsSync(p.legacy)) fs.unlinkSync(p.legacy); // an old demo file; a demo is disposable
   return { dir, file: p.data, records: res.changes.length };
 }
