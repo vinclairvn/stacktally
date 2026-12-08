@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { core } from '../core/index.js';
-import { ensurePrivateDir, protectTree, removePrivateFile, safeStat, StoreError, writePrivateFile } from './private-fs.js';
+import { ensurePrivateDir, protectEntry, protectTree, readPrivateFile, registerWorkspaceRoot, removePrivateFile, safeStat, StoreError, writePrivateFile } from './private-fs.js';
 export { StoreError };
 import { fmtError, fmtImportError, pickLang, translator } from '../i18n/cli.js';
 
@@ -28,30 +28,78 @@ export function defaultDataDir() {
 export const DATA_FILE = 'stacktally.json';
 export const LEGACY_DATA_FILE = 'acc.json'; // the name used before 0.1.0 was published
 
+// Pin the selected root (including an alias in an existing ancestor) before
+// constructing any app-owned paths. Missing suffixes are created only on start.
+const roots = new Map(), privateRoots = new Set();
+export function workspaceRoot(dir) {
+  const selected = path.resolve(dir);
+  if (roots.has(selected)) return roots.get(selected);
+  let physical;
+  try { physical = fs.realpathSync.native(selected); }
+  catch (e) {
+    const parent = path.dirname(selected);
+    if (e.code !== 'ENOENT' || parent === selected || fs.lstatSync(selected, { throwIfNoEntry: false })) throw e;
+    physical = path.join(workspaceRoot(parent), path.basename(selected));
+  }
+  roots.set(selected, physical);
+  if (selected === userDataDir() || selected === userDataDir() + '-demo') privateRoots.add(physical);
+  return physical;
+}
+
 export function paths(dir) {
+  dir = workspaceRoot(dir);
+  registerWorkspaceRoot(dir);
   return { dir, data: path.join(dir, 'data', DATA_FILE), sent: path.join(dir, 'data', 'reminders-sent.json'), legacy: path.join(dir, 'data', LEGACY_DATA_FILE), backups: path.join(dir, 'backups'), imports: path.join(dir, 'imports'), state: path.join(dir, '.stacktally'), lock: path.join(dir, 'data', DATA_FILE + '.lock') };
 }
 
 // A chosen root may contain unrelated files. Traverse only the named workspace
 // directories. Language lookup is also a first read (including CLI dry runs).
+const opened = new Map(), announced = new Set();
+function announceUpgrade(dir) {
+  if (announced.has(dir)) return;
+  announced.add(dir);
+  console.error(translator(pickLang())('stSecuring'));
+}
 export function protectWorkspace(dir) {
   const p = paths(dir);
-  if (!safeStat(dir)) return;
+  if (!safeStat(p.dir)) return;
   ensureWorkspaceRoot(dir);
-  for (const folder of [path.dirname(p.data), p.backups, p.state, p.imports, path.join(dir, 'logos'), path.join(dir, 'exports')]) {
-    if (safeStat(folder)) protectTree(folder);
+  let seen = opened.get(p.dir);
+  const first = !seen;
+  if (first) seen = new Map();
+  const upgrading = () => announceUpgrade(p.dir);
+  for (const folder of [path.dirname(p.data), p.state, p.backups, p.imports, path.join(p.dir, 'logos'), path.join(p.dir, 'exports')]) {
+    const st = safeStat(folder);
+    if (!st) { seen.delete(folder); continue; }
+    const fingerprint = [st.dev, st.ino, st.mtimeNs, st.ctimeNs].join(':');
+    if (seen.get(folder) !== fingerprint) {
+      if (first || folder === path.dirname(p.data) || folder === p.state) protectTree(folder, upgrading);
+      else protectEntry(folder);
+      seen.set(folder, fingerprint);
+    }
   }
+  // File contents and ACLs can change without touching directory timestamps.
+  for (const file of [p.data, p.legacy, p.lock, p.sent, path.join(p.state, 'server.json')]) protectEntry(file);
+  if (first) opened.set(p.dir, seen);
 }
 
 export function ensureWorkspaceRoot(dir) {
-  if (!safeStat(dir)?.isDirectory() || path.resolve(dir) === userDataDir() || path.resolve(dir) === userDataDir() + '-demo') ensurePrivateDir(dir);
+  const root = workspaceRoot(dir);
+  if (!safeStat(root)) fs.mkdirSync(path.dirname(root), { recursive: true, mode: 0o700 });
+  if (!safeStat(root)?.isDirectory() || privateRoots.has(root)) ensurePrivateDir(root, () => announceUpgrade(root));
 }
 
 // Language of a workspace: settings.lang if the file has one, else STACKTALLY_LANG, else en. Reads the file only when asked.
-export function langOf(dir) {
-  protectWorkspace(dir);
-  const p = paths(dir); let lang;
-  for (const f of [p.data, p.legacy]) { try { lang = JSON.parse(fs.readFileSync(f, 'utf8')).settings.lang; break; } catch { } }
+export function langOf(dir, { discovery = false } = {}) {
+  const p = paths(dir);
+  const upgrading = () => announceUpgrade(p.dir);
+  if (discovery) protectEntry(path.dirname(p.data), upgrading);
+  else protectWorkspace(dir);
+  let lang;
+  for (const f of [p.data, p.legacy]) {
+    if (discovery) protectEntry(f, upgrading);
+    try { lang = JSON.parse(fs.readFileSync(f, 'utf8')).settings.lang; break; } catch { }
+  }
   return pickLang(lang);
 }
 export const tFor = (dir) => translator(langOf(dir));
@@ -133,7 +181,7 @@ export function migrateChecked(raw, t) {
   }
 }
 
-function pidAlive(pid) {
+export function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
@@ -188,9 +236,10 @@ export function backupInfo(dir) {
   if (!safeStat(b)) return [];
   protectTree(b);
   return fs.readdirSync(b).map((file) => ({ file, m: BACKUP_RE.exec(file) })).filter((x) => x.m).map(({ file, m }) => {
-    let bytes = 0; try { bytes = fs.statSync(path.join(b, file)).size; } catch { }
-    return { file, at: new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(), revision: Number(m[7]), bytes };
-  }).sort((x, y) => (x.at - y.at) || (x.revision - y.revision) || (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
+    const st = safeStat(path.join(b, file));
+    if (!st?.isFile()) return null;
+    return { file, at: new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(), revision: Number(m[7]), bytes: Number(st.size) };
+  }).filter(Boolean).sort((x, y) => (x.at - y.at) || (x.revision - y.revision) || (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
 }
 export function listBackups(dir) { return backupInfo(dir).map((x) => x.file); }
 
@@ -275,7 +324,7 @@ export function restoreBackup(dir, ref, { dry = false, baseRev } = {}) {
     const list = backupInfo(dir);
     for (let i = list.length - 1; i >= 0 && !db; i--) {
       const f = path.join(p.backups, list[i].file);
-      try { db = checkBackupText(fs.readFileSync(f, 'utf8'), list[i].file, t); file = f; name = list[i].file; } catch (e) { if (!(e instanceof StoreError)) throw e; }
+      try { db = checkBackupText(readPrivateFile(f), list[i].file, t); file = f; name = list[i].file; } catch (e) { if (!(e instanceof StoreError)) throw e; }
     }
     if (!db) throw new StoreError('restore_none', t('stRestoreNone'));
   } else {
@@ -283,7 +332,8 @@ export function restoreBackup(dir, ref, { dry = false, baseRev } = {}) {
     name = path.basename(file);
     const st = safeStat(file);
     if (!st || !st.isFile()) throw new StoreError('restore_missing', t('stRestoreMissing', { file }));
-    db = checkBackupText(fs.readFileSync(file, 'utf8'), name, t);
+    const text = path.dirname(file) === p.backups ? readPrivateFile(file) : fs.readFileSync(file, 'utf8');
+    db = checkBackupText(text, name, t);
   }
   const info = { file, name, revision: db.meta.revision, dry: !!dry };
   if (dry) return info;

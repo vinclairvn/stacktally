@@ -29,7 +29,9 @@ The core is a single file written as an IIFE with an ES module export at the end
 
 On first open, the store tightens access to existing data, backups, state, imports, workspace exports and logos, including their contents. A permission upgrade preserves file bytes, revisions and backup names. An existing user-chosen workspace root keeps its permissions. Store writes use owner-only directories (0700) and files (0600) on POSIX. Windows uses protected directory DACLs that grant inheritable full control to the current user, SYSTEM and Administrators. Stacktally checks the resulting permissions and refuses the operation if it cannot verify them.
 
-Use a local filesystem that enforces these permissions. Choose workspace and export locations where other users cannot rename or replace directories along the path. On macOS the store also removes extended ACLs that could grant access beyond the mode bits. System administrators, processes running as the same user, previously opened handles and existing copies remain outside this protection.
+The store resolves the selected workspace root to its physical path when opening it, including roots reached through a symlink, junction or mapped drive. It rejects links in the data and state directories. It reports and skips linked entries inside imports, exports, backups and logos. The server checks file identity and timestamps on subsequent reads and verifies changed entries before use.
+
+Use a filesystem that enforces private access. FAT and exFAT volumes and SMB shares where Windows cannot set and verify the DACL are unsupported. Choose workspace and export locations where other users cannot rename or replace directories along the path. On macOS the store also removes extended ACLs that could grant access beyond the mode bits. System administrators, processes running as the same user, previously opened handles and existing copies remain outside this protection.
 
 ## Workspace layout
 
@@ -71,6 +73,8 @@ Every write does the same steps, in `applyAndWrite` in the store:
 - Every request must carry a `Host` of `127.0.0.1:<port>` or `localhost:<port>`, and any `Origin` must be the same. This blocks other websites and DNS rebinding.
 - The CLI reads the port and a fresh 32-byte control credential from the private state file. It challenges the listener with a random 16-byte nonce, checks its HMAC-SHA256 proof, and uses the same connection to send `x-stacktally-token`. It checks the workspace path before sending operations.
 - Each browser launch gets a single-use code in the URL fragment. The page removes it from browser history, exchanges it within 60 seconds and keeps its browser credential in origin-scoped local storage. Workspace API requests carry `x-stacktally-auth`. The client uses relative API paths and refuses redirects. A restart invalidates both credentials and all pending codes.
+- On macOS and Linux the opener receives a random HTML filename inside the private state folder. The owner-only file redirects to the pairing URL and is removed after 60 seconds or on the next open. Windows passes the URL directly to Explorer. With `--no-open`, the CLI prints the link in the user's terminal.
+- A live process recorded in workspace state reserves the workspace. If the listener cannot prove possession of the current control credential, the CLI uses public health information to identify older servers. Close the old server window or stop the unverified process before starting another server.
 - Workspace reads and writes require authentication. Every write also needs `x-stacktally: 1`. The server issues no cookies. An unpaired visitor sees instructions to run `stacktally open`.
 - No CORS, no default password, no CDN, no remote fonts, no analytics. The page is served with a Content-Security-Policy that allows only its own origin.
 - Responses are `no-store`.

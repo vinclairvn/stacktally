@@ -15,7 +15,7 @@ export async function apiRequest(path, opts = {}) {
   if (credential) init.headers['x-stacktally-auth'] = credential;
   if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
   const r = await fetch(path, init);
-  if (r.status === 401 && credential === localStorage.getItem(authKey)) {
+  if (r.status === 401 && credential && credential === localStorage.getItem(authKey)) {
     localStorage.removeItem(authKey);
     window.dispatchEvent(new Event('stacktally-disconnected'));
   }
@@ -25,12 +25,11 @@ export async function connectBrowser() {
   if (!location.hash.startsWith('#pair=')) return !!localStorage.getItem(authKey);
   const code = location.hash.slice(6);
   history.replaceState(history.state, '', location.pathname + location.search);
-  localStorage.removeItem(authKey);
-  if (!/^[A-Za-z0-9_-]{43}$/.test(code)) return false;
+  if (!/^[A-Za-z0-9_-]{43}$/.test(code)) return !!localStorage.getItem(authKey);
   const r = await apiRequest('/api/pair', { method: 'POST', body: { code } });
-  if (!r.ok) return false;
+  if (!r.ok) return !!localStorage.getItem(authKey);
   const { credential } = await r.json();
-  if (typeof credential !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(credential)) return false;
+  if (typeof credential !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(credential)) return !!localStorage.getItem(authKey);
   localStorage.setItem(authKey, credential);
   return true;
 }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import child from 'node:child_process';
 import { assertPrivate, ensurePrivateDir, writePrivateFile } from '../src/server/private-fs.js';
 import { ensureWorkspace, paths, readDb, listBackups, applyAndWrite, changeSidecar, restoreBackup, replaceImport, wipeData, KEEP_BACKUPS } from '../src/server/store.js';
-import { addLogo } from '../src/server/logos.js';
+import { addLogo, readLogo, listLogos } from '../src/server/logos.js';
 import { buildDemo } from '../src/demo.js';
 import { core } from '../src/core/index.js';
 
@@ -133,6 +133,16 @@ test('a replaced data or backup directory is refused before reads and writes', t
   }
 });
 
+test('an existing workspace opens through a root alias and still refuses linked data', t => {
+  const parent = temp(t), real = path.join(parent, 'real'), alias = path.join(parent, 'alias');
+  const p = ensureWorkspace(real);
+  fs.symlinkSync(real, alias, 'junction');
+  assert.equal(readDb(alias).ok, true);
+  assert.equal(ensureWorkspace(alias).data, p.data);
+  fs.linkSync(p.data, path.join(parent, 'other-name'));
+  assert.throws(() => readDb(alias), privacy);
+});
+
 test('a failed permission upgrade aborts a save before writing data or backups', t => {
   const dir = temp(t), p = ensureWorkspace(dir), before = fs.readFileSync(p.data);
   if (windows) {
@@ -157,6 +167,83 @@ test('migration refuses a multiply linked file before changing access outside th
   assert.throws(() => ensureWorkspace(dir), privacy);
   assert.equal(permissions(target, scratch), before);
   assert.equal(fs.readFileSync(target, 'utf8'), 'example');
+});
+
+test('ordinary workspace reads reuse the permission upgrade', t => {
+  const dir = temp(t), data = path.join(dir, 'data');
+  fs.mkdirSync(data);
+  fs.writeFileSync(path.join(data, 'stacktally.json'), JSON.stringify(core.emptyDb()));
+  if (!windows) fs.chmodSync(data, 0o755);
+  const log = t.mock.method(console, 'error', () => {});
+  ensureWorkspace(dir);
+  assert.equal(log.mock.calls.filter(c => /Securing workspace files/.test(c.arguments[0])).length, 1);
+  readDb(dir);
+  const walk = t.mock.method(fs, 'readdirSync');
+  const spawn = t.mock.method(child, 'spawnSync');
+  readDb(dir);
+  assert.equal(walk.mock.callCount(), 0);
+  assert.equal(spawn.mock.callCount(), 0);
+});
+
+test('optional folders report and skip linked entries without touching their targets', t => {
+  const dir = temp(t), outside = temp(t), scratch = temp(t), target = path.join(outside, 'sample');
+  fs.writeFileSync(target, '<svg xmlns="http://www.w3.org/2000/svg"><path/></svg>');
+  const before = permissions(target, scratch);
+  const log = t.mock.method(console, 'error', () => {});
+  for (const [folder, name] of [['imports', 'sample.csv'], ['exports', 'sample.json'], ['backups', 'stacktally.20240101-000000.r1.json'], ['logos', 'linked.svg']]) {
+    const parent = path.join(dir, folder);
+    fs.mkdirSync(parent);
+    fs.linkSync(target, path.join(parent, name));
+    fs.symlinkSync(outside, path.join(parent, 'alias'), 'junction');
+  }
+  ensureWorkspace(dir);
+  assert.equal(readDb(dir).ok, true);
+  assert.deepEqual(listBackups(dir), []);
+  assert.equal(listLogos(paths(dir).dir).includes('linked'), false);
+  assert.equal(readLogo(paths(dir).dir, 'linked'), null);
+  assert.equal(permissions(target, scratch), before);
+  for (const name of ['sample.csv', 'sample.json', 'r1.json', 'linked.svg', 'alias']) {
+    assert.ok(log.mock.calls.some(c => c.arguments[0].includes(name)), name);
+  }
+});
+
+test('a cleanup failure preserves the original private write error', t => {
+  const dir = temp(t);
+  ensurePrivateDir(dir);
+  const original = new Error('primary write failure');
+  t.mock.method(fs, 'fsyncSync', () => { throw original; });
+  t.mock.method(fs, 'unlinkSync', () => { throw new Error('cleanup failure'); });
+  assert.throws(() => writePrivateFile(path.join(dir, 'sample'), 'private'), e => e === original);
+});
+
+test('cleanup after an exclusive export preserves successful publication', t => {
+  const dir = temp(t), file = path.join(dir, 'export.csv');
+  const rmdir = fs.rmdirSync;
+  t.mock.method(fs, 'rmdirSync', (name, ...args) => {
+    if (path.basename(name).startsWith('.stacktally-')) throw new Error('cleanup failure');
+    return rmdir(name, ...args);
+  });
+  writePrivateFile(file, 'sample', { exclusive: true });
+  assert.equal(fs.readFileSync(file, 'utf8'), 'sample');
+  assertPrivate(file);
+});
+
+test('Windows reclaims stale ACL scratch and preserves fresh or unrelated entries', { skip: !windows && 'requires the Windows ACL reader' }, t => {
+  const dir = temp(t);
+  const stale = path.join(dir, 'stacktally-acl-Old123'), fresh = path.join(dir, 'stacktally-acl-New123');
+  fs.mkdirSync(stale); fs.mkdirSync(fresh);
+  fs.writeFileSync(path.join(stale, '00000000-0000-4000-8000-000000000000'), 'sample');
+  const old = new Date(Date.now() - 7200000);
+  fs.utimesSync(stale, old, old);
+  const other = path.join(dir, 'stacktally-acl-Kep123');
+  fs.mkdirSync(other); fs.writeFileSync(path.join(other, 'mine'), 'sample'); fs.utimesSync(other, old, old);
+  const url = new URL('../src/server/private-fs.js', import.meta.url).href;
+  child.execFileSync(process.execPath, ['--input-type=module', '-e', 'import {ensurePrivateDir} from ' + JSON.stringify(url) + '; ensurePrivateDir(process.argv[1])', path.join(dir, 'workspace')], {
+    env: { ...process.env, HOME: dir, USERPROFILE: dir, LOCALAPPDATA: dir, TMP: dir, TEMP: dir }
+  });
+  assert.equal(fs.existsSync(stale), false);
+  assert.ok(fs.statSync(fresh).isDirectory());
+  assert.equal(fs.readFileSync(path.join(other, 'mine'), 'utf8'), 'sample');
 });
 
 test('verified private directory supplies inheritable permissions on ordinary saves', { skip: !windows && 'requires Windows DACLs' }, t => {
