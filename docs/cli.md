@@ -20,7 +20,7 @@ A workspace from before the rename holds `data/acc.json`. The first command that
 
 ## Language
 
-CLI and server messages are English or Vietnamese. The language is, in this order: `settings.lang` in the workspace (`en` or `vi`), the `STACKTALLY_LANG` environment variable, then `en`. The web UI is Vietnamese for now. Money in CLI text is shown in VND (the core keeps every amount in VND for reports).
+CLI and server messages are English or Vietnamese. The language is, in this order: `settings.lang` in the workspace (`en` or `vi`), the `STACKTALLY_LANG` environment variable, then `en`. The web UI follows the same `settings.lang` (else the browser language) and has a language switch in Settings. `validate --json` and `apply --json` list errors as `{code, at, params}`, not sentences; the text view writes them in the workspace language. Money in CLI text is shown in VND (the core keeps every amount in VND for reports).
 
 ## Common flags
 
@@ -42,15 +42,16 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 | `status` | Show whether a server runs for this workspace, and on which port. |
 | `doctor` | Check Node version, data validity, backups, a stray `.env` in the data folder, and the server state. Exit code 1 if a check fails. |
 | `validate` | Validate all data. Exit code 1 on errors. |
-| `summary` | Renewals in the next 30 days, this month's spend and forecast, fixed monthly cost, items needing verification, risks. |
+| `summary` | Renewals in the next 30 days, quota of every account with usage readings (`usage` in `--json`), this month's spend and forecast, fixed monthly cost, items needing verification, risks. |
 | `risks` | Concentration risks (see [data-model.md](data-model.md#risk-checks)). |
 | `apply <ops.json> [--dry] [--by name]` | Apply a batch of operations. `--dry` shows the changes and writes nothing. The file is an array of operations or `{ "ops": [...] }`. |
 | `find <text>` | Case-insensitive search across all collections except the audit log. |
-| `import-csv <profile> <file.csv> [--ev id] [--dry]` | Import transactions with a CSV profile from `settings.csvProfiles`. `--ev` links an evidence record. |
+| `import-csv <profile> <file.csv> [--ev id] [--dry]` | Import transactions with a CSV profile from `settings.csvProfiles`. `--ev` links an evidence record. Rows it skips are listed by line number; `--json` adds `skippedReasons` and the `sign` it used. See [CSV import and the sign of amounts](#csv-import-and-the-sign-of-amounts). |
 | `match` | Suggest which plan each unmatched transaction belongs to, and list suspected duplicates. Nothing is changed. |
 | `export <view> [--from date] [--to date] [--card id] [--out file]` | Write a CSV. `view` is `ledger`, `subscriptions`, `domains`, `accounts` or `websites`. Default output is `<workspace>/exports/`. |
 | `inbox` | List files waiting in `imports/inbox`. |
-| `backups` | List backup files. |
+| `backups` | List backup files, oldest first: date, revision, size, file name (`--json`: `{ file, date, revision, bytes }`). Works even when the data file is damaged. |
+| `restore <backup-file\|latest> [--dry]` | Put a backup back as the data file. See [Backup and restore](#backup-and-restore). |
 | `help` | Print the command list. An unknown command prints it too and exits with 2. |
 | `logo list` | For each provider: its `logo` value and where the file is. With `--json`, `status` is one of `workspace`, `bundled`, `missing_file`, `unlinked` (a file exists under the provider's name but is not linked) or `none`. |
 | `logo add <provider> [--slug s] [--from simpleicons\|thesvg] [--file f.svg] [--color #rrggbb] [--force]` | Download a logo once and link it to the provider. See below. |
@@ -66,6 +67,48 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 5. It is saved as `<workspace>/logos/<slug>.svg` (an existing file is replaced only with `--force`) and `providers.logo` is set to the slug through the normal write path.
 
 The server answers `/logos/<slug>.svg` from `<workspace>/logos/` first, then from `assets/logos/`. It sends only files whose name is `a-z0-9-` plus `.svg`, re-checks them with the same rules, and adds `Content-Type: image/svg+xml`, `nosniff` and a locked-down Content-Security-Policy. Without a file, or when it fails to load, the page shows a tile with the provider's first letters.
+
+## CSV import and the sign of amounts
+
+A bank statement writes a debit (money you spent) with a plus sign at some banks and a minus sign at others. A profile with one `amount` column says which with `sign`:
+
+| `sign` | Meaning |
+|---|---|
+| `debit-positive` | A positive amount is a charge. A negative amount is a refund. (Typical for Vietnamese banks.) |
+| `debit-negative` | A negative amount is a charge. A positive amount is money coming in (pay, a transfer, a refund the bank cannot tell apart), so the row is **not imported** and is not counted as spending. (Typical for US banks.) |
+| `auto` (default when `sign` is missing) | Looks at the file. If at least two rows are negative and negative rows outnumber positive ones, it uses `debit-negative`; otherwise `debit-positive`, which is how profiles worked before `sign` existed. |
+
+A file with very few rows can fool `auto` (one lone refund, or one lone debit). Set `sign` yourself when you know it. With separate `debit` and `credit` columns, `sign` is not used.
+
+Skipped rows are reported in `skipped` (line numbers, counted from the first line of the file) and in `skippedReasons`: `{ "line": 4, "reason": "income" }` for a row that is money in, or `"reason": "unreadable"` for a row without a readable date or amount (or with amount 0). `--json` also returns `sign`: the one that was used. The text output says how many rows were skipped as incoming money.
+
+Example profile for a US bank:
+
+```json
+{ "id": "us_bank", "delimiter": ",", "decimal": ".", "dateFormat": "MM/DD/YYYY", "skipRows": 1, "currency": "USD", "sign": "debit-negative",
+  "cols": { "date": 0, "merchant": 1, "amount": 2 }, "paymentMethodId": "pm_visa" }
+```
+
+The import key of a row uses the amount exactly as written in the file, so importing the same file again still adds nothing.
+
+## Backup and restore
+
+Every write that changes something first copies the old file to `<workspace>/backups/stacktally.<date>-<time>.r<revision>.json`. Backups are kept by time, not by revision number: the newest 30, plus the newest of each of the last 14 days, plus the newest of each of the last 8 weeks. Files in `backups/` that this program did not make (other names) are never touched.
+
+`stacktally restore <backup-file|latest> [--dry]`:
+
+1. `<backup-file>` is a name in `backups/` or a path to any copy of the data file. `latest` is the newest backup that is valid (a damaged one is skipped).
+2. The backup is checked first: it must be JSON, from a format this version reads, and pass `validate`. Otherwise nothing is changed and the command says why. `--dry` stops after this check.
+3. The file you have now is saved in `backups/` (even if it is damaged), then the backup is written as the data file through the same lock and temp-file rename as every other write. The revision goes up (the highest of the two plus one), never back, so a browser that is open sees the change. One `restore` entry is added to the audit log.
+4. It refuses while a server runs for the workspace (`stacktally stop` first). `--dry` is allowed. It works when the current data file is damaged, or was made by a newer stacktally.
+
+After a restore the older timeline is not lost: its backups stay, and the backups of the new writes sort after them by time.
+
+## Node version and older servers
+
+stacktally needs Node.js 22 or newer. `bin/stacktally.js` checks this before it loads anything else and, on an older Node, prints one plain message with the download address (https://nodejs.org) and exits with code 1. `start.cmd` and `start.sh` check it too. When a server is already running for the workspace but is a different version than the one you just started (for example after unzipping a new release), `start`, `open` and `demo` say so and exit with code 1 instead of opening the old one: run `stacktally stop`, then start again.
+
+A data file made by a newer stacktally (`meta.schemaVersion` higher than this version knows) is never opened for writing: every command that reads it stops with "made by a newer stacktally, update first", and the file is not changed. Keys this version does not know are kept when it writes.
 
 ## Writes
 

@@ -5,8 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createServer, findRunning } from '../src/server/server.js';
-import { paths } from '../src/server/store.js';
+import { paths, ensureWorkspace } from '../src/server/store.js';
+
+const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'stacktally.js');
 
 function tmpDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-test-')); }
 async function boot(dir, port = 0) { const s = createServer(dir); const p = await s.start(port); return { s, p, url: `http://127.0.0.1:${p}` }; }
@@ -46,7 +51,7 @@ test('a broken data file gives a plain error, not a crash', async () => {
   const dir = tmpDir(), { s, url } = await boot(dir);
   try {
     fs.writeFileSync(paths(dir).data, '{ not json');
-    const r = await fetch(url + '/api/db'), j = await r.json();
+    const r = await fetch(url + '/api/db', { headers: { 'x-stacktally-token': s.token } }), j = await r.json();
     assert.equal(r.status, 500); assert.match(j.error, /damaged/);
   } finally { await close(s); }
 });
@@ -88,5 +93,102 @@ test('the page has no inline script: boot.js is served and the CSP script-src is
     assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
     const boot = await fetch(url + '/boot.js');
     assert.equal(boot.status, 200); assert.match(boot.headers.get('content-type'), /javascript/);
+  } finally { await close(s); }
+});
+
+test('UI modules in lib/, views/ and i18n/ are served as JavaScript; paths that leave ui/ are refused', async () => {
+  const dir = tmpDir(), { s, url, p } = await boot(dir);
+  const raw = (target) => new Promise((resolve) => { const sock = net.connect(p, '127.0.0.1', () => sock.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${p}\r\nConnection: close\r\n\r\n`)); let d = ''; sock.on('data', (c) => { d += c; }); sock.on('end', () => resolve(d)); });
+  try {
+    // follow every import from /app.js: each module of the page is served with a JavaScript type
+    const seen = new Set(), todo = ['/app.js'];
+    while (todo.length) {
+      const m = todo.pop(); if (seen.has(m)) continue; seen.add(m);
+      const r = await fetch(url + m);
+      assert.equal(r.status, 200, m); assert.match(r.headers.get('content-type'), /^text\/javascript/, m);
+      for (const [, spec] of (await r.text()).matchAll(/from '(\.[^']+)'/g)) todo.push(path.posix.join(path.posix.dirname(m), spec));
+    }
+    assert.ok(seen.has('/lib/api.js') && seen.has('/views/today.js') && seen.has('/i18n/en.js') && seen.has('/i18n/vi.js'), 'nested modules were reached, with the language tables');
+    for (const bad of ['/lib/../../package.json', '/lib/%2e%2e/%2e%2e/package.json', '/views/..%2f..%2fpackage.json', '/lib/..\..\package.json', '/lib/', '/lib/missing.js', '/views/today.json', '/lib/a.b.js', '/views/sub/x.js']) {
+      assert.match(await raw(bad), /^HTTP\/1\.1 (404|400)/, bad);
+    }
+  } finally { await close(s); }
+});
+
+test('page metadata: head tags, web manifest as application/manifest+json, icons served, CSP lets the canvas favicon load', async () => {
+  const dir = tmpDir(), { s, url } = await boot(dir);
+  try {
+    const r = await fetch(url + '/'), html = await r.text(), csp = r.headers.get('content-security-policy');
+    for (const re of [/<meta name="robots" content="noindex, nofollow">/, /<meta name="color-scheme" content="light dark">/, /<meta name="theme-color" content="#FFFAF2" media="\(prefers-color-scheme: light\)">/, /<meta name="theme-color" content="#0E1526" media="\(prefers-color-scheme: dark\)">/, /<link rel="manifest" href="manifest\.webmanifest">/, /<link rel="apple-touch-icon" href="assets\/brand\/apple-touch-icon\.png">/, /<meta name="description" content="[^"]+">/]) assert.match(html, re);
+    assert.match(/img-src ([^;]*)/.exec(csp)[1], /'self' data:/);
+    const m = await fetch(url + '/manifest.webmanifest');
+    assert.equal(m.status, 200); assert.match(m.headers.get('content-type'), /^application\/manifest\+json/);
+    const man = await m.json();
+    assert.equal(man.name, 'stacktally'); assert.equal(man.display, 'standalone'); assert.equal(man.start_url, '/'); assert.equal(man.description, 'Know what renews.');
+    assert.ok(man.icons.some((i) => i.sizes === '180x180') && man.icons.some((i) => i.sizes === '512x512') && man.icons.some((i) => i.sizes === 'any'));
+    for (const i of man.icons) { const ir = await fetch(url + '/' + i.src); assert.equal(ir.status, 200, i.src); assert.equal(ir.headers.get('content-type').split(';')[0], i.type); }
+    assert.equal((await fetch(url + '/assets/brand/favicon-32.png')).status, 200);
+  } finally { await close(s); }
+});
+
+test('reads need the session token too: only /api/health is open; the cookie the page sets works for the UI', async () => {
+  const dir = tmpDir(), { s, url } = await boot(dir);
+  try {
+    const health = await fetch(url + '/api/health'), hj = await health.json();
+    assert.equal(health.status, 200); assert.equal(hj.name, 'stacktally'); assert.match(hj.version, /^\d+\.\d+\.\d+/);
+    for (const route of ['/api/db', '/api/info', '/api/rev', '/api/nothing']) {
+      const r = await fetch(url + route, { headers: { 'x-stacktally': '1' } });
+      assert.equal(r.status, 401, route); assert.ok((await r.json()).error, route);
+      assert.equal((await fetch(url + route, { headers: { 'x-stacktally-token': 'wrong' } })).status, 401, route + ' wrong token');
+    }
+    // the header token (the CLI) and the cookie (the browser) both open the reads
+    const viaHeader = await fetch(url + '/api/db', { headers: { 'x-stacktally-token': s.token } });
+    assert.equal(viaHeader.status, 200); assert.equal((await viaHeader.json()).rev, 0);
+    const page = await fetch(url + '/'), cookie = /st_token=([a-f0-9]+)/.exec(page.headers.get('set-cookie'))[1];
+    for (const route of ['/api/db', '/api/info', '/api/rev']) assert.equal((await fetch(url + route, { headers: { cookie: 'st_token=' + cookie, 'x-stacktally': '1' } })).status, 200, route);
+    // static files and logos stay open: the page has to load before it can hold the cookie
+    assert.equal((await fetch(url + '/app.js')).status, 200);
+  } finally { await close(s); }
+});
+
+test('a body over the limit gets a 413 with a JSON error, not a reset connection', async () => {
+  const dir = tmpDir(), { s, url } = await boot(dir);
+  try {
+    const hdr = { 'content-type': 'application/json', 'x-stacktally': '1', 'x-stacktally-token': s.token };
+    for (let round = 0; round < 3; round++) {
+      const big = JSON.stringify({ ops: [], baseRev: 0, pad: 'x'.repeat(6 * 1024 * 1024) });
+      const r = await fetch(url + '/api/ops', { method: 'POST', headers: hdr, body: big });
+      assert.equal(r.status, 413); const j = await r.json(); assert.match(j.error, /too big to save at once/);
+    }
+    // the server is still fine, and nothing was written
+    const ok = await fetch(url + '/api/ops', { method: 'POST', headers: hdr, body: JSON.stringify({ ops: upsert('prov_a', 'A'), baseRev: 0 }) });
+    assert.equal(ok.status, 200);
+  } finally { await close(s); }
+});
+
+test('the CLI does not reuse a server of another version: it says to stop it', async () => {
+  const dir = tmpDir(); ensureWorkspace(dir);
+  const fake = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ name: 'stacktally', version: '0.0.1', pid: process.pid, dataDir: dir })); });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  const port = fake.address().port;
+  fs.mkdirSync(paths(dir).state, { recursive: true });
+  fs.writeFileSync(path.join(paths(dir).state, 'server.json'), JSON.stringify({ pid: process.pid, port, token: 't' }));
+  try {
+    const run = async (args) => new Promise((resolve) => { const c = spawn(process.execPath, [CLI, ...args, '--data', dir, '--no-open'], { env: Object.assign({}, process.env, { STACKTALLY_LANG: 'en' }) }); let err = '', out = ''; c.stderr.on('data', (d) => { err += d; }); c.stdout.on('data', (d) => { out += d; }); c.on('close', (status) => resolve({ status, err, out })); });
+    const r = await run(['start']);
+    assert.equal(r.status, 1); assert.match(r.err, /^stacktally 0\.0\.1 is still running at http:\/\/127\.0\.0\.1:\d+\/, but this copy is version \d/); assert.match(r.err, /stacktally stop/);
+    assert.doesNotMatch(r.out, /already running/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(paths(dir).state, 'server.json'), 'utf8')).port, port, 'the old server is left alone');
+  } finally { fake.close(); }
+});
+
+test('the real server reports its version, and a second start of the same version still just finds it', async () => {
+  const dir = tmpDir(), { s, p } = await boot(dir);
+  try {
+    const run = await findRunning(dir), pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'));
+    assert.equal(run.port, p); assert.equal(run.version, pkg.version);
+    const c = spawn(process.execPath, [CLI, 'start', '--data', dir, '--no-open']); let out = ''; c.stdout.on('data', (d) => { out += d; });
+    const code = await new Promise((r) => c.on('close', r));
+    assert.equal(code, 0); assert.match(out, /already running|đang chạy/);
   } finally { await close(s); }
 });

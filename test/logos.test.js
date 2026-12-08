@@ -131,7 +131,7 @@ test('providers.logo must be a plain file name', () => {
   assert.equal(core.validate(ok).errors.length, 0);
   for (const logo of ['../x', 'A B', 'x.svg', 7, 'a'.repeat(65)]) {
     const v = core.validate(core.applyOps(db, [{ op: 'upsert', c: 'providers', id: 'prov_a', set: { name: 'A', kind: 'saas', logo } }], 't', Date.now()).db);
-    assert.ok(v.errors.some((e) => /logo/.test(e)), 'logo ' + logo + ' must be refused');
+    assert.ok(v.errors.some((e) => e.code === 'bad_pattern' && e.params.field === 'logo'), 'logo ' + logo + ' must be refused');
   }
 });
 

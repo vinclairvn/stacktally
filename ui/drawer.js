@@ -1,0 +1,110 @@
+import { autoChip, dueChip, fieldChip, metaChip } from './lib/chips.js';
+import { claudeCard } from './lib/claude.js';
+import { copyable, extBtn, h, ic, sectionHead } from './lib/dom.js';
+import { fmtD, fmtDT, fmtDate, fmtMoney, fmtRep, isEmpty, now, reportCurrency } from './lib/format.js';
+import { has, t, tn } from './lib/i18n.js';
+import { logoOf, pmLogo, provTile } from './lib/logos.js';
+import { RES_IC, cardExp, get, label, link, subUrl, whyText } from './lib/records.js';
+import { groupName } from './lib/tracking.js';
+import { COLL_NAME, L, S } from './state.js';
+
+// ---------- drawer ----------
+export var FIELDS = {
+  providers: [['name', 'text'], ['kind', 'enum', 'kind'], ['merchantAliases', 'list'], ['logo', 'text'], ['billingUrl', 'text'], ['website', 'text'], ['notes', 'textarea']],
+  projects: [['name', 'text'], ['kind', 'text'], ['status', 'enum', 'proj'], ['scope', 'enum', 'scope'], ['notes', 'textarea']],
+  emails: [['address', 'text'], ['providerId', 'ref', 'providers'], ['recoveryEmailId', 'ref', 'emails'], ['twoFA', 'enum', 'twoFA'], ['status', 'enum', 'acct'], ['notes', 'textarea']],
+  accounts: [['providerId', 'ref', 'providers'], ['platform', 'text'], ['handle', 'text'], ['profileUrl', 'text'], ['loginEmailId', 'ref', 'emails'], ['recoveryEmailId', 'ref', 'emails'], ['projectIds', 'refs', 'projects'], ['status', 'enum', 'acct'], ['twoFA', 'enum', 'twoFA'], ['createdAt', 'date'], ['lastActivityAt', 'date'], ['notes', 'textarea']],
+  paymentMethods: [['label', 'text'], ['bank', 'text'], ['network', 'enum', 'net'], ['type', 'text'], ['last4', 'text'], ['expMonth', 'number'], ['expYear', 'number'], ['ownerLabel', 'text'], ['statementCloseDay', 'number'], ['dueDay', 'number'], ['status', 'enum', 'pmst'], ['notes', 'textarea']],
+  subscriptions: [['name', 'text'], ['providerId', 'ref', 'providers'], ['accountId', 'ref', 'accounts'], ['plan', 'text'], ['tier', 'text'], ['category', 'enum', 'cat'], ['groupId', 'cgroup'], ['scope', 'enum', 'scope'], ['status', 'enum', 'sub'], ['cycle', 'enum', 'cycle'], ['termMonths', 'number'], ['price', 'money'], ['expectedRenewal', 'money'], ['priceVaries', 'check'], ['autoRenew', 'bool'], ['nextRenewalAt', 'date'], ['cancelsAt', 'date'], ['paymentMethodId', 'ref', 'paymentMethods'], ['projectIds', 'refs', 'projects'], ['billingUrl', 'text'], ['todo', 'text'], ['todoNote', 'textarea'], ['notes', 'textarea']],
+  transactions: [['type', 'enum', 'type'], ['txnAt', 'date'], ['postedAt', 'date'], ['merchant', 'text'], ['original', 'money'], ['chargedVND', 'number'], ['fees', 'number'], ['paymentMethodId', 'ref', 'paymentMethods'], ['subscriptionId', 'ref', 'subscriptions'], ['domainId', 'ref', 'domains'], ['invoiceId', 'ref', 'invoices'], ['recon', 'enum', 'recon'], ['scope', 'enum', 'scope'], ['refundOf', 'ref', 'transactions'], ['notes', 'textarea']],
+  invoices: [['date', 'date'], ['plan', 'text'], ['total', 'money'], ['status', 'enum', 'inv'], ['subscriptionId', 'ref', 'subscriptions'], ['paymentMethodId', 'ref', 'paymentMethods'], ['transactionId', 'ref', 'transactions'], ['fileRef', 'text'], ['notes', 'textarea']],
+  domains: [['name', 'text'], ['registrarId', 'ref', 'providers'], ['registrarAccountId', 'ref', 'accounts'], ['registeredAt', 'date'], ['expiresAt', 'date'], ['autoRenew', 'bool'], ['autoRenewAt', 'date'], ['renewalPrice', 'money'], ['paymentMethodId', 'ref', 'paymentMethods'], ['dnsProvider', 'text'], ['projectId', 'ref', 'projects'], ['status', 'enum', 'dom'], ['notes', 'textarea']],
+  websites: [['name', 'text'], ['url', 'text'], ['domainId', 'ref', 'domains'], ['hostingId', 'ref', 'hostings'], ['cms', 'text'], ['projectId', 'ref', 'projects'], ['status', 'enum', 'web'], ['notes', 'textarea']],
+  hostings: [['name', 'text'], ['providerId', 'ref', 'providers'], ['accountId', 'ref', 'accounts'], ['plan', 'text'], ['type', 'text'], ['subscriptionId', 'ref', 'subscriptions'], ['notes', 'textarea']],
+  usageObs: [['accountId', 'ref', 'accounts'], ['observedAt', 'datetime'], ['weekPct', 'number'], ['resetWeekday', 'enum', 'wd'], ['resetTime', 'text'], ['note', 'textarea']],
+  evidence: [['type', 'text'], ['ref', 'text'], ['capturedAt', 'date'], ['note', 'textarea']]
+};
+function showVal(c, f, r) {
+  var v = r[f[0]], ty = f[1];
+  if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '<span class="muted">—</span>';
+  if (ty === 'ref') return link(f[2], v);
+  if (ty === 'refs') return v.map(function (x) { return link(f[2], x); }).join(', ');
+  if (ty === 'enum') return h(L[f[2]][v] || v);
+  if (ty === 'money') return h(fmtMoney(v)) + (v.amount && v.currency && v.currency !== reportCurrency() ? ' <span class="muted">≈ ' + h(fmtRep(core.toReport(S.db, v, null, reportCurrency()).amount)) + '</span>' : '');
+  if (ty === 'date') return fmtD(v);
+  if (ty === 'datetime') return fmtDT(core.parseT(v));
+  if (ty === 'bool' || ty === 'check') return v ? t('yes') : t('no');
+  if (ty === 'cgroup') return h(groupName(v));
+  if (ty === 'list') return h(v.join(', '));
+  if (f[0] === 'chargedVND' || f[0] === 'fees') return h(fmtMoney({ amount: v, currency: 'VND' }));
+  if ((f[0] === 'billingUrl' || f[0] === 'profileUrl' || f[0] === 'url') && core.safeUrl(v)) return '<a href="' + h(core.safeUrl(v)) + '" target="_blank" rel="noopener" data-act="ext">' + h(v) + '</a>';
+  if (ty === 'text' && typeof v === 'string' && ['address', 'handle', 'name', 'last4', 'merchant'].indexOf(f[0]) >= 0) return copyable(v);
+  return h(v);
+}
+// field label: f.<collection>.<field> when that collection words it differently, else f.<field>
+export function flabel(c, k) { var kk = 'f.' + c + '.' + k; return has(kk) ? t(kk) : t('f.' + k); }
+// drawer + editor sections: [title key, icon, section colour, fields]; fields not listed go to the folded "Advanced" section
+var GROUPS = {
+  subscriptions: [['grp.sub_main', 'subs', 'money', ['name', 'providerId', 'plan', 'tier', 'category', 'groupId', 'status']], ['grp.money', 'cal', 'up', ['price', 'expectedRenewal', 'priceVaries', 'cycle', 'termMonths', 'nextRenewalAt', 'autoRenew', 'paymentMethodId']], ['grp.acct_proj', 'accounts', 'acct', ['accountId', 'scope', 'projectIds']], ['grp.todo', 'list', 'todo', ['todo', 'todoNote']]],
+  domains: [['grp.domain', 'domains', 'domain', ['name', 'registrarId', 'registrarAccountId', 'status', 'dnsProvider']], ['grp.money', 'cal', 'up', ['expiresAt', 'autoRenew', 'autoRenewAt', 'renewalPrice', 'paymentMethodId']], ['grp.project', 'projects', 'acct', ['projectId']]],
+  accounts: [['grp.account', 'accounts', 'acct', ['providerId', 'platform', 'handle', 'status', 'twoFA']], ['grp.email', 'accounts', 'acct', ['loginEmailId', 'recoveryEmailId']], ['grp.project', 'projects', 'acct', ['projectIds']]],
+  transactions: [['grp.txn', 'txns', 'money', ['type', 'txnAt', 'merchant', 'original', 'chargedVND', 'fees', 'paymentMethodId']], ['grp.match', 'check', 'save', ['subscriptionId', 'domainId', 'invoiceId', 'recon', 'scope']]],
+  invoices: [['grp.invoice', 'doc', 'money', ['date', 'plan', 'total', 'status']], ['grp.match', 'check', 'save', ['subscriptionId', 'paymentMethodId', 'transactionId']]],
+  paymentMethods: [['grp.card', 'cards', 'acct', ['label', 'bank', 'network', 'type', 'last4', 'expMonth', 'expYear', 'status']], ['grp.statement', 'cal', 'up', ['statementCloseDay', 'dueDay']]],
+  emails: [['grp.email', 'accounts', 'acct', ['address', 'providerId', 'twoFA', 'status', 'recoveryEmailId']]],
+  websites: [['grp.website', 'globe', 'domain', ['name', 'url', 'domainId', 'hostingId', 'cms', 'status', 'projectId']]],
+  hostings: [['grp.hosting', 'globe', 'domain', ['name', 'providerId', 'accountId', 'plan', 'type', 'subscriptionId']]],
+  usageObs: [['grp.usage', 'refresh', 'claude', ['accountId', 'observedAt', 'weekPct', 'resetWeekday', 'resetTime']]]
+};
+export function groupsOf(c) { if (GROUPS[c]) return GROUPS[c]; return [['grp.info', 'list', 'data', (FIELDS[c] || []).map(function (f) { return f[0]; }).filter(function (k) { return k !== 'notes'; })]]; }
+export function restOf(c) { var used = {}; groupsOf(c).forEach(function (g) { g[3].forEach(function (k) { used[k] = 1; }); }); return (FIELDS[c] || []).filter(function (f) { return !used[f[0]]; }); }
+export function fieldOf(c, k) { return (FIELDS[c] || []).find(function (f) { return f[0] === k; }); }
+var STATUS_L = { subscriptions: 'sub', domains: 'dom', accounts: 'acct', emails: 'acct', projects: 'proj', invoices: 'inv' };
+function drawerHead(c, r) {
+  var logo = ['subscriptions', 'domains', 'accounts', 'hostings', 'providers', 'invoices'].indexOf(c) >= 0 && (c === 'domains' ? r.registrarId : r.providerId) ? logoOf(c, r) : c === 'paymentMethods' ? '<span class="logo">' + pmLogo(r) + '</span>' : c === 'accounts' && r.platform ? provTile(r.providerId, r.platform) : '<span class="tile" style="background:var(--navy)">' + ic(RES_IC[c] || 'list') + '</span>';
+  var sl = L[STATUS_L[c]], stc = r.status && sl ? '<span class="chip ' + (['active', 'paid', 'on'].indexOf(r.status) >= 0 ? 'green' : ['canceling', 'unknown'].indexOf(r.status) >= 0 ? 'amber' : ['restricted', 'suspended', 'expired'].indexOf(r.status) >= 0 ? 'red' : '') + '">' + h(sl[r.status] || r.status) + '</span>' : '';
+  var price = '';
+  if (c === 'subscriptions') { var m = r.expectedRenewal || r.price, nr = core.parseT(r.nextRenewalAt), v = m && m.amount && m.currency && m.currency !== reportCurrency() ? core.toReport(S.db, m, null, reportCurrency()).amount : null;
+    price = (m ? '<b class="num">' + h(fmtMoney(m)) + '</b><small>' + (r.cycle ? '/ ' + h(r.cycle === 'term' ? tn('fmt.months', r.termMonths) : L.cycle[r.cycle] || r.cycle) : '') + (v != null ? ' ≈ ' + h(fmtRep(v)) : '') + '</small>' : '') + (nr ? '<span class="chip teal">' + t('dr.renews', { date: fmtDate(nr) }) + '</span>' + dueChip(nr) : ''); }
+  if (c === 'domains') { var e = core.parseT(r.expiresAt); price = (r.renewalPrice ? '<b class="num">' + h(fmtMoney(r.renewalPrice)) + '</b><small>' + t('dr.per_year') + '</small>' : '<small>' + t('dr.no_price') + '</small>') + (e ? '<span class="chip teal">' + t('dr.expires', { date: fmtDate(e) }) + '</span>' + dueChip(e) : '') + autoChip(r); }
+  if (c === 'transactions') price = (r.original ? '<b class="num">' + h(fmtMoney(r.original)) + '</b>' : '') + (r.chargedVND != null ? '<small>' + t('dr.bank_charged', { v: h(fmtMoney({ amount: r.chargedVND, currency: 'VND' })) }) + '</small>' : '');
+  if (c === 'invoices') price = r.total ? '<b class="num">' + h(fmtMoney(r.total)) + '</b>' : '';
+  if (c === 'paymentMethods') price = cardExp(r) ? '<small>' + h(t('dr.card_expires', { date: cardExp(r) })) + '</small>' : '';
+  return '<div class="dh">' + logo + '<div class="kind">' + h(COLL_NAME[c]) + '</div><h2>' + h(label(c, r)) + stc + '</h2></div>' + (price ? '<div class="dprice">' + price + '</div>' : '');
+}
+export function drawer() {
+  var d = S.drawer; if (!d) return '';
+  var r = get(d.c, d.id); if (!r) { S.drawer = null; return ''; }
+  var c = d.c;
+  var kv = function (fs) { var rows = fs.filter(function (f) { return f && !isEmpty(r[f[0]]); }).map(function (f) { return '<dt>' + h(flabel(c, f[0])) + '</dt><dd>' + showVal(c, f, r) + fieldChip(r, f[0]) + '</dd>'; }); return rows.length ? '<dl class="kv">' + rows.join('') + '</dl>' : ''; };
+  var body = groupsOf(c).map(function (g) { var x = kv(g[3].map(function (k) { return fieldOf(c, k); })); return x ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + x + '</div>' : ''; }).join('');
+  body += related(c, r);
+  var m = r._meta || {}, adv = kv(restOf(c));
+  if (c !== 'evidence') adv += '<h3 style="margin:12px 0 4px">' + t('dr.sources') + ' ' + metaChip(r) + '</h3><ul class="mini">' + (m.sources || []).map(function (e) { var ev = get('evidence', e); return '<li data-open="evidence:' + h(e) + '"><span>' + h(ev ? (ev.note || ev.ref) : e) + '</span><small>' + h(ev ? fmtD(ev.capturedAt) : '') + '</small>' + (ev && /^imports\//.test(ev.ref || '') ? extBtn(ev.ref, t('dr.open_source', { ref: ev.ref })) : '') + '</li>'; }).join('') + '</ul><p class="muted" style="font-size:13px">' + t('dr.first_seen', { date: fmtDT(core.parseT(m.capturedAt)) }) + (m.verifiedAt ? ' · ' + t('dr.verified_at', { date: fmtDT(core.parseT(m.verifiedAt)) }) : '') + '</p>';
+  var hist = S.db.audit.filter(function (a) { return a.ref === r.id; }).slice(-12).reverse();
+  if (hist.length) adv += '<h3 style="margin:12px 0 4px">' + t('dr.history') + '</h3><ul class="mini">' + hist.map(function (a) { return '<li><span class="num">' + fmtDT(core.parseT(a.at)) + '</span><span>' + h(a.op === 'create' ? t('dr.h_create') : a.op === 'delete' ? t('dr.h_delete') : t('dr.h_edit') + ' ' + (a.after && typeof a.after === 'object' ? Object.keys(a.after).join(', ') : '')) + (a.note ? ' — ' + h(a.note) : '') + '</span><small>' + h(a.by === 'ui' ? t('dr.by_ui') : a.by) + '</small></li>'; }).join('') + '</ul>';
+  adv += '<p class="muted" style="font-size:12px;margin:8px 0 0">' + t('dr.record_id') + ' <code>' + h(r.id) + '</code></p>';
+  body += '<details class="dsec"><summary>' + sectionHead('settings', t('dr.advanced'), null, '', null, null, 'data') + '</summary>' + adv + '</details>';
+  var pay = c === 'subscriptions' ? core.safeUrl(subUrl(r)) : c === 'domains' ? core.safeUrl((get('providers', r.registrarId) || {}).billingUrl) : null;
+  var acts = '<div class="row" style="margin-top:12px;gap:8px">' + (c !== 'evidence' ? '<button class="btn sm" data-act="edit">' + ic('pen') + t('dr.edit') + '</button>' : '') + (pay ? '<a class="btn sm pri" data-act="ext" href="' + h(pay) + '" target="_blank" rel="noopener">' + ic('ext') + t('dr.open_billing') + '</a>' : '') + (r._meta && r._meta.status !== 'verified' ? '<button class="btn sm" data-act="verify" data-ref="' + c + ':' + h(r.id) + '">' + ic('check') + t('tb.verify') + '</button>' : '') + (c === 'accounts' && r.platform === 'claude' ? '<button class="btn sm" data-act="new-obs" data-v="' + h(r.id) + '">' + t('dr.record_usage') + '</button>' : '') + '<span class="sp"></span><button class="btn sm ghost danger" data-act="del">' + t('tb.delete') + '</button></div>';
+  return '<div class="scrim" data-act="close"></div><aside class="drawer"><div class="drawer-h"><div style="flex:1;min-width:0">' + drawerHead(c, r) + acts + '</div><button class="x" data-act="close" aria-label="' + h(t('shell.close')) + '">×</button></div><div class="drawer-b">' + body + '</div></aside>';
+}
+function related(c, r) {
+  var out = '';
+  function list(title, coll, items) { if (!items.length) return ''; return '<div class="sec"><h3>' + h(title) + ' <span class="chip">' + items.length + '</span></h3><ul class="mini">' + items.map(function (x) { return '<li data-open="' + coll + ':' + h(x.id) + '">' + h(label(coll, x)) + '<small>' + h(x.status ? (L.sub[x.status] || L.acct[x.status] || '') : x.recon ? L.recon[x.recon] : '') + '</small></li>'; }).join('') + '</ul></div>'; }
+  var db = S.db;
+  if (c === 'emails') { out += list(t('dr.rel_accounts_email'), 'accounts', db.accounts.filter(function (a) { return a.loginEmailId === r.id || a.recoveryEmailId === r.id; })); out += list(t('dr.rel_plans_of_accounts'), 'subscriptions', db.subscriptions.filter(function (s) { var a = get('accounts', s.accountId); return a && a.loginEmailId === r.id; })); }
+  if (c === 'accounts') {
+    out += list(t('grp.plan'), 'subscriptions', db.subscriptions.filter(function (s) { return s.accountId === r.id; }));
+    if (r.platform === 'claude') { var st = core.claudeStatus(db, r.id, now()); out = '<div class="sec">' + claudeCard({ a: r, st: st, sub: db.subscriptions.find(function (s) { return s.accountId === r.id && s.status !== 'canceled'; }), email: get('emails', r.loginEmailId) }) + '</div>' + out; out += list(t('dr.rel_usage'), 'usageObs', db.usageObs.filter(function (o) { return o.accountId === r.id; }).sort(function (a, b) { return core.parseT(b.observedAt) - core.parseT(a.observedAt); })); }
+  }
+  if (c === 'subscriptions') { out += list(t('grp.invoice'), 'invoices', db.invoices.filter(function (x) { return x.subscriptionId === r.id; }).sort(function (a, b) { return core.parseT(b.date) - core.parseT(a.date); })); out += list(t('f.transactionId'), 'transactions', db.transactions.filter(function (x) { return x.subscriptionId === r.id; })); }
+  if (c === 'paymentMethods') out += list(t('dr.rel_plans_card'), 'subscriptions', db.subscriptions.filter(function (s) { return s.paymentMethodId === r.id; }));
+  if (c === 'projects') { out += list(t('grp.plan'), 'subscriptions', db.subscriptions.filter(function (s) { return (s.projectIds || []).indexOf(r.id) >= 0; })); out += list(t('grp.account'), 'accounts', db.accounts.filter(function (a) { return (a.projectIds || []).indexOf(r.id) >= 0; })); out += list(t('grp.website'), 'websites', db.websites.filter(function (w) { return w.projectId === r.id; })); out += list(t('grp.domain'), 'domains', db.domains.filter(function (d) { return d.projectId === r.id; })); }
+  if (c === 'providers') { out += list(t('grp.account'), 'accounts', db.accounts.filter(function (a) { return a.providerId === r.id; })); out += list(t('grp.plan'), 'subscriptions', db.subscriptions.filter(function (s) { return s.providerId === r.id; })); }
+  if (c === 'evidence') { COLLECTIONS_UI.forEach(function (cc) { out += list(t('dr.rel_uses_source', { name: COLL_NAME[cc] }), cc, db[cc].filter(function (x) { return x._meta && (x._meta.sources || []).indexOf(r.id) >= 0; })); }); }
+  if (c === 'hostings') out += list(t('grp.website'), 'websites', db.websites.filter(function (w) { return w.hostingId === r.id; }));
+  if (c === 'transactions' && r.recon !== 'matched') { var cand = core.matchCandidates(db, r); if (cand.length) out += '<div class="sec"><h3>' + t('dr.suggest') + '</h3><ul class="mini">' + cand.map(function (x) { return '<li><button class="btn sm" data-act="match" data-t="' + h(r.id) + '" data-s="' + h(x.sub.id) + '">' + t('dr.match') + '</button><b>' + h(x.sub.name) + '</b><small>' + h(t('dr.score', { n: x.score, why: whyText(x.why) })) + '</small></li>'; }).join('') + '</ul></div>'; }
+  return out;
+}
+var COLLECTIONS_UI = ['providers', 'emails', 'accounts', 'paymentMethods', 'subscriptions', 'invoices', 'transactions', 'usageObs', 'domains', 'websites', 'hostings', 'projects'];

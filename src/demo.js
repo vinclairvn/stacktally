@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { core } from './core/index.js';
 import { paths, userDataDir } from './server/store.js';
-import { pickLang, translator } from './i18n/cli.js';
+import { fmtError, pickLang, translator } from './i18n/cli.js';
 
 // A per-user folder next to the real data folder (never inside it): %LOCALAPPDATA%\StackTally-demo, or ~/.stacktally-demo.
 export const demoDir = () => userDataDir() + '-demo';
@@ -36,8 +36,9 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
   const now = Date.now(), day = core.DAY, iso = (ms) => core.isoVN(ms).slice(0, 10), inDays = (n) => iso(now + n * day);
   const ev = 'ev_demo';
   const ops = [
-    { op: 'setting', key: 'fx', value: [{ date: iso(now - 30 * day), USD_VND: 26000, EUR_VND: 28000, source: 'demo' }] },
-    { op: 'upsert', c: 'evidence', id: ev, set: { type: 'manual', ref: 'Dữ liệu mẫu', capturedAt: iso(now) } },
+    { op: 'setting', key: 'fx', value: [{ date: iso(now - 30 * day), EUR_USD: 1.08, GBP_USD: 1.27, source: 'demo' }] },
+    { op: 'setting', key: 'reportCurrency', value: 'USD' },
+    { op: 'upsert', c: 'evidence', id: ev, set: { type: 'manual', ref: t('demoRef'), capturedAt: iso(now) } },
     // providers
     ...[['prov_openai', 'OpenAI', 'ai', 'openai'], ['prov_anthropic', 'Anthropic', 'ai', 'anthropic'], ['prov_elevenlabs', 'ElevenLabs', 'ai', 'elevenlabs'], ['prov_ideogram', 'Ideogram', 'ai', 'ideogram'],
       ['prov_cloudflare', 'Cloudflare', 'registrar', 'cloudflare'], ['prov_namecheap', 'Namecheap', 'registrar', 'namecheap'], ['prov_porkbun', 'Porkbun', 'registrar', 'porkbun'],
@@ -56,7 +57,7 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
       ['sub_claude', 'Claude Pro', 'prov_anthropic', 'acct_claude', 'ai', 'monthly', 20, 'USD', 11, 'pm_visa'],
       ['sub_eleven', 'ElevenLabs Creator', 'prov_elevenlabs', 'acct_eleven', 'ai', 'monthly', 22, 'USD', 6, 'pm_mc'],
       ['sub_ideo', 'Ideogram Plus', 'prov_ideogram', 'acct_ideo', 'ai', 'yearly', 168, 'USD', 24, 'pm_mc'],
-      ['sub_host', 'Hostinger Business', 'prov_hostinger', 'acct_host', 'hosting', 'yearly', 3590000, 'VND', 48, 'pm_mc'],
+      ['sub_host', 'Hostinger Business', 'prov_hostinger', 'acct_host', 'hosting', 'yearly', 139.88, 'USD', 48, 'pm_mc'],
       ['sub_rocket', 'WP Rocket Single', 'prov_wp_rocket', null, 'wp-license', 'yearly', 59, 'USD', 19, 'pm_mc'],
       ['sub_buffer', 'Buffer Essentials', 'prov_buffer', 'acct_buffer', 'social', 'monthly', 6, 'USD', 15, 'pm_visa']]
       .map(([id, name, prov, acct, cat, cycle, amount, currency, due, pm]) => ({ op: 'upsert', c: 'subscriptions', id, set: { name, providerId: prov, accountId: acct, category: cat, scope: 'business', status: 'active', cycle, price: { amount, currency }, autoRenew: true, nextRenewalAt: inDays(due), paymentMethodId: pm }, ev, status: 'verified' })),
@@ -64,19 +65,19 @@ export function buildDemo(dir = demoDir(), { lang } = {}) {
     ...[['dom_luna', 'lunabakery.example', 'prov_cloudflare', 'acct_cf', 12, true, 10.44], ['dom_river', 'riverbikes.example', 'prov_namecheap', 'acct_nc', 41, false, 15.98],
       ['dom_tea', 'quietteahouse.example', 'prov_porkbun', null, 75, true, 11.08], ['dom_note', 'fieldnotes.example', 'prov_cloudflare', 'acct_cf', 160, true, 10.44]]
       .map(([id, name, reg, acct, exp, auto, price]) => ({ op: 'upsert', c: 'domains', id, set: { name, registrarId: reg, registrarAccountId: acct, expiresAt: inDays(exp), autoRenew: auto, renewalPrice: { amount: price, currency: 'USD' }, paymentMethodId: 'pm_mc', status: 'active' }, ev, status: 'verified' })),
-    // AI quota readings so the usage card is not empty: one account ready, one close to its weekly limit
+    // AI quota readings so the usage card is not empty: two Claude accounts (one ready, one close to its weekly limit) and a ChatGPT account at its limit
     { op: 'upsert', c: 'accounts', id: 'acct_claude2', set: { providerId: 'prov_anthropic', platform: 'claude', handle: 'linh.studio', loginEmailId: 'em_home', status: 'active', twoFA: 'unknown' }, ev, status: 'verified' },
-    ...[['uo_claude_1', 'acct_claude', 38, 2], ['uo_claude_2', 'acct_claude2', 84, 5]]
+    ...[['uo_claude_1', 'acct_claude', 38, 2], ['uo_claude_2', 'acct_claude2', 84, 5], ['uo_chatgpt_1', 'acct_chatgpt', 100, 3]]
       .map(([id, acct, pct, hoursAgo]) => ({ op: 'upsert', c: 'usageObs', id, set: { accountId: acct, observedAt: new Date(now - hoursAgo * 3600e3).toISOString(), weekPct: pct, resetWeekday: (new Date(now).getDay() + 3) % 7, resetTime: '09:00' }, ev, status: 'verified' })),
     { op: 'upsert', c: 'websites', id: 'web_luna', set: { name: 'Luna Bakery', url: 'https://lunabakery.example', domainId: 'dom_luna', cms: 'WordPress', status: 'active' }, ev, status: 'verified' },
   ];
   // six months of invoices so the chart has history
   const monthly = [['sub_chatgpt', 20], ['sub_claude', 20], ['sub_eleven', 22], ['sub_buffer', 6]];
   for (let m = 1; m <= 6; m++) monthly.forEach(([sub, amt]) => ops.push({ op: 'upsert', c: 'invoices', id: `inv_${sub}_${m}`, set: { subscriptionId: sub, date: inDays(-30 * m + 3), total: { amount: amt, currency: 'USD' }, status: 'paid' }, ev, status: 'verified' }));
-  ops.push({ op: 'upsert', c: 'transactions', id: 'txn_demo_1', set: { type: 'charge', txnAt: inDays(-2), merchant: 'OPENAI *CHATGPT SUBSCR', original: { amount: 20, currency: 'USD' }, chargedVND: 527000, paymentMethodId: 'pm_mc', recon: 'unmatched' }, ev, status: 'verified' });
+  ops.push({ op: 'upsert', c: 'transactions', id: 'txn_demo_1', set: { type: 'charge', txnAt: inDays(-2), merchant: 'OPENAI *CHATGPT SUBSCR', original: { amount: 20, currency: 'USD' }, paymentMethodId: 'pm_mc', recon: 'unmatched' }, ev, status: 'verified' });
   const res = core.applyOps(core.emptyDb(), ops, 'demo');
   const v = core.validate(res.db);
-  if (!v.ok) throw new DemoError(v.errors.join('; '));
+  if (!v.ok) throw new DemoError(v.errors.map((e) => fmtError(t, e)).join('; '));
   res.db.meta.demo = true;
   fs.mkdirSync(path.dirname(p.data), { recursive: true, mode: 0o700 });
   fs.writeFileSync(p.data, core.serialize(res.db), { mode: 0o600 });

@@ -5,9 +5,11 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { core } from '../core/index.js';
-import { pickLang, translator } from '../i18n/cli.js';
+import { fmtError, pickLang, translator } from '../i18n/cli.js';
 
-export const KEEP_BACKUPS = 30;
+// Backups are kept by time, never by revision number (a restore makes the numbers go back): the newest KEEP_BACKUPS writes, then the newest
+// of each of the last KEEP_DAYS days, then the newest of each of the last KEEP_WEEKS weeks.
+export const KEEP_BACKUPS = 30, KEEP_DAYS = 14, KEEP_WEEKS = 8;
 const LOCK_STALE_MS = 30000;
 
 // The per-user data folder, ignoring STACKTALLY_DATA: %LOCALAPPDATA%\StackTally on Windows, ~/.stacktally elsewhere.
@@ -89,10 +91,21 @@ export function readDb(dir) {
   let raw;
   try { raw = JSON.parse(readText(dir)); }
   catch (e) { throw new StoreError('corrupt', tFor(dir)('stCorrupt', { msg: e.message })); }
-  const db = core.migrate(raw);
+  const db = migrateChecked(raw, tFor(dir));
   core.configure(db.settings || {});
   const v = core.validate(db);
   return { db, ok: v.ok, errors: v.errors };
+}
+
+// core.migrate refuses a file made by a newer stacktally or with a bad format number; here that becomes a StoreError with a sentence.
+// Nothing is written on this path: a file we cannot read is left exactly as it is.
+export function migrateChecked(raw, t) {
+  try { return core.migrate(raw); }
+  catch (e) {
+    if (e.code === 'newer_schema') throw new StoreError('newer_schema', t('stNewer', e.params));
+    if (e.code === 'bad_schema_version') throw new StoreError('bad_schema_version', t('stBadVersion', e.params));
+    throw e;
+  }
 }
 
 function pidAlive(pid) {
@@ -150,14 +163,99 @@ function stamp(d = new Date()) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-const BACKUP_RE = /^(?:stacktally|acc)\.(\d{8}-\d{6})\.r(\d+)\.json$/; // "acc." = names written before the rename
+const BACKUP_RE = /^(?:stacktally|acc)\.(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.r(\d+)\.json$/; // "acc." = names written before the rename
 
-// Only files this store generated, oldest first: by revision number, then by timestamp.
-export function listBackups(dir) {
+// Only files this store generated, as { file, at (ms, from the name), revision, bytes }, oldest first: by time, then by revision.
+export function backupInfo(dir) {
   const b = paths(dir).backups;
   if (!fs.existsSync(b)) return [];
-  return fs.readdirSync(b).map((f) => ({ f, m: BACKUP_RE.exec(f) })).filter((x) => x.m)
-    .sort((x, y) => (Number(x.m[2]) - Number(y.m[2])) || (x.m[1] < y.m[1] ? -1 : x.m[1] > y.m[1] ? 1 : 0)).map((x) => x.f);
+  return fs.readdirSync(b).map((file) => ({ file, m: BACKUP_RE.exec(file) })).filter((x) => x.m).map(({ file, m }) => {
+    let bytes = 0; try { bytes = fs.statSync(path.join(b, file)).size; } catch { }
+    return { file, at: new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(), revision: Number(m[7]), bytes };
+  }).sort((x, y) => (x.at - y.at) || (x.revision - y.revision) || (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
+}
+export function listBackups(dir) { return backupInfo(dir).map((x) => x.file); }
+
+// Which backups survive. list = backupInfo() order. The newest KEEP_BACKUPS; the newest of each of the last KEEP_DAYS calendar days;
+// the newest of each of the last KEEP_WEEKS calendar weeks (Monday to Sunday). Pure: it only reads the list and the clock.
+export function backupsToKeep(list, nowMs = Date.now()) {
+  const day = (ms) => { const d = new Date(ms); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); };
+  const week = (n) => Math.floor((n + 3) / 7); // 1970-01-01 was a Thursday
+  const today = day(nowMs), keep = new Set(list.slice(-KEEP_BACKUPS).map((x) => x.file)), days = new Set(), weeks = new Set();
+  for (let i = list.length - 1; i >= 0; i--) { // newest first, so the first one seen in a day or a week is its newest
+    const x = list[i], n = Math.min(day(x.at), today), w = week(n);
+    if (today - n < KEEP_DAYS && !days.has(n)) { days.add(n); keep.add(x.file); }
+    if (week(today) - w < KEEP_WEEKS && !weeks.has(w)) { weeks.add(w); keep.add(x.file); }
+  }
+  return keep;
+}
+
+function rotateBackups(dir, nowMs = Date.now()) {
+  const p = paths(dir), list = backupInfo(dir), keep = backupsToKeep(list, nowMs);
+  list.forEach((x) => { if (!keep.has(x.file)) { try { fs.unlinkSync(path.join(p.backups, x.file)); } catch { } } });
+}
+
+// Replace the data file: a temp file in the same folder, flushed, then renamed over it.
+function replaceData(p, text) {
+  const tmp = `${p.data}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  try { writeDurable(tmp, text); fs.renameSync(tmp, p.data); }
+  catch (e) { try { fs.unlinkSync(tmp); } catch { } throw e; }
+  syncDir(path.dirname(p.data));
+}
+
+// Check a backup (or any copy of the data file) is safe to put back: JSON, a format this version understands, valid data.
+function checkBackupText(text, name, t) {
+  let raw;
+  try { raw = JSON.parse(text); } catch (e) { throw new StoreError('restore_invalid', t('stRestoreInvalid', { file: name, list: e.message })); }
+  const db = migrateChecked(raw, t), v = core.validate(db);
+  if (!v.ok) throw new StoreError('restore_invalid', t('stRestoreInvalid', { file: name, list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
+  return db;
+}
+
+// Put a backup back as the data file. ref = 'latest' (the newest backup that is valid) | a file name in backups/ | a path to a file.
+// The current file is saved to backups/ first, the revision goes up (never back), and one audit entry says what happened. dry = check only.
+// It takes the same write lock as every other write; the caller refuses while a server is running.
+export function restoreBackup(dir, ref, { dry = false } = {}) {
+  const p = paths(dir), t = tFor(dir);
+  let file = null, name = null, db = null;
+  if (ref === 'latest') {
+    const list = backupInfo(dir);
+    for (let i = list.length - 1; i >= 0 && !db; i--) {
+      const f = path.join(p.backups, list[i].file);
+      try { db = checkBackupText(fs.readFileSync(f, 'utf8'), list[i].file, t); file = f; name = list[i].file; } catch (e) { if (!(e instanceof StoreError)) throw e; }
+    }
+    if (!db) throw new StoreError('restore_none', t('stRestoreNone'));
+  } else {
+    file = /[\\/]/.test(ref) || path.isAbsolute(ref) ? path.resolve(ref) : path.join(p.backups, ref);
+    name = path.basename(file);
+    let st; try { st = fs.statSync(file); } catch { }
+    if (!st || !st.isFile()) throw new StoreError('restore_missing', t('stRestoreMissing', { file }));
+    db = checkBackupText(fs.readFileSync(file, 'utf8'), name, t);
+  }
+  const info = { file, name, revision: db.meta.revision, dry: !!dry };
+  if (dry) return info;
+  const token = acquireLock(p.lock, t);
+  try {
+    let curText = null, curRev = 0;
+    try { curText = fs.readFileSync(p.data, 'utf8'); } catch { }
+    if (curText != null) { try { curRev = Number(JSON.parse(curText).meta.revision) || 0; } catch { } }
+    fs.mkdirSync(p.backups, { recursive: true });
+    let saved = null;
+    if (curText != null) {
+      for (let k = 0; !saved; k++) { // two restores in one second must not share a name
+        const n = `stacktally.${stamp(new Date(Date.now() + k * 1000))}.r${curRev}.json`;
+        if (!fs.existsSync(path.join(p.backups, n))) { writeDurable(path.join(p.backups, n), curText, { exclusive: true }); saved = n; }
+      }
+    }
+    const out = JSON.parse(JSON.stringify(db)), rev = Math.max(curRev, db.meta.revision || 0) + 1, at = core.isoVN(Date.now());
+    out.meta.revision = rev; out.meta.updatedAt = at; out.meta.updatedBy = 'restore';
+    out.audit.push({ id: `au_${rev}_1`, at, by: 'restore', op: 'restore', entity: 'workspace', ref: name, before: null, after: { revision: db.meta.revision }, note: null });
+    const v = core.validate(out);
+    if (!v.ok) throw new StoreError('restore_invalid', t('stRestoreInvalid', { file: name, list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
+    replaceData(p, core.serialize(out));
+    rotateBackups(dir);
+    return Object.assign(info, { newRevision: rev, saved });
+  } finally { releaseLock(p.lock, token); }
 }
 
 // Apply ops on top of the current file. expectRevision mismatch -> StoreError('conflict') carrying the current text.
@@ -166,24 +264,20 @@ export function applyAndWrite(dir, ops, by, expectRevision) {
   const t = tFor(dir), token = acquireLock(p.lock, t);
   try {
     const curText = fs.readFileSync(p.data, 'utf8');
-    let cur;
-    try { cur = core.migrate(JSON.parse(curText)); } catch (e) { throw new StoreError('corrupt', t('stCorruptShort', { msg: e.message })); }
+    let raw; try { raw = JSON.parse(curText); } catch (e) { throw new StoreError('corrupt', t('stCorruptShort', { msg: e.message })); }
+    const cur = migrateChecked(raw, t);
     const wrong = core.COLLECTIONS.filter((c) => !Array.isArray(cur[c]));
-    if (wrong.length) throw new StoreError('invalid', t('stInvalid', { list: wrong.map((c) => t('notArray', { c })).join('; ') }), { errors: wrong.map((c) => t('notArray', { c })) });
+    if (wrong.length) throw new StoreError('invalid', t('stInvalid', { list: wrong.map((c) => t('notArray', { c })).join('; ') }), { errors: wrong.map((c) => ({ code: 'not_array', at: c, params: {} })) });
     if (expectRevision != null && cur.meta.revision !== expectRevision) throw new StoreError('conflict', t('stConflict', { rev: cur.meta.revision }), { text: curText, rev: cur.meta.revision });
     const res = core.applyOps(cur, ops, by || 'ui');
     const v = core.validate(res.db);
-    if (!v.ok) throw new StoreError('invalid', t('stInvalid', { list: v.errors.slice(0, 5).join('; ') }), { errors: v.errors });
+    if (!v.ok) throw new StoreError('invalid', t('stInvalid', { list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
     if (!res.changes.length) return { db: cur, text: curText, changes: [] };
     fs.mkdirSync(p.backups, { recursive: true });
     writeDurable(path.join(p.backups, `stacktally.${stamp()}.r${cur.meta.revision}.json`), curText);
-    const text = core.serialize(res.db), tmp = `${p.data}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-    try { writeDurable(tmp, text); fs.renameSync(tmp, p.data); }
-    catch (e) { try { fs.unlinkSync(tmp); } catch { } throw e; }
-    syncDir(path.dirname(p.data));
-    // rotate only after the new file is in place
-    const old = listBackups(dir);
-    old.slice(0, Math.max(0, old.length - KEEP_BACKUPS)).forEach((f) => { try { fs.unlinkSync(path.join(p.backups, f)); } catch { } });
+    const text = core.serialize(res.db);
+    replaceData(p, text);
+    rotateBackups(dir); // only after the new file is in place
     return { db: res.db, text, changes: res.changes };
   } finally {
     releaseLock(p.lock, token);
