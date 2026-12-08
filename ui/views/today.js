@@ -94,6 +94,11 @@ function upcomingStrip(future, col) {
 function moneyOf(e) { return e.money && e.varies ? Object.assign({}, e.money, { estimated: true }) : e.money || null; }
 // a domain-like name may break after a dot, never in the middle of a word
 function nameHtml(name) { return h(name).replace(/(\w)\.(?=\w)/g, '$1.<wbr>'); }
+// "Paid" sits on the plan's own next bill only (an overdue one, or the first charge); the repeats after it are forecasts, and the muted rows are not due yet.
+function paidBtn(e, later) {
+  var s = e.sub; if (!s || later || (e.kind !== 'overdue' && e.kind !== 'charge') || e.at !== core.parseT(s.nextRenewalAt) || !core.payOps(S.db, s.id, {}).ok) return '';
+  return '<div style="margin-top:5px"><button class="btn sm" data-act="paid" data-s="' + h(s.id) + '" title="' + h(tr('j1.paid_title')) + '">' + ic('check') + tr('j1.paid') + '</button></div>';
+}
 function renewalRow(e, conv, first, later) {
   var s = e.sub, d = e.domain, name = s ? s.name : d.name;
   var what = e.kind === 'overdue' ? tr('today.r_overdue') : e.kind === 'domain_expires' ? tr('today.r_dom_expires') : e.kind === 'domain_autorenew' ? tr('today.r_dom_auto') : (s.cycle ? tr('today.r_renews_by', { cycle: s.cycle === 'term' ? tn('fmt.every_months', s.termMonths) : L.cycleadj[s.cycle] || s.cycle }) : tr('today.r_cycle_unknown'));
@@ -101,5 +106,5 @@ function renewalRow(e, conv, first, later) {
   var orig = e.money ? origCell(e.money, e.varies) : '<span class="muted">' + (s && s.cycle === 'usage' ? L.cycle.usage : '—') + '</span>';
   var cv = conv || (e.money ? core.convertColumn(S.db, [moneyOf(e)], reportCurrency(), null).rows[0] : { noPrice: true });
   return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '" class="' + (e.kind === 'overdue' ? 'over ' : '') + (first ? 'nxrow' : '') + (later ? 'later' : '') + '"><td class="first"><div class="row" style="gap:10px;flex-wrap:nowrap">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm" title="' + h(name) + '">' + nameHtml(name) + '</span><small>' + h(what) + unv + '</small></div></div></td>' +
-    '<td class="nw"><span class="num" style="font-weight:800">' + fmtDate(e.at) + '</span></td><td>' + dueChip(e.at) + '</td><td class="r">' + orig + '</td><td class="r">' + repCell(cv) + '</td><td>' + pmChip(s ? s.paymentMethodId : d.paymentMethodId, true) + '</td></tr>';
+    '<td class="nw"><span class="num" style="font-weight:800">' + fmtDate(e.at) + '</span></td><td>' + dueChip(e.at) + paidBtn(e, later) + '</td><td class="r">' + orig + '</td><td class="r">' + repCell(cv) + '</td><td>' + pmChip(s ? s.paymentMethodId : d.paymentMethodId, true) + '</td></tr>';
 }

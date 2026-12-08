@@ -2,6 +2,25 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- "Paid" on each Today row for a plan's next bill: it adds a ledger entry for the plan's price and moves the renewal one cycle. Nothing moves on its own; an overdue plan moves one cycle per click. Each bill has a key (`transactions.cycleKey = <planId>@<due day>`, plus `markedPaid: true`), so "Paid" and a later bank match never move the same bill twice; confirming a bank line for a bill already marked paid replaces the Paid entry.
+- Undo for Paid, Match and cancel actions: a toast with Undo for 9 seconds reverses every record the action changed.
+- Cancel renewal in the plan drawer: "Use until <date>" (status `canceling`, `cancelsAt` = next renewal) or "Stop today" (`canceled`). A plan that is ending can be resumed; a canceled plan can be turned back on. The AI and Plans tables have "Show N canceled plans".
+- The sidebar shows the app version next to VINCLAIR.
+- Settings > Backups lists every backup (date, revision, size) with Restore, and has "Delete all data", which needs a typed word. Both save the current file first. Server routes: `GET /api/backups`, `POST /api/restore`, `POST /api/wipe` (token required).
+- Exchange rates: each rate shows its age ("rate from 63 days ago"); a cross rate shows the older of its two dates. Switching the report currency when a rate is missing opens the rate form first. "Rates your prices use" lists every currency your prices need.
+- Each GitHub Release has a `SHA256SUMS` file, so a download can be checked with `sha256sum -c SHA256SUMS`.
+
+### Changed
+- Matching a bank line: the button names the plan ("Match to ChatGPT Plus"); candidates are ranked by the merchant words against the provider name, aliases and plan name, then card, amount and date. Confirming a match for a plan's next bill moves the renewal forward.
+
+### Fixed
+- A bank line dated on the plan's own next renewal day was treated as the following cycle and never matched.
+- README: backups are kept by time (the last 30, one per day for 14 days, one per week for 8 weeks), not only the last 30.
+- Logo notes no longer say the bundled logos are "MIT or CC0 only". The file licence covers only the drawing; every logo is a trademark of its owner, used only to name the service.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

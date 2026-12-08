@@ -411,6 +411,7 @@ body,.main,.top{background:var(--page)}
 .vin{display:flex;align-items:center;gap:8px;color:var(--side-ink);font-weight:800;font-size:11.5px;line-height:1.25;padding-top:4px}
 .vin img{width:26px;height:26px;border-radius:6px;flex:none;background:#fff}
 .vin b{color:#fff;font-weight:900;letter-spacing:.02em}
+.vin .ver{margin-left:auto;flex:none;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:999px;border:1px solid rgba(255,255,255,.28);color:var(--side-ink);font-variant-numeric:tabular-nums}
 /* page head */
 .ph{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:4px}
 .ph h1{font-size:30px;line-height:1.1}
@@ -1024,3 +1025,22 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 /* step 3 of the wizard: two-line titles keep the subtitles on one line across the row */
 .wz-grid>.wz-tile>b{min-height:2.4em;display:flex;align-items:center;justify-content:center}
 .dirpath{overflow-wrap:anywhere}
+/* J2: backups list and delete-all block in Settings; J4: rate form date, warning and "rates in use" */
+.bklist{max-height:320px;overflow:auto;margin:0 -4px;padding:0 4px}
+.bkrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)}
+.bkrow:last-child{border-bottom:0}
+.bkrow .tw{flex:1 1 160px;min-width:0}
+.bkrow .tw b{display:block}
+.bkrow .tw small{display:block;color:var(--muted);font-weight:700}
+.bkask{flex:1 1 100%;display:grid;gap:8px;padding:10px 12px;border:1.5px solid var(--amber);border-radius:var(--r-sm);background:var(--amber-soft);color:var(--text);font-weight:700}
+.bkask p{margin:0}
+.bkrule{margin:0 0 10px;font-weight:700}
+.bkwipe{display:grid;gap:8px;margin-top:10px}
+.bkwipe input{height:36px;border:2px solid var(--navy);border-radius:var(--r-sm);background:var(--card);padding:0 8px;font-weight:700;font-size:var(--fs)}
+[data-theme=dark] .bkwipe input{border-color:var(--line-2)}
+.fxwarn{display:block;padding:8px 10px;border:1.5px solid var(--amber);border-radius:var(--r-sm);background:var(--amber-soft);color:var(--text);font-weight:800;line-height:1.35}
+.fxrow input[type=date]{flex:1 1 130px}
+.fxuse{margin:0 0 12px}
+.fxdate{display:grid;gap:4px;font-weight:700}
+.fxdate input{height:36px;border:2px solid var(--navy);border-radius:var(--r-sm);background:var(--card);padding:0 8px;font-weight:700;font-size:var(--fs)}
+[data-theme=dark] .fxdate input{border-color:var(--line-2)}

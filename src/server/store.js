@@ -212,6 +212,14 @@ function checkBackupText(text, name, t) {
   return db;
 }
 
+// Save the current file into backups/ before a restore or a wipe. Two in one second must not share a name, so the stamp moves on by a second until it is free.
+function saveCopy(p, text, rev) {
+  for (let k = 0; ; k++) {
+    const n = `stacktally.${stamp(new Date(Date.now() + k * 1000))}.r${rev}.json`;
+    if (!fs.existsSync(path.join(p.backups, n))) { writeDurable(path.join(p.backups, n), text, { exclusive: true }); return n; }
+  }
+}
+
 // Put a backup back as the data file. ref = 'latest' (the newest backup that is valid) | a file name in backups/ | a path to a file.
 // The current file is saved to backups/ first, the revision goes up (never back), and one audit entry says what happened. dry = check only.
 // It takes the same write lock as every other write; the caller refuses while a server is running.
@@ -240,13 +248,7 @@ export function restoreBackup(dir, ref, { dry = false } = {}) {
     try { curText = fs.readFileSync(p.data, 'utf8'); } catch { }
     if (curText != null) { try { curRev = Number(JSON.parse(curText).meta.revision) || 0; } catch { } }
     fs.mkdirSync(p.backups, { recursive: true });
-    let saved = null;
-    if (curText != null) {
-      for (let k = 0; !saved; k++) { // two restores in one second must not share a name
-        const n = `stacktally.${stamp(new Date(Date.now() + k * 1000))}.r${curRev}.json`;
-        if (!fs.existsSync(path.join(p.backups, n))) { writeDurable(path.join(p.backups, n), curText, { exclusive: true }); saved = n; }
-      }
-    }
+    const saved = curText != null ? saveCopy(p, curText, curRev) : null;
     const out = JSON.parse(JSON.stringify(db)), rev = Math.max(curRev, db.meta.revision || 0) + 1, at = core.isoVN(Date.now());
     out.meta.revision = rev; out.meta.updatedAt = at; out.meta.updatedBy = 'restore';
     out.audit.push({ id: `au_${rev}_1`, at, by: 'restore', op: 'restore', entity: 'workspace', ref: name, before: null, after: { revision: db.meta.revision }, note: null });
@@ -255,6 +257,28 @@ export function restoreBackup(dir, ref, { dry = false } = {}) {
     replaceData(p, core.serialize(out));
     rotateBackups(dir);
     return Object.assign(info, { newRevision: rev, saved });
+  } finally { releaseLock(p.lock, token); }
+}
+
+// Delete all data: the current file is saved to backups/ first, then the file becomes an empty workspace (only the language is kept).
+// The revision goes up (never back), so other open tabs see a new revision. Takes the write lock like every other write.
+export function wipeData(dir) {
+  const p = paths(dir), t = tFor(dir), token = acquireLock(p.lock, t);
+  try {
+    let curText = null, curRev = 0, lang = null;
+    try { curText = fs.readFileSync(p.data, 'utf8'); } catch { }
+    if (curText != null) { try { const j = JSON.parse(curText); curRev = Number(j.meta.revision) || 0; lang = j.settings && j.settings.lang; } catch { } }
+    fs.mkdirSync(p.backups, { recursive: true });
+    const saved = curText != null ? saveCopy(p, curText, curRev) : null;
+    const out = core.emptyDb(), rev = curRev + 1, at = core.isoVN(Date.now());
+    if (lang) out.settings.lang = lang;
+    out.meta.revision = rev; out.meta.updatedAt = at; out.meta.updatedBy = 'wipe';
+    out.audit.push({ id: `au_${rev}_1`, at, by: 'wipe', op: 'wipe', entity: 'workspace', ref: saved, before: null, after: null, note: null });
+    const v = core.validate(out);
+    if (!v.ok) throw new StoreError('invalid', t('stInvalid', { list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
+    replaceData(p, core.serialize(out));
+    rotateBackups(dir);
+    return { saved, newRevision: rev };
   } finally { releaseLock(p.lock, token); }
 }
 

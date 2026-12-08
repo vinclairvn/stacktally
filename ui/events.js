@@ -1,8 +1,8 @@
 import { arrangeAct } from './arrange.js';
 import { NEW_PROV, clearError, issueErrors, missingFields, missingProviderNames, newId, newProviders, readForm, showErrors } from './editor.js';
 import { commit, decideOps, exportFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
-import { copyText } from './lib/dom.js';
-import { now, reportCurrency, slug } from './lib/format.js';
+import { copyText, toast } from './lib/dom.js';
+import { fmtDate, now, reportCurrency, slug } from './lib/format.js';
 import { getLang, t, tn } from './lib/i18n.js';
 import { get, label, nextDateOf } from './lib/records.js';
 import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/table.js';
@@ -11,6 +11,35 @@ import { setupAct, setupField, setupKey } from './wizard.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
 import { budgetPrompt, fxField, fxOpen, fxSubmit, trackAct } from './views/settings.js';
 
+// ---------- paid, match and undo ----------
+// Writes ops through the normal path and offers "Undo" for a few seconds: the undo ops are worked out first, from the records as they are now.
+function undoable(ops, msg) {
+  var back = core.invertOps(S.db, ops).map(function (o) { o.note = t('j1.note_undo'); return o; });
+  if (!commit(uiEvidence().concat(ops), null)) return false;
+  var old = document.querySelector('.toast.undo'); if (old) old.remove();
+  var el = document.createElement('div'), b = document.createElement('button');
+  el.className = 'toast undo'; el.appendChild(document.createTextNode(msg + ' '));
+  b.type = 'button'; b.textContent = t('j1.undo'); b.style.cssText = 'margin-left:10px;background:none;border:0;padding:0;font:inherit;font-weight:800;color:var(--amber);text-decoration:underline;cursor:pointer';
+  b.onclick = function () { el.remove(); commit(back, t('j1.undone')); };
+  el.appendChild(b); document.body.appendChild(el); setTimeout(function () { el.remove(); }, 9000);
+  return true;
+}
+function markPaid(subId) {
+  var r = core.payOps(S.db, subId, { nowMs: now(), ev: 'ev_ui_manual', note: t('j1.note_paid') });
+  if (!r.ok) { toast(t(r.error === 'already_paid' ? 'j1.already' : 'j1.cannot')); return; }
+  undoable(r.ops, t('j1.done', { name: get('subscriptions', subId).name, date: fmtDate(r.to) }));
+}
+// Cancel renewal ("end" = use it until the end of the period, "now" = stop today), and the way back. All of them can be undone from the toast.
+function cancelPlan(subId, mode) {
+  var r = core.cancelOps(S.db, subId, mode, { nowMs: now(), ev: 'ev_ui_manual', note: t(mode === 'end' ? 'cancel.note_end' : 'cancel.note_now') });
+  if (!r.ok) { render(); return; }
+  var name = get('subscriptions', subId).name;
+  undoable(r.ops, mode === 'end' ? t('cancel.done_end', { name: name, date: fmtDate(r.until) }) : t('cancel.done_now', { name: name }));
+}
+function resumePlan(subId) {
+  var s = get('subscriptions', subId), was = s && s.status, r = core.resumeOps(S.db, subId, { ev: 'ev_ui_manual', note: t(was === 'canceled' ? 'cancel.note_reactivate' : 'cancel.note_resume') });
+  if (r.ok) undoable(r.ops, t(was === 'canceled' ? 'cancel.reactivated' : 'cancel.resumed', { name: s.name }));
+}
 // ---------- events ----------
 $app.addEventListener('click', function (e) {
   var a = e.target.closest('[data-act],[data-open],[data-go]'); if (!a) return;
@@ -43,7 +72,14 @@ $app.addEventListener('click', function (e) {
   else if (act === 'verify-all') { var vops = uiEvidence(); a.dataset.refs.split(',').forEach(function (ref) { var p2 = ref.split(':'), r3 = get(p2[0], p2.slice(1).join(':')), f3 = {}; Object.keys((r3 && r3._meta && r3._meta.fields) || {}).forEach(function (f) { if (r3._meta.fields[f].status !== 'verified') f3[f] = 'verified'; }); vops.push({ op: 'upsert', c: p2[0], id: p2.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: f3, ev: 'ev_ui_manual', note: t('ev.note_all_ok') }); }); commit(vops, tn('ev.marked', vops.length - (vops[0].c === 'evidence' ? 1 : 0))); }
   else if (act === 'verify') { var pr = a.dataset.ref.split(':'); var vr = get(pr[0], pr.slice(1).join(':')), vfs = {}; Object.keys((vr && vr._meta && vr._meta.fields) || {}).forEach(function (f) { if (vr._meta.fields[f].status !== 'verified') vfs[f] = 'verified'; });
     commit(uiEvidence().concat([{ op: 'upsert', c: pr[0], id: pr.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: vfs, ev: 'ev_ui_manual', note: t('ev.note_ok') }]), t('ev.marked_one')); }
-  else if (act === 'match') { e.stopPropagation(); var tx = get('transactions', a.dataset.t), sb = get('subscriptions', a.dataset.s); if (confirm(t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }))) commit(uiEvidence().concat([{ op: 'upsert', c: 'transactions', id: tx.id, set: { subscriptionId: sb.id, recon: 'matched', paymentMethodId: tx.paymentMethodId || sb.paymentMethodId || null }, ev: 'ev_ui_manual', fieldStatus: { subscriptionId: 'verified' }, note: t('ev.note_match') }]), t('ev.matched')); }
+  else if (act === 'cancel-ask') { if (S.drawer) S.drawer.ask = true; render(); }
+  else if (act === 'cancel-no') { if (S.drawer) S.drawer.ask = false; render(); }
+  else if (act === 'cancel-go') { e.stopPropagation(); if (S.drawer) S.drawer.ask = false; cancelPlan(a.dataset.s, v); }
+  else if (act === 'resume') { e.stopPropagation(); resumePlan(a.dataset.s); }
+  else if (act === 'showcanc') { S.showCanc = S.showCanc || {}; S.showCanc[v] = !S.showCanc[v]; render(); }
+  else if (act === 'paid') { e.stopPropagation(); markPaid(a.dataset.s); }
+  else if (act === 'match') { e.stopPropagation(); var tx = get('transactions', a.dataset.t), sb = get('subscriptions', a.dataset.s), mo = core.matchOps(S.db, tx.id, sb.id, { ev: 'ev_ui_manual', note: t('ev.note_match') }), adv = mo.advance ? fmtDate(mo.advance.to) : '';
+    if (confirm(mo.advance ? t('j1.confirm_match_adv', { txn: label('transactions', tx), plan: sb.name, date: adv }) : t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }))) undoable(mo.ops, mo.advance ? t('j1.matched_adv', { name: sb.name, date: adv }) : t('ev.matched')); }
   else if (act === 'sort') { var ts = tbState(a.dataset.t); if (ts.sort === a.dataset.k) { if (ts.dir > 0) ts.dir = -1; else { ts.sort = null; ts.dir = 1; } } else { ts.sort = a.dataset.k; ts.dir = 1; } tbSave(); render(); }
   else if (act === 'chip') { var tc = tbState(a.dataset.t); tc.chips[a.dataset.k] = !tc.chips[a.dataset.k]; tbSave(); render(); }
   else if (act === 'pick') { e.stopPropagation(); var pk = S.picked[a.dataset.t] || (S.picked[a.dataset.t] = {}); if (pk[v]) delete pk[v]; else pk[v] = 1; render(); }

@@ -76,6 +76,9 @@ Every write does the same steps, in `applyAndWrite` in the store:
 | `GET /api/rev` | Current `meta.revision` |
 | `GET /api/db` | The database text, its revision, and validation errors |
 | `POST /api/ops` | Body `{ ops, baseRev, by }`. Returns `{ text, rev, changes }`; 409 on a stale revision, 422 on invalid data, 423 when locked |
+| `GET /api/backups` | The backup list, newest first (`file`, `at`, `revision`, `bytes`), and the keep numbers (last 30, daily 14 days, weekly 8 weeks) |
+| `POST /api/restore` | Body `{ file }`, a name from the backup list (anything else is 404). Saves the current file first, then restores; the revision goes up |
+| `POST /api/wipe` | Body `{ confirm: "delete" }` (400 without it). Saves the current file first, then writes an empty workspace that keeps `settings.lang` |
 | `POST /api/shutdown` | Stop the server |
 
 Static routes (GET only; anything else gets 405):
