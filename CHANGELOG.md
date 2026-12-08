@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-08
 
 ### Added
 - "Paid" on each Today row for a plan's next bill: it adds a ledger entry for the plan's price and moves the renewal one cycle. Nothing moves on its own; an overdue plan moves one cycle per click. Each bill has a key (`transactions.cycleKey = <planId>@<due day>`, plus `markedPaid: true`), so "Paid" and a later bank match never move the same bill twice; confirming a bank line for a bill already marked paid replaces the Paid entry.
@@ -120,5 +120,6 @@ First public version.
 - Edits made while a save is in flight are kept and saved next.
 - A missing `xdg-open` or `open` no longer crashes the CLI; the address is printed instead.
 
+[0.2.1]: https://github.com/vinclairvn/stacktally/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/vinclairvn/stacktally/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/vinclairvn/stacktally/releases/tag/v0.1.0
