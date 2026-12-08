@@ -1560,5 +1560,16 @@ export default {
   'blk.settings.thresholds': 'Báo trước bao lâu khi sắp gia hạn.',
   'blk.settings.notifications': 'Nhắc việc ngay trên trình duyệt.',
   'blk.settings.risks': 'Rủi ro dồn vào một chỗ.',
-  'blk.settings.audit': 'Mọi thay đổi đã ghi vào dữ liệu của bạn.'
+  'blk.settings.audit': 'Mọi thay đổi đã ghi vào dữ liệu của bạn.',
+  // M3
+  'm3.by_group': 'Chi theo nhóm',
+  'm3.top_providers': 'Nhà cung cấp chi nhiều nhất',
+  'm3.vs_previous': 'so với tháng trước',
+  'm3.forecast': 'Dự báo',
+  'm3.other_group': 'Khác',
+  'm3.view_all': 'Xem tất cả',
+  'm3.group_summary': 'Chi theo nhóm trong {month}. Tổng {total}.',
+  'm3.no_spend': 'Tháng này chưa có khoản chi để hiển thị.',
+  'm3.no_providers': 'Tháng này chưa có khoản chi theo nhà cung cấp để hiển thị.',
+  'm3.refund_shares': 'Biểu đồ dùng độ lớn của số tiền, kể cả khi nhóm được hoàn nhiều hơn chi.'
 };

@@ -1296,3 +1296,27 @@ button.cal-d:hover{background:var(--hover)}
 .abd-on{white-space:nowrap}
 .abd-on .ic{width:13px;height:13px}
 @media (max-width:560px){.ab-top-a{margin-left:0;width:100%}.abd-row{grid-template-columns:40px minmax(0,1fr)}.abd-row>.btn,.abd-row>.chip{grid-column:2;justify-self:start}}
+/* M3 */
+.m3-month-total{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px}
+.m3-chart .ax,.m3-chart .v{pointer-events:none}
+.m3-chart .ax{font-size:10px}
+.m3-bracket{fill:none;stroke:var(--muted);stroke-width:1}
+.m3-chart .bg:hover .hit{fill:transparent}
+.m3-chart .bg :focus-visible{outline:none}
+.m3-chart .bg :focus-visible .hit{stroke:var(--teal);stroke-width:1.5;fill:var(--hover);fill-opacity:.45}
+.m3-bar-tip{visibility:hidden;pointer-events:none}
+.m3-chart .bg:hover .m3-bar-tip,.m3-chart:not(:has(.bg:hover)) .bg:focus-within .m3-bar-tip{visibility:visible}
+.m3-bar-tip div{border:1px solid var(--line-2);border-radius:6px;background:var(--card);color:var(--text);width:max-content;max-width:100%;padding:3px 6px;font-size:10px;font-weight:800}
+.m3-donut{position:relative;width:min(100%,180px);margin:0 auto 12px}
+.m3-donut svg{display:block;width:100%;height:auto;fill:none;stroke-width:18}
+.m3-ring{stroke:var(--well)}
+.m3-arc{stroke:var(--gx)}
+.m3-donut-total{position:absolute;inset:26%;display:grid;place-items:center;text-align:center;overflow-wrap:anywhere;font-weight:900}
+.m3-legend,.m3-providers{list-style:none;margin:0;padding:0}
+.m3-legend li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0}
+.m3-legend li>span:nth-child(2){overflow-wrap:anywhere}
+.m3-providers li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 0}
+.m3-providers a{overflow-wrap:anywhere;font-weight:800}
+.m3-provider-meter{grid-column:2/-1;height:6px;border-radius:999px;background:var(--well);overflow:hidden}
+.m3-provider-meter span{display:block;height:100%;border-radius:inherit;background:var(--teal)}
+#ledger-table{scroll-margin-top:80px}

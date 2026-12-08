@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.document = { documentElement: {}, getElementById: () => null, querySelector: () => null };
+const { chartLabels, monthDelta, topProviders } = await import('../ui/lib/chart.js');
+
+for (const count of [6, 12, 15]) {
+  for (const width of [360, 1440]) {
+    test(`chart labels stay apart with ${count} columns at ${width}px`, () => {
+      const cols = Array.from({ length: count }, (_, i) => ({
+        total: 100 - Math.abs(i - 2), label: '999.9 tr', hasData: i !== count - 1
+      }));
+      const { labels, average, avgY } = chartLabels(cols, width, { selected: 1, current: 3, avg: 99, avgLabel: 'Avg' });
+      assert.deepEqual(labels.map(label => label.index), [1, 2, 3]);
+      for (const label of labels) assert.ok(label.bottom <= avgY - 3 || label.top >= avgY + 3);
+      const printed = [...labels, average];
+      for (const [i, a] of printed.entries()) {
+        assert.ok(a.left >= 0 && a.right <= width && a.top >= 0);
+        for (const b of printed.slice(i + 1)) {
+          assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+        }
+      }
+    });
+  }
+}
+
+test('chart prints each eligible bar once and leaves missing values to the empty markers', () => {
+  const cols = [{ total: 4, label: '4', hasData: true }, { total: 0, label: '0', hasData: false }];
+  assert.deepEqual(chartLabels(cols, 360, { selected: 0, current: 1 }).labels.map(label => label.index), [0]);
+  assert.deepEqual(chartLabels([cols[1]], 360).labels, []);
+});
+
+test('top providers are ranked by net spend and capped at five', () => {
+  assert.deepEqual(topProviders({ a: 10, b: 20, c: 15, d: 40, e: 5, f: 6, g: -10, none: 200 }), [
+    { id: 'd', amount: 40 }, { id: 'b', amount: 20 }, { id: 'c', amount: 15 },
+    { id: 'a', amount: 10 }, { id: 'f', amount: 6 }
+  ]);
+});
+
+test('month delta pairs the sign, arrow and chip colour and handles unavailable baselines', () => {
+  assert.deepEqual(monthDelta(112, { count: 1, total: 100 }), { rate: 0.12, icon: '↑', tone: 'amber' });
+  assert.deepEqual(monthDelta(88, { count: 1, total: 100 }), { rate: -0.12, icon: '↓', tone: 'green' });
+  assert.deepEqual(monthDelta(100, { count: 1, total: 100 }), { rate: 0, icon: '', tone: '' });
+  assert.equal(monthDelta(12, { count: 0, total: 0 }), null);
+  assert.equal(monthDelta(12, { count: 2, total: 0 }), null);
+});

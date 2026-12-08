@@ -1,22 +1,114 @@
 import { h, sectionHead } from './dom.js';
-import { d2, fmtAxis, fmtMoney, fmtRep, fmtShort, monthText, now, reportCurrency, ymLabel, ymShort } from './format.js';
+import { approx, d2, fmtAxis, fmtPercent, fmtRep, fmtShort, monthText, now, ymLabel, ymShort } from './format.js';
 import { t as tr, tn } from './i18n.js';
 import { S, lsGet } from '../state.js';
 
-// ---------- spend chart (Ledger): hybrid of bars and the monthly average line ----------
-// One colour per column with its amount on top; selected month amber; next 3 months dashed (from the renewal schedule);
-// dashed line = average of the 3 months before the selected one; category strip of the selected month. Pure SVG, no library.
-// a bar's value: compact like the axis, except that a VND amount under 1 million is written in full (519.800, not 519,8 k)
-function shortTr(v) { return reportCurrency() === 'VND' && v < 1e6 ? fmtRep(v) : fmtAxis(v); }
 function niceStep(x) { if (!(x > 0)) return 1; var p = Math.pow(10, Math.floor(Math.log10(x))); return [1, 2, 5, 10].map(function (m) { return m * p; }).find(function (v) { return v >= x; }); }
 export var CAT_CLS = { ai: 'ai', domain: 'domain', hosting: 'hosting', 'wp-license': 'wp', saas: 'saas', email: 'email', social: 'social', other: 'other', none: 'none' };
+
+export function monthDelta(total, previous) {
+  if (!previous || !previous.count || !previous.total) return null;
+  const rate = (total - previous.total) / Math.abs(previous.total);
+  return { rate, icon: rate > 0 ? '↑' : rate < 0 ? '↓' : '', tone: rate > 0 ? 'amber' : rate < 0 ? 'green' : '' };
+}
+
+export function topProviders(totals) {
+  return Object.entries(totals).filter(([id, amount]) => id !== 'none' && amount > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5)
+    .map(([id, amount]) => ({ id, amount }));
+}
+
+// The left gutter holds axis labels. Three lanes above the plot leave room for
+// all eligible value labels even when the selected, highest and current bars touch.
+export function chartLabels(cols, width, { selected, current, avg, avgLabel = '' } = {}) {
+  const top = 88, bottom = 190, x0 = Math.max(42, avgLabel.length * 8 + 10), right = width - 8;
+  const slot = (right - x0) / cols.length;
+  const step = niceStep(Math.max(1, ...cols.map(col => Math.abs(col.total))) / 3);
+  const floor = Math.floor(Math.min(0, ...cols.map(col => col.total)) / step) * step;
+  const ceil = Math.max(step, Math.ceil(Math.max(0, ...cols.map(col => col.total)) / step) * step);
+  const y = value => bottom - (value - floor) / (ceil - floor) * (bottom - top);
+  const avgY = avg == null ? null : y(avg);
+  const average = avgY == null ? null : { x: x0 - 6, y: avgY + 4, left: 0, right: x0 - 4, top: avgY - 10, bottom: avgY + 7 };
+  let peak = -1;
+  cols.forEach((col, i) => {
+    if (col.hasData && (peak < 0 || col.total > cols[peak].total)) peak = i;
+  });
+  const labels = [];
+  const center = i => x0 + (i + 0.5) * slot;
+  cols.forEach((col, index) => {
+    if (!col.hasData || ![selected, current, peak].includes(index)) return;
+    // Allow for the text outline and use a conservative width per character.
+    const half = Math.min((right - x0) / 2, (col.label.length * 11 + 6) / 2);
+    const x = Math.max(x0 + half, Math.min(right - half, center(index)));
+    const label = { index, x, y: Math.min(y(col.total), y(0)) - 7, left: x - half, right: x + half };
+    for (;;) {
+      label.top = label.y - 13;
+      label.bottom = label.y + 4;
+      if (avgY != null && label.top < avgY + 3 && label.bottom > avgY - 3) {
+        label.y = avgY - 8;
+        continue;
+      }
+      const collision = labels.find(other => label.left < other.right && label.right > other.left && label.top < other.bottom && label.bottom > other.top);
+      if (!collision) break;
+      label.y = collision.top - 5;
+    }
+    labels.push(label);
+  });
+  return { labels, average, avgY, y, top, bottom, x0, right, slot, center, step, floor, ceil };
+}
+
+function drawChart(cols, sel, current, avg) {
+  const width = 480, height = 248;
+  const selected = cols.findIndex(col => !col.future && col.ym === sel);
+  const chosen = cols.findIndex(col => col.ym === current);
+  const { labels, average, avgY, y, top, bottom, x0, right, slot, center, step, floor, ceil } =
+    chartLabels(cols, width, { selected, current: chosen, avg, avgLabel: tr('chart.avg') });
+  const text = (x, y, value, cls, anchor = 'middle') => '<text x="' + x + '" y="' + y +
+    '" class="' + cls + '" text-anchor="' + anchor + '">' + h(value) + '</text>';
+  const line = (at, cls) => '<line x1="' + x0 + '" x2="' + right + '" y1="' + at + '" y2="' + at + '" class="' + cls + '"/>';
+  let grid = '';
+  for (let g = Math.round(floor / step); g <= Math.round(ceil / step); g++) {
+    const value = g * step, at = y(value);
+    grid += line(at, g === 0 ? 'gl base' : 'gl');
+    if (g !== 0 && (avgY == null || Math.abs(at - avgY) >= 15)) grid += text(x0 - 6, at + 4, fmtAxis(value), 'ax', 'end');
+  }
+  const bw = Math.min(46, slot * 0.72);
+  const bars = cols.map((col, i) => {
+    const cx = center(i), on = i === selected, at = y(col.total), zero = y(0);
+    const amount = col.hasData ? approx(col) + fmtRep(col.total) : '—';
+    const tip = monthText(col.ym) + ': ' + amount + (col.future ? ' · ' + tr('m3.forecast') : '') +
+      (col.noRate ? ' · ' + tn('chart.tip_nofx', col.noRate) : '');
+    const x = cx - bw / 2;
+    const bar = col.hasData ? '<rect x="' + x + '" y="' + (col.total < 0 ? zero : Math.min(at, zero - 2)) +
+      '" width="' + bw + '" height="' + Math.max(2, Math.abs(at - zero)) + '" rx="3" class="b"/>' : text(cx, bottom + 11, '—', 'ax');
+    const axes = text(cx, bottom + 24, ymShort(col.ym), 'ax' + (on ? ' sel' : '')) +
+      (!i || cols[i - 1].ym.slice(0, 4) !== col.ym.slice(0, 4) ? text(cx, bottom + 36, col.ym.slice(0, 4), 'ax y') : '');
+    const attrs = ' aria-label="' + h(tip) + '"';
+    const hit = '<rect x="' + (cx - slot / 2) + '" y="' + top + '" width="' + slot + '" height="' + (bottom - top + 25) + '" class="hit"/>';
+    const target = col.future ? '<g role="img" tabindex="0"' + attrs + '>' + hit + '</g>' :
+      '<a href="#/ledger" data-act="lf" data-k="m" data-v="' + col.ym + '"' + attrs + (on ? ' aria-current="date"' : '') + '>' + hit + '</a>';
+    return '<g class="bg' + (col.future ? ' fut' : '') + (on ? ' on' : '') + '">' + bar + axes + target +
+      '<foreignObject class="m3-bar-tip" x="' + x0 + '" y="0" width="' + (right - x0) + '" height="32" aria-hidden="true"><div>' +
+      h(tip) + '</div></foreignObject></g>';
+  }).join('');
+  const start = cols.findIndex(col => col.future);
+  let forecast = '';
+  if (start >= 0) {
+    const left = center(start) - bw / 2, end = center(cols.length - 1) + bw / 2;
+    forecast = '<path class="m3-bracket" d="M' + left + ' 229v4H' + end + 'v-4"/>' +
+      text((left + end) / 2, 245, tr('m3.forecast'), 'ax f');
+  }
+  return '<svg viewBox="0 0 ' + width + ' ' + height + '" class="chart m3-chart" role="group" aria-label="' + h(tr('chart.aria')) + '">' +
+    grid + (average ? line(avgY, 'avg') + text(average.x, average.y, tr('chart.avg'), 'avg-t', 'end') : '') + bars +
+    labels.map(label => text(label.x, label.y, cols[label.index].label, 'v')).join('') + forecast + '</svg>';
+}
+
 export function spendChart(f, keep, catName) {
   var open = lsGet('stacktally:chart') !== '0';
   var html = sectionHead('trend', tr('chart.title'), null, '', '<button class="linkbtn" data-act="chart-toggle">' + tr(open ? 'chart.collapse' : 'chart.expand') + '</button>');
   if (!open) return { open: false, head: html };
   var t = now(), p = core.vn(t), from = p.m === 12 ? core.monthRange(p.y, 1).from : core.monthRange(p.y - 1, p.m + 1).from, to = core.monthRange(p.y, p.m).to;
   var past = core.spendByMonth(S.db, from, to, 'category', function (r) { return keep(r, 'unm'); });
-  while (past.length > 1 && !past[0].total && !past[0].noRate) past.shift(); // no empty padding before the first month with data
   var fut = [], labelled = f.scope || f.proj; // renewals carry no scope/project split, so no forecast under those filters
   if (!labelled) for (var i = 1; i <= 3; i++) {
     var y0 = p.y + Math.floor((p.m - 1 + i) / 12), m0 = (p.m - 1 + i) % 12 + 1, mr = core.monthRange(y0, m0);
@@ -27,31 +119,32 @@ export function spendChart(f, keep, catName) {
     });
     fut.push({ ym: y0 + '-' + d2(m0), total: ev.reduce(function (s, e) { return s + (e.amount || 0); }, 0), items: ev, future: true });
   }
-  var cols = past.concat(fut), sel = f.m || core.isoVN(t).slice(0, 7);
-  var mx = Math.max.apply(null, cols.map(function (b) { return b.total; }).concat([1])), step = niceStep(mx / 3); mx = Math.max(mx, step * Math.ceil(mx / step));
-  var W = 600, H = 244, top = 26, bot = 50, ch = H - top - bot, x0 = Math.max(40, Math.round(tr('chart.avg').length * 6.8 + 12)), n = cols.length, gap = 8, bw = Math.min(46, (W - x0 - gap * (n - 1)) / n);
-  var Y = function (v) { return top + ch - v / mx * ch; };
-  var pi0 = past.findIndex(function (b) { return b.ym === sel; }), avgFirst = null;
-  if (pi0 >= 1) { var q3 = past.slice(Math.max(0, pi0 - 3), pi0); avgFirst = q3.reduce(function (s, b) { return s + b.total; }, 0) / q3.length; }
-  var grid = '';
-  for (var g = step; g <= mx + 1; g += step) grid += '<line x1="' + x0 + '" x2="' + W + '" y1="' + Y(g) + '" y2="' + Y(g) + '" class="gl"/>' + (avgFirst != null && Math.abs(Y(g) - Y(avgFirst)) < 14 ? '' : '<text x="' + (x0 - 6) + '" y="' + (Y(g) + 4) + '" class="ax" text-anchor="end">' + shortTr(g) + '</text>');
-  grid += '<line x1="' + x0 + '" x2="' + W + '" y1="' + Y(0) + '" y2="' + Y(0) + '" class="gl base"/>';
-  var pi = pi0, avg = avgFirst;
-  var bars = cols.map(function (b, i) {
-    var x = x0 + i * (bw + gap), hg = b.total ? Math.max(2, b.total / mx * ch) : 0, yy = top + ch - hg, on = !b.future && b.ym === sel;
-    var tip = monthText(b.ym) + ': ' + fmtRep(b.total) + (b.future ? ' (' + tr('chart.tip_future') + ')' + b.items.slice(0, 14).map(function (e) { return '\n• ' + (e.sub ? e.sub.name : e.domain.name) + ' ' + (e.money ? fmtMoney(e.money) : ''); }).join('') + (b.items.length > 14 ? '\n…' : '') : (b.count ? ' · ' + tn('chart.items', b.count) : '') + (b.noRate ? '\n' + tn('chart.tip_nofx', b.noRate) : '') + '\n' + tr('chart.tip_click'));
-    return '<g class="bg' + (b.future ? ' fut' : '') + (on ? ' on' : '') + '"' + (b.future ? '' : ' data-act="lf" data-k="m" data-v="' + b.ym + '"') + '><title>' + h(tip) + '</title>' +
-      '<rect x="' + x + '" y="' + top + '" width="' + bw + '" height="' + ch + '" class="hit"/>' + (hg ? '<rect x="' + x + '" y="' + yy + '" width="' + bw + '" height="' + hg + '" rx="3" class="b"/>' : '') +
-      (b.total ? '<text x="' + (x + bw / 2) + '" y="' + (avg != null && Math.abs(yy - 6 - Y(avg)) < 12 ? Math.min(yy - 6, Y(avg) - 9) : yy - 6) + '" text-anchor="middle" class="v">' + (b.future ? '≈' : '') + shortTr(b.total) + '</text>' : '') +
-      '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 15) + '" text-anchor="middle" class="ax' + (on ? ' sel' : '') + '">' + ymShort(b.ym)[0] + '</text>' +
-      (ymShort(b.ym)[1] ? '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 27) + '" text-anchor="middle" class="ax y' + (on ? ' sel' : '') + '">' + ymShort(b.ym)[1] + '</text>' : '') +
-      (b.future ? '<text x="' + (x + bw / 2) + '" y="' + (H - bot + 40) + '" text-anchor="middle" class="ax f">' + tr('chart.fc') + '</text>' : '') + '</g>';
-  }).join('');
-  var avgLine = avg != null ? '<line x1="' + x0 + '" x2="' + W + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '" class="avg"/><text x="' + (x0 - 6) + '" y="' + (Y(avg) + 4) + '" text-anchor="end" class="avg-t">' + tr('chart.avg') + '</text>' : '';
-  var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chart" role="img" aria-label="' + h(tr('chart.aria')) + '">' + grid + bars + avgLine + '</svg>';
-  var curOpen = sel === core.isoVN(t).slice(0, 7), noFacet = !(f.pm || f.cat || f.prov || f.scope || f.proj), fmTot = curOpen ? core.forecastMonth(S.db, p.y, p.m, t).total : null;
-  var sb = past[pi] || { total: 0, by: {}, count: 0 }, diff = avg != null ? sb.total - avg : null, futSum = fut.reduce(function (s, b) { return s + b.total; }, 0);
-  var stat = '<div class="cstat"><div class="k">' + (f.m ? monthText(sel) : tr('chart.this_month', { m: ymLabel(sel) })) + '</div><div class="big num">' + fmtRep(sb.total) + '</div><div class="muted" style="font-weight:700">' + tn('chart.items', sb.count) + '</div>' +
+  var current = core.isoVN(t).slice(0, 7), sel = f.m || current;
+  var pi = past.findIndex(function (b) { return b.ym === sel; }), avg = null;
+  var firstData = past.findIndex(function (b) { return b.count || b.noRate; });
+  if (firstData >= 0 && pi > firstData) {
+    var earlier = past.slice(Math.max(firstData, pi - 3), pi);
+    avg = earlier.reduce(function (s, b) { return s + b.total; }, 0) / earlier.length;
+  }
+  var cols = past.concat(fut).map(function (b) {
+    var hasData = b.future ? b.items.length > 0 : b.count > 0;
+    return { ...b, hasData, label: (b.future ? '≈' : approx(b)) + (b.total && Math.abs(b.total) < 1 ? fmtRep(b.total) : fmtAxis(b.total)) };
+  });
+  var selectedRange = core.monthRange(+sel.slice(0, 4), +sel.slice(5));
+  var previousFrom = core.addCycle(selectedRange.from, 'monthly', -1);
+  var filter = function (r) { return keep(r, 'unm'); };
+  var sb = past[pi] || core.spendByMonth(S.db, selectedRange.from, selectedRange.to, 'category', filter)[0];
+  var previous = past[pi - 1] || core.spend(S.db, previousFrom, selectedRange.from, filter);
+  var delta = monthDelta(sb.total, previous);
+  var deltaLabel = delta ? [delta.icon, fmtPercent(delta.rate, { signDisplay: delta.rate ? 'always' : 'auto', maximumFractionDigits: 1 })].filter(Boolean).join(' ') : '—';
+  var deltaChip = '<span class="chip' + (delta && delta.tone ? ' ' + delta.tone : '') + '" aria-label="' +
+    h(deltaLabel + ' ' + tr('m3.vs_previous')) + '">' + h(deltaLabel) + '</span>';
+  var svg = drawChart(cols, sel, current, avg);
+  var curOpen = sel === current, noFacet = !(f.pm || f.cat || f.prov || f.scope || f.proj), fmTot = curOpen ? core.forecastMonth(S.db, p.y, p.m, t).total : null;
+  var diff = avg != null ? sb.total - avg : null, futSum = fut.reduce(function (s, b) { return s + b.total; }, 0);
+  var stat = '<div class="cstat"><div class="k">' + (f.m ? monthText(sel) : tr('chart.this_month', { m: ymLabel(sel) })) +
+    '</div><div class="m3-month-total"><span class="big num">' + h(approx(sb) + fmtRep(sb.total)) + '</span>' + deltaChip +
+    '<span class="muted">' + tr('m3.vs_previous') + '</span></div><div class="muted" style="font-weight:700">' + tn('chart.items', sb.count) + '</div>' +
     (diff == null ? '<div class="muted cmp">' + tr('chart.cmp_none') + '</div>' : curOpen ? (noFacet ? '<div class="cmp ' + (fmTot > avg ? 'up' : 'down') + '">' + tr(fmTot > avg ? 'chart.cmp_open_more' : 'chart.cmp_open_less', { fc: fmtShort(fmTot), diff: fmtShort(Math.abs(fmTot - avg)), avg: fmtShort(avg) }) + '</div>' : '<div class="muted cmp">' + tr('chart.cmp_open_none') + '</div>') : '<div class="cmp ' + (diff > 0 ? 'up' : 'down') + '">' + tr(diff > 0 ? 'chart.cmp_more' : 'chart.cmp_less', { diff: fmtShort(Math.abs(diff)), avg: fmtShort(avg) }) + '</div>') +
     (fut.length ? '<div class="fc">' + tr('chart.next3') + ' <b class="num">' + fmtShort(futSum) + '</b><small>' + tr('chart.next3_note') + '</small></div>' : '') + '</div>';
   var keys = Object.keys(sb.by).sort(function (a, b) { return ((a === 'none') - (b === 'none')) || sb.by[b] - sb.by[a]; }), tot = sb.total || 1;

@@ -1560,5 +1560,16 @@ export default {
   'blk.settings.thresholds': 'How early you are warned about a renewal.',
   'blk.settings.notifications': 'Reminders in your browser.',
   'blk.settings.risks': 'Risks that sit in one place.',
-  'blk.settings.audit': 'Every change made to your data.'
+  'blk.settings.audit': 'Every change made to your data.',
+  // M3
+  'm3.by_group': 'Spend by group',
+  'm3.top_providers': 'Top providers',
+  'm3.vs_previous': 'vs last month',
+  'm3.forecast': 'Forecast',
+  'm3.other_group': 'Other',
+  'm3.view_all': 'View all',
+  'm3.group_summary': 'Spend by group in {month}. Total {total}.',
+  'm3.no_spend': 'No spend to show for this month.',
+  'm3.no_providers': 'No provider spend to show for this month.',
+  'm3.refund_shares': 'Slice sizes use the size of each amount, including net refunds.'
 };
