@@ -1249,3 +1249,17 @@ button.cal-d:hover{background:var(--hover)}
   .cal-more{line-height:22px}
   .cal-mk{width:22px;height:22px}.cal-mk .ic{width:13px;height:13px}
 }
+
+/* import-polish */
+.import-preview{margin:0;padding:0;color:inherit;max-width:none}
+.import-preview:not([open]){display:none}
+.import-preview::backdrop{background:rgba(10,15,28,.62)}
+.import-preview .drawer-h h2{flex:1;min-width:0;overflow-wrap:anywhere}
+.form.import-preview-body{display:flex;flex-direction:column;align-items:flex-start;overflow:auto;padding:12px 20px 18px;overflow-wrap:anywhere}
+.import-preview-body p,.import-preview-body ul{margin:0}
+.import-preview-body .bkask,.import-preview-rows{align-self:stretch}
+.import-preview-rows li{display:block}
+.import-preview-rows small{display:block}
+.import-preview-counts{list-style:none;padding:0;display:grid;gap:6px}
+.import-preview-counts li{display:flex;gap:8px;align-items:center}
+.import-preview-counts svg{flex:none}

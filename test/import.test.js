@@ -69,6 +69,21 @@ test('imports structured Wallos cycles and flags an unsupported interval or date
     ['category', 'cycle', 'next_payment', 'payment_method_id']);
 });
 
+test('maps Wallos inactive, active and textual state flags to plan status', () => {
+  const variants = [
+    [{ State: 'Disabled' }, 'paused'], [{ State: 'inactive' }, 'paused'],
+    [{ inactive: 1 }, 'paused'], [{ inactive: false }, 'active'],
+    [{ Active: false }, 'paused'], [{ Active: 1 }, 'active'],
+    [{ active: '0' }, 'paused'], [{ active: true }, 'active'],
+  ];
+  const db = core.emptyDb();
+  const rows = variants.map(([flags], i) => ({ name: 'Sample ' + i, price: 2, currency: 'USD', cycle: 3, ...flags }));
+  const preview = core.wallosToOps(db, rows);
+  const out = core.applyOps(db, preview.ops, 'test').db;
+  assert.deepEqual(out.subscriptions.map((p) => p.status), variants.map(([, status]) => status));
+  assert.deepEqual(preview.rows.map((p) => p.status), variants.map(([, status]) => status));
+});
+
 test('merges by id without overwriting and reports conflicts', () => {
   const db = core.emptyDb(), source = core.emptyDb();
   db.providers.push({ id: 'prov_sample', name: 'Existing', kind: 'other' });

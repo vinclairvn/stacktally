@@ -1261,6 +1261,11 @@ var core = (function () {
   function wallosToOps(db, data) {
     if (detectImportFormat(data) !== 'wallos') importProblem('import_format');
     var out = importResult(), providers = new Map(), cards = new Map(), existing = new Map(), uses = new Map(), plans = [];
+    function previewRow(set, state) {
+      var i = out.rows.length;
+      importPlanRow(out, set, state);
+      if (out.rows[i]) out.rows[i].status = set.status;
+    }
     var ids = new Set(db.providers.concat(db.subscriptions).map(function (r) { return r.id; }));
     db.providers.forEach(function (p) { var k = importName(p.name); if (!providers.has(k)) providers.set(k, p.id); });
     db.paymentMethods.forEach(function (p) { var k = importName(p.label); cards.set(k, cards.has(k) ? null : p.id); });
@@ -1288,10 +1293,15 @@ var core = (function () {
       if (!key) { out.skippedRows++; skip('name'); return; }
       var occurrence = (uses.get(key) || 0) + 1;
       uses.set(key, occurrence);
-      var set = { name: name.trim() }, status = get('State', 'Active', 'inactive');
-      var flag = importName(String(status));
-      set.status = ['disabled', 'no', '1', 'true'].includes(flag) ? 'paused' : 'active';
-      if (status !== undefined && !['disabled', 'no', '1', 'true', 'enabled', 'yes', '0', 'false'].includes(flag)) {
+      var set = { name: name.trim(), status: 'active' };
+      var state = get('State', 'state'), active = get('Active', 'active'), inactive = get('inactive');
+      var status = state ?? active ?? inactive, flag = importName(String(status));
+      var negative = ['no', '0', 'false'], positive = ['yes', '1', 'true'];
+      var paused = ['disabled', 'inactive', 'paused'], enabled = ['enabled', 'active'];
+      // The inactive flag is true when a plan is paused; the active flag is the reverse.
+      var inverse = state == null && active == null;
+      if (paused.includes(flag) || (inverse ? positive : negative).includes(flag)) set.status = 'paused';
+      else if (status !== undefined && !enabled.includes(flag) && !(inverse ? negative : positive).includes(flag)) {
         set.status = 'unknown'; skip('inactive');
       }
       var renewal = get('Renewal', 'auto_renew'), auto = importName(String(renewal));
@@ -1319,7 +1329,7 @@ var core = (function () {
       if (link && /^https?:\/\//i.test(link)) set.billingUrl = link;
       else if (url !== undefined) skip('url');
       Object.keys(r).filter(function (k) { return !known.has(k) && r[k] != null && r[k] !== ''; }).forEach(skip);
-      if (occurrence <= (existing.get(key) || 0)) { out.alreadyHere++; importPlanRow(out, set, 'existing'); return; }
+      if (occurrence <= (existing.get(key) || 0)) { out.alreadyHere++; previewRow(set, 'existing'); return; }
       if (price.field === 'currency') out.needsRate++;
       if (!providers.has(key)) {
         var providerId = nextId('prov', key);
@@ -1330,7 +1340,7 @@ var core = (function () {
       out.ops.push({ op: 'upsert', c: 'subscriptions', id: nextId('sub', key), set: set });
       plans.push(set);
       out.newPlans++;
-      importPlanRow(out, set, 'new');
+      previewRow(set, 'new');
     });
     out.needsRate += importMissingRates(db, plans, out.ops);
     out.records = out.ops.length;
