@@ -2,7 +2,7 @@
 
 ## What stacktally protects
 
-- **Local only.** The server listens on `127.0.0.1`. It checks the `Host` and `Origin` headers, so other websites and DNS-rebinding tricks cannot call it. Every write needs the session token the server makes at start (an HttpOnly, SameSite=Strict cookie for the browser; the CLI reads it from the data folder). There is no default password and no CORS.
+- **Local browser pairing.** The server listens on `127.0.0.1` and checks Host and Origin. A CLI with access to the private workspace state file verifies the listener's HMAC proof and obtains a single-use code. The browser has 60 seconds to exchange that code. Its credential stays in local storage for that origin, including the port, and is sent only on explicit API requests. Workspace data and custom logos require authentication. Writes also require the CSRF header. Restarting invalidates the credentials and pending codes.
 - **No secrets in the data.** `validate` rejects field names and values that look like passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV or PIN. Cards keep only the last 4 digits and expiry month.
 - **One writer.** Only the server (or the CLI holding the file lock when the server is off) writes `data/stacktally.json`. Each write re-checks the revision, validates, copies the old file to `backups/` and swaps in a temp file, so a crash never leaves half a file.
 
@@ -19,7 +19,7 @@ The **Rủi ro dồn một chỗ** (concentration risks) panel in the app and `s
 
 ## Known limitations
 
-- **The server trusts every process on the same machine.** It listens on `127.0.0.1` and checks `Host`, `Origin` and a session token, but any program running on your computer can read the token file in the data folder or call the local port. On a shared computer with several user accounts, another local user could read your workspace while stacktally is running. Use stacktally on a computer you do not share, or keep the data folder private to your own account. A fix is planned and tracked in a GitHub issue.
+- **OS account access.** Pairing relies on the workspace files and browser profile being private. Programs running as the same OS user that can read those files, and administrators or root, can access the workspace. The one-time code can appear in browser launch arguments or terminal output. Anyone who obtains it before use or expiry can pair for the lifetime of that server.
 
 ## Reporting a vulnerability
 

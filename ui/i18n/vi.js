@@ -1624,4 +1624,6 @@ export default {
   'import.replace_settings': 'Thay cài đặt của bạn bằng cài đặt trong file.',
   'import.audit.one': '{n} mục trong nhật ký',
   'import.audit.other': '{n} mục trong nhật ký',
+
+  'pair.disconnected': 'Chưa kết nối. Chạy stacktally open trong cửa sổ dòng lệnh để kết nối trình duyệt này.',
 };

@@ -7,11 +7,35 @@ import { render } from '../render.js';
 import { S } from '../state.js';
 
 // ---------- persistence: the local server is the only writer ----------
-export function api(path, opts) {
-  opts = opts || {};
-  var init = { method: opts.method || 'GET', headers: { 'x-stacktally': '1' }, credentials: 'same-origin', cache: 'no-store' };
+const authKey = 'stacktally:browser-auth';
+export async function apiRequest(path, opts = {}) {
+  if (typeof path !== 'string' || !/^\/api\/(?:[a-z0-9-]+\/)*[a-z0-9-]+(?:\.svg)?$/.test(path)) throw new TypeError('Invalid API path');
+  var init = { method: opts.method || 'GET', headers: { 'x-stacktally': '1' }, mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store' };
+  const credential = path === '/api/pair' ? null : localStorage.getItem(authKey);
+  if (credential) init.headers['x-stacktally-auth'] = credential;
   if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
-  return fetch(path, init).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._status = r.status; return j; }); });
+  const r = await fetch(path, init);
+  if (r.status === 401 && credential === localStorage.getItem(authKey)) {
+    localStorage.removeItem(authKey);
+    window.dispatchEvent(new Event('stacktally-disconnected'));
+  }
+  return r;
+}
+export async function connectBrowser() {
+  if (!location.hash.startsWith('#pair=')) return !!localStorage.getItem(authKey);
+  const code = location.hash.slice(6);
+  history.replaceState(history.state, '', location.pathname + location.search);
+  localStorage.removeItem(authKey);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(code)) return false;
+  const r = await apiRequest('/api/pair', { method: 'POST', body: { code } });
+  if (!r.ok) return false;
+  const { credential } = await r.json();
+  if (typeof credential !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(credential)) return false;
+  localStorage.setItem(authKey, credential);
+  return true;
+}
+export function api(path, opts) {
+  return apiRequest(path, opts).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._status = r.status; return j; }); });
 }
 export function dataName() { var d = (S.info && S.info.dataDir) || ''; return d.split(/[\\/]/).filter(Boolean).pop() || t('api.data'); }
 export function loadText(text, mod, mode) {
@@ -30,7 +54,7 @@ export function loadText(text, mod, mode) {
 function recompute() { S.db = S.pending.length ? core.applyOps(S.base, S.pending, 'ui').db : S.base; S._ix = null; core.configure(S.db.settings || {}); setReportCurrency(core.reportCurrencyOf(S.db)); setLang(pickLang(S.db.settings && S.db.settings.lang, navigator.language)); }
 export function loadFromServer() {
   // /api/info first: it lists the logo files the server has, so the page asks for no other logo. A failure here is not fatal (the db call below reports a lost server).
-  return api('/api/info').then(function (i) { if (i._status === 200) { S.info = i; setLogoSet(i.logos); } }).catch(function () { }).then(function () { return api('/api/db'); }).then(function (j) {
+  return api('/api/info').then(function (i) { if (i._status === 200) { S.info = i; return setLogoSet(i.logos, i.workspaceLogos, apiRequest); } }).catch(function () { }).then(function () { return api('/api/db'); }).then(function (j) {
     if (j._status !== 200) { S.err = j.error || t('api.unreadable'); render(); return; }
     S.offline = false; var keep = S.drawer; loadText(j.text, j.rev, 'rw'); S.drawer = keep; render();
   }).catch(function () { S.offline = true; S.err = t('api.offline'); render(); });

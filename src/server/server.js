@@ -1,6 +1,5 @@
 // Local server: the only writer of a data workspace. Listens on 127.0.0.1 only.
-// Guards: Host and Origin must be this server (blocks DNS rebinding and other sites); writes need the session token
-// (HttpOnly cookie for the browser, header for the CLI) plus the x-stacktally header. No CORS, no default password.
+// Workspace requests require an explicit browser or CLI credential. Writes also require the x-stacktally header.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { ensureWorkspace, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError, backupInfo, restoreBackup, replaceImport, wipeData, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from './store.js';
 import { reminderService } from './reminders.js';
 import { core } from '../core/index.js';
-import { listLogos, readLogo } from './logos.js';
+import { findLogo, listLogos, readLogo } from './logos.js';
+import { ensurePrivateDir, writePrivateFile } from './private-fs.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const DEFAULT_PORT = 4747;
@@ -23,15 +23,60 @@ export const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'
 
 export function serverFile(dir) { return path.join(paths(dir).state, 'server.json'); }
 
-// The running server for this workspace, if any (pid file + health check). Never touches another program's port.
-export async function findRunning(dir) {
+export function validPort(port) { return Number.isInteger(port) && port >= 1 && port <= 65535; }
+const proof = (token, nonce) => crypto.createHmac('sha256', token).update(nonce).digest('hex');
+function same(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const left = Buffer.from(a), right = Buffer.from(b);
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+// Authenticate the listener on the same TCP connection that will carry the privileged request.
+// Node's http client does not follow redirects. Only the challenge can open a connection.
+export async function requestControl(dir, route, body) {
   let info; try { info = JSON.parse(fs.readFileSync(serverFile(dir), 'utf8')); } catch { return null; }
+  if (!validPort(info?.port) || !Number.isSafeInteger(info.pid) || info.pid <= 0 ||
+      typeof info.token !== 'string' || !/^([0-9a-f]{64}|[A-Za-z0-9_-]{43})$/.test(info.token)) return null;
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  function request(path, options, payload) {
+    return new Promise((resolve, reject) => {
+      const req = http.request({ hostname: '127.0.0.1', port: info.port, path, agent, ...options }, res => {
+        const chunks = [];
+        let size = 0;
+        res.on('error', reject);
+        res.on('data', chunk => {
+          size += chunk.length;
+          if (!options.headers && size > 1024) req.destroy(new Error('Invalid health response'));
+          else chunks.push(chunk);
+        });
+        res.on('end', () => {
+          try { resolve({ port: info.port, status: res.statusCode, data: JSON.parse(Buffer.concat(chunks).toString()) }); }
+          catch (e) { reject(e); }
+        });
+      });
+      req.on('error', reject);
+      req.end(payload);
+    });
+  }
   try {
-    const r = await fetch(`http://127.0.0.1:${info.port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    const j = await r.json();
-    if (j.name === 'stacktally' && path.resolve(j.dataDir) === path.resolve(dir)) return Object.assign({}, info, { version: j.version || null });
-  } catch { }
-  return null;
+    const nonce = crypto.randomBytes(16).toString('hex');
+    let health;
+    try { health = await request('/api/health?nonce=' + nonce, { signal: AbortSignal.timeout(1500) }); }
+    catch { return null; }
+    if (health.status !== 200 || health.data?.name !== 'stacktally' || !same(health.data.proof, proof(info.token, nonce))) return null;
+    agent.createConnection = (_opts, cb) => cb(new Error(tFor(dir)('notRunning')));
+    const headers = { 'x-stacktally-token': info.token, 'x-stacktally': '1', 'content-type': 'application/json' };
+    const meta = await request('/api/control', { headers, signal: AbortSignal.timeout(1500) });
+    if (meta.status !== 200 || meta.data?.dataDir !== path.resolve(dir) || meta.data.pid !== info.pid) return null;
+    if (route === '/api/control') return meta;
+    return await request(route, { headers, method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(30000) }, JSON.stringify(body));
+  } finally { agent.destroy(); }
+}
+
+export async function findRunning(dir) {
+  const r = await requestControl(dir, '/api/control');
+  if (!r) return null;
+  return { port: r.port, version: r.data.version, pid: r.data.pid };
 }
 
 function send(res, code, body, headers) {
@@ -52,28 +97,50 @@ function readBody(req, t, limit = BODY_LIMIT) {
   });
 }
 
-function cookieToken(req) { const m = /(?:^|;\s*)st_token=([a-f0-9]+)/.exec(req.headers.cookie || ''); return m ? m[1] : null; }
-function same(a, b) { return !!a && !!b && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b)); }
-
 export function createServer(dir, opts = {}) {
+  ensurePrivateDir(paths(dir).state);
   ensureWorkspace(dir);
-  const token = opts.token || crypto.randomBytes(24).toString('hex');
+  let token, browser;
+  const codes = new Map(), now = opts.now || Date.now;
+  let published = false;
   const reminders = reminderService(dir, VERSION, opts.reminders);
   let port = null;
   const okHost = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;
-  const okOrigin = (o) => !o || o === `http://127.0.0.1:${port}` || o === `http://localhost:${port}`;
 
   const server = http.createServer(async (req, res) => {
     try {
       const t = (k, prm) => tFor(dir)(k, prm); // read the language only when a message is needed
       if (!okHost(req.headers.host)) return send(res, 421, t('srvHost'));
-      if (!okOrigin(req.headers.origin)) return send(res, 403, { error: t('srvOrigin') });
+      if (req.headers.origin !== undefined && req.headers.origin !== 'http://' + req.headers.host) return send(res, 403, { error: t('srvOrigin') });
       const url = new URL(req.url, `http://127.0.0.1:${port}`), p = url.pathname;
       if (p.startsWith('/api/')) {
-        // The health check is the one open route (the CLI uses it to find the server). Every other route, reads included, needs the session token.
-        if (p === '/api/health' && req.method === 'GET') return send(res, 200, { name: 'stacktally', version: VERSION, pid: process.pid, dataDir: dir });
-        if (!same(cookieToken(req), token) && !same(req.headers['x-stacktally-token'], token)) return send(res, 401, { error: t('srvSession') });
+        if (p === '/api/health' && req.method === 'GET') return send(res, 200, { name: 'stacktally', proof: proof(token, url.searchParams.get('nonce') || '') });
+        const control = same(req.headers['x-stacktally-token'], token);
+        const controlOnly = ['/api/control', '/api/pair/new', '/api/shutdown'].includes(p);
+        const exchange = p === '/api/pair' && req.method === 'POST';
+        if (!exchange && !control && (controlOnly || !same(req.headers['x-stacktally-auth'], browser))) return send(res, 401, { error: t('srvSession') });
         if (req.method !== 'GET' && req.headers['x-stacktally'] !== '1') return send(res, 403, { error: t('srvHeader') });
+        if (p === '/api/control' && req.method === 'GET') return send(res, 200, { pid: process.pid, version: VERSION, dataDir: path.resolve(dir) });
+        if (p === '/api/pair/new' && req.method === 'POST') {
+          const time = now();
+          for (const [code, expires] of codes) if (expires <= time) codes.delete(code);
+          const code = crypto.randomBytes(32).toString('base64url');
+          codes.set(code, time + 60000);
+          return send(res, 200, { code });
+        }
+        if (exchange) {
+          let code;
+          try { code = JSON.parse(await readBody(req, t, 1024))?.code; } catch { /* Missing or invalid code. */ }
+          const expires = codes.get(code);
+          if (!codes.delete(code) || expires <= now()) return send(res, 401, { error: t('srvSession') });
+          return send(res, 200, { credential: browser });
+        }
+        const lg = /^\/api\/logos\/([a-z0-9][a-z0-9-]{0,63})\.svg$/.exec(p);
+        if (lg && req.method === 'GET') {
+          const logo = readLogo(dir, lg[1]);
+          if (logo?.where !== 'workspace') return send(res, 404, t('srvNotFound'));
+          return send(res, 200, logo.text, { 'content-type': MIME['.svg'], 'content-security-policy': SVG_CSP });
+        }
         if (p === '/api/reminders/sent' && req.method === 'GET') return send(res, 200, { sent: reminders.sent() });
         if (p === '/api/reminders/status' && req.method === 'GET') {
           const { db } = readDb(dir);
@@ -92,7 +159,10 @@ export function createServer(dir, opts = {}) {
           if (result === 'stale') return send(res, 409, { error: t('stConflict', { rev: readDb(dir).db.meta.revision }) });
           return send(res, result ? 200 : 422, { ok: result });
         }
-        if (p === '/api/info' && req.method === 'GET') return send(res, 200, Object.assign({ name: 'stacktally', version: VERSION }, workspaceInfo(dir), { logos: listLogos(dir) }));
+        if (p === '/api/info' && req.method === 'GET') {
+          const logos = listLogos(dir), workspaceLogos = logos.filter(slug => findLogo(dir, slug)?.where === 'workspace');
+          return send(res, 200, { name: 'stacktally', version: VERSION, ...workspaceInfo(dir), logos, workspaceLogos });
+        }
         if (p === '/api/rev' && req.method === 'GET') { try { return send(res, 200, { rev: core.migrate(JSON.parse(readText(dir))).meta.revision }); } catch { return send(res, 500, { error: t('srvDataBroken') }); } }
         if (p === '/api/db' && req.method === 'GET') { const r = readDb(dir); return send(res, 200, { text: readText(dir), rev: r.db.meta.revision, ok: r.ok, errors: r.errors.slice(0, 20) }); }
         if (p === '/api/import/replace' && req.method === 'POST') {
@@ -166,15 +236,8 @@ export function createServer(dir, opts = {}) {
         return send(res, 404, { error: t('srvNoRoute') });
       }
       if (req.method !== 'GET') return send(res, 405, t('srvReadOnly'));
-      // /logos/<slug>.svg: the workspace's own logo first, then the bundled one. Slug is a-z 0-9 "-" only; the file is checked again before it is sent.
       const lg = /^\/logos\/([a-z0-9][a-z0-9-]{0,63})\.svg$/.exec(p);
-      if (lg) {
-        const logo = readLogo(dir, lg[1]);
-        if (!logo) return send(res, 404, t('srvNotFound'));
-        res.writeHead(200, { 'content-type': MIME['.svg'], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': SVG_CSP });
-        return res.end(logo.text);
-      }
-      let rel = STATIC[p];
+      let rel = lg ? 'assets/logos/' + lg[1] + '.svg' : STATIC[p];
       if (!rel && UI_MODULE.test(p)) rel = 'ui' + p;
       if (!rel && p.startsWith('/assets/')) rel = path.posix.normalize(p.slice(1));
       if (!rel || rel.includes('..')) return send(res, 404, t('srvNotFound'));
@@ -183,8 +246,7 @@ export function createServer(dir, opts = {}) {
       const headers = { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
       if (path.extname(file) === '.svg') headers['content-security-policy'] = SVG_CSP;
       if (rel === 'ui/index.html') {
-        headers['set-cookie'] = `st_token=${token}; HttpOnly; SameSite=Strict; Path=/`;
-        headers['content-security-policy'] = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
+        headers['content-security-policy'] = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
       }
       res.writeHead(200, headers); fs.createReadStream(file).pipe(res);
     } catch (e) {
@@ -197,17 +259,38 @@ export function createServer(dir, opts = {}) {
   server.start = (preferred = DEFAULT_PORT, tries = 20) => new Promise((resolve, reject) => {
     let cur = preferred;
     const attempt = () => {
-      server.once('error', (e) => { if (e.code === 'EADDRINUSE' && cur < preferred + tries - 1) { cur++; attempt(); } else reject(e); });
-      server.listen(cur, '127.0.0.1', () => {
+      function onError(e) {
+        server.off('listening', onListen);
+        if (e.code === 'EADDRINUSE' && cur < Math.min(65535, preferred + tries - 1)) { cur++; attempt(); } else reject(e);
+      }
+      function onListen() {
+        server.off('error', onError);
         port = server.address().port;
-        fs.writeFileSync(serverFile(dir), JSON.stringify({ pid: process.pid, port, token, startedAt: new Date().toISOString() }));
+        token = crypto.randomBytes(32).toString('hex');
+        browser = crypto.randomBytes(32).toString('base64url');
+        codes.clear();
+        published = false;
+        try {
+          writePrivateFile(serverFile(dir), JSON.stringify({ pid: process.pid, port, token, startedAt: new Date().toISOString() }), { exclusive: false });
+          published = true;
+        } catch (e) {
+          server.close(() => reject(e));
+          return;
+        }
         reminders.start();
         resolve(port);
-      });
+      }
+      server.once('error', onError);
+      server.once('listening', onListen);
+      server.listen(cur, '127.0.0.1');
     };
     attempt();
   });
-  server.on('close', () => { reminders.close(); try { const s = JSON.parse(fs.readFileSync(serverFile(dir), 'utf8')); if (s.pid === process.pid) fs.unlinkSync(serverFile(dir)); } catch { } });
-  server.token = token;
+  server.on('close', () => {
+    reminders.close();
+    if (!published) return;
+    try { const s = JSON.parse(fs.readFileSync(serverFile(dir), 'utf8')); if (s.token === token) fs.unlinkSync(serverFile(dir)); } catch { }
+  });
+  Object.defineProperty(server, 'token', { get: () => token });
   return server;
 }

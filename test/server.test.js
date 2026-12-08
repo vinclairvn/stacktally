@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
+import { createHmac, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createServer, findRunning } from '../src/server/server.js';
@@ -78,12 +79,12 @@ test('replace import shares restore validation, safety copy and revision guard',
   } finally { await close(s); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('serves the app, sets an HttpOnly session cookie, refuses foreign Host and Origin', async () => {
+test('serves the app without credentials and refuses foreign Host and Origin', async () => {
   const dir = tmpDir(), { s, url, p } = await boot(dir);
   try {
     const r = await fetch(url + '/');
     assert.equal(r.status, 200);
-    assert.match(r.headers.get('set-cookie'), /st_token=[a-f0-9]+; HttpOnly; SameSite=Strict/);
+    assert.equal(r.headers.get('set-cookie'), null);
     assert.equal((await fetch(url + '/api/info', { headers: { origin: 'https://evil.example' } })).status, 403);
     const res = await new Promise((resolve) => { const sock = net.connect(p, '127.0.0.1', () => sock.write('GET /api/info HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n')); let d = ''; sock.on('data', (c) => { d += c; }); sock.on('end', () => resolve(d)); });
     assert.match(res, /^HTTP\/1\.1 421/);
@@ -191,22 +192,19 @@ test('page metadata: head tags, web manifest as application/manifest+json, icons
   } finally { await close(s); }
 });
 
-test('reads need the session token too: only /api/health is open; the cookie the page sets works for the UI', async () => {
+test('public health has only the discovery proof and reads ignore legacy cookies', async () => {
   const dir = tmpDir(), { s, url } = await boot(dir);
   try {
     const health = await fetch(url + '/api/health'), hj = await health.json();
-    assert.equal(health.status, 200); assert.equal(hj.name, 'stacktally'); assert.match(hj.version, /^\d+\.\d+\.\d+/);
+    assert.equal(health.status, 200); assert.deepEqual(hj, { name: 'stacktally', proof: createHmac('sha256', s.token).update('').digest('hex') });
     for (const route of ['/api/db', '/api/info', '/api/rev', '/api/nothing']) {
       const r = await fetch(url + route, { headers: { 'x-stacktally': '1' } });
       assert.equal(r.status, 401, route); assert.ok((await r.json()).error, route);
       assert.equal((await fetch(url + route, { headers: { 'x-stacktally-token': 'wrong' } })).status, 401, route + ' wrong token');
     }
-    // the header token (the CLI) and the cookie (the browser) both open the reads
     const viaHeader = await fetch(url + '/api/db', { headers: { 'x-stacktally-token': s.token } });
     assert.equal(viaHeader.status, 200); assert.equal((await viaHeader.json()).rev, 0);
-    const page = await fetch(url + '/'), cookie = /st_token=([a-f0-9]+)/.exec(page.headers.get('set-cookie'))[1];
-    for (const route of ['/api/db', '/api/info', '/api/rev']) assert.equal((await fetch(url + route, { headers: { cookie: 'st_token=' + cookie, 'x-stacktally': '1' } })).status, 200, route);
-    // static files and logos stay open: the page has to load before it can hold the cookie
+    for (const route of ['/api/db', '/api/info', '/api/rev']) assert.equal((await fetch(url + route, { headers: { cookie: 'st_token=' + s.token, 'x-stacktally': '1' } })).status, 401, route);
     assert.equal((await fetch(url + '/app.js')).status, 200);
   } finally { await close(s); }
 });
@@ -228,14 +226,21 @@ test('a body over the limit gets a 413 with a JSON error, not a reset connection
 
 test('the CLI does not reuse a server of another version: it says to stop it', async () => {
   const dir = tmpDir(); ensureWorkspace(dir);
-  const fake = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ name: 'stacktally', version: '0.0.1', pid: process.pid, dataDir: dir })); });
+  const token = randomBytes(32).toString('hex');
+  const fake = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/health') return res.end(JSON.stringify({ name: 'stacktally', proof: createHmac('sha256', token).update(url.searchParams.get('nonce')).digest('hex') }));
+    assert.equal(url.pathname, '/api/control');
+    assert.equal(req.headers['x-stacktally-token'], token);
+    res.end(JSON.stringify({ version: '0.0.1', pid: process.pid, dataDir: dir }));
+  });
   await new Promise((r) => fake.listen(0, '127.0.0.1', r));
   const port = fake.address().port;
   fs.mkdirSync(paths(dir).state, { recursive: true });
-  fs.writeFileSync(path.join(paths(dir).state, 'server.json'), JSON.stringify({ pid: process.pid, port, token: 't' }));
+  fs.writeFileSync(path.join(paths(dir).state, 'server.json'), JSON.stringify({ pid: process.pid, port, token }));
   try {
     const run = async (args) => new Promise((resolve) => { const c = spawn(process.execPath, [CLI, ...args, '--data', dir, '--no-open'], { env: Object.assign({}, process.env, { STACKTALLY_LANG: 'en' }) }); let err = '', out = ''; c.stderr.on('data', (d) => { err += d; }); c.stdout.on('data', (d) => { out += d; }); c.on('close', (status) => resolve({ status, err, out })); });
-    const r = await run(['start']);
+    const r = await run(['start', '--port', '0']);
     assert.equal(r.status, 1); assert.match(r.err, /^stacktally 0\.0\.1 is still running at http:\/\/127\.0\.0\.1:\d+\/, but this copy is version \d/); assert.match(r.err, /stacktally stop/);
     assert.doesNotMatch(r.out, /already running/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(paths(dir).state, 'server.json'), 'utf8')).port, port, 'the old server is left alone');
@@ -247,7 +252,7 @@ test('the real server reports its version, and a second start of the same versio
   try {
     const run = await findRunning(dir), pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'));
     assert.equal(run.port, p); assert.equal(run.version, pkg.version);
-    const c = spawn(process.execPath, [CLI, 'start', '--data', dir, '--no-open']); let out = ''; c.stdout.on('data', (d) => { out += d; });
+    const c = spawn(process.execPath, [CLI, 'start', '--data', dir, '--no-open', '--port', '0']); let out = ''; c.stdout.on('data', (d) => { out += d; });
     const code = await new Promise((r) => c.on('close', r));
     assert.equal(code, 0); assert.match(out, /already running|đang chạy/);
   } finally { await close(s); }
