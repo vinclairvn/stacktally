@@ -1494,5 +1494,16 @@ export default {
   // review-022
   'undo.changed': 'Dữ liệu đã thay đổi nên không thể hoàn tác.',
   'bk.changed': 'Dữ liệu đã thay đổi. Bạn hãy kiểm tra dữ liệu vừa tải lại và xác nhận lần nữa.',
-  'j5.save_counts': 'Đã lưu {done} dòng, {pending} dòng đang chờ xác nhận, còn {remaining} dòng.'
+  'j5.save_counts': 'Đã lưu {done} dòng, {pending} dòng đang chờ xác nhận, còn {remaining} dòng.',
+  // M3
+  'm3.by_group': 'Chi theo nhóm',
+  'm3.top_providers': 'Nhà cung cấp chi nhiều nhất',
+  'm3.vs_previous': 'so với tháng trước',
+  'm3.forecast': 'Dự báo',
+  'm3.other_group': 'Khác',
+  'm3.view_all': 'Xem tất cả',
+  'm3.group_summary': 'Chi theo nhóm trong {month}. Tổng {total}.',
+  'm3.no_spend': 'Tháng này chưa có khoản chi để hiển thị.',
+  'm3.no_providers': 'Tháng này chưa có khoản chi theo nhà cung cấp để hiển thị.',
+  'm3.refund_shares': 'Biểu đồ dùng độ lớn của số tiền, kể cả khi nhóm được hoàn nhiều hơn chi.'
 };

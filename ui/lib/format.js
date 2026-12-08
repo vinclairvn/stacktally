@@ -16,6 +16,7 @@ export function fmtRep(n, o) { return money(n, repCur, o); }
 export function fmtShort(n, o) { return money(n, repCur, Object.assign({ compact: true }, o)); }
 // chart axis: the short form without the currency (the chart says which currency it is in), from 1k
 export function fmtAxis(v) { return money(v, repCur, { compact: true, bare: true, min: 1000 }); }
+export function fmtPercent(value, options) { return new Intl.NumberFormat(locale(), { style: 'percent', ...options }).format(value); }
 // {amount, currency} in its own currency; no currency = the report currency
 // a rough guide in a currency that is not the report currency: Vietnamese writes the code after the number (10 USD, a symbol such as $ is read as a different currency in vi); English keeps the symbol ($10.00)
 export function fmtGuide(n, cur) {
@@ -51,8 +52,8 @@ export function whenText(ms) { var d = dayDiff(ms); return d < 0 ? tn('when.over
 export function groupBy(arr, f) { var m = {}, o = []; arr.forEach(function (x) { var k = f(x); if (!m[k]) { m[k] = []; o.push(k); } m[k].push(x); }); return o.map(function (k) { return [k, m[k]]; }); }
 // "2026-12" -> vi 12/2026, en Dec 2026; no key -> "All months"
 export function ymLabel(k) { if (!k) return t('fmt.allMonths'); if (getLang() === 'vi') return +k.slice(5) + '/' + k.slice(0, 4); return intl({ month: 'short', year: 'numeric' }, +k.slice(0, 4), +k.slice(5), 1); }
-// "2026-12" -> axis label as [line 1, line 2]: vi ["12/26", ""], en ["Dec", "2026"]
-export function ymShort(k) { if (getLang() === 'vi') return [(+k.slice(5)) + '/' + k.slice(2, 4), '']; return [intl({ month: 'short' }, +k.slice(0, 4), +k.slice(5), 1), k.slice(0, 4)]; }
+// "2026-12" -> short axis month, without its year.
+export function ymShort(k) { return getLang() === 'vi' ? k.slice(5) : intl({ month: 'short' }, +k.slice(0, 4), +k.slice(5), 1); }
 // "Month 12" text: vi uses the number, en the month name
 export function monName(m) { return getLang() === 'vi' ? String(m) : intl({ month: 'long' }, 2000, m, 1); }
 export function monthText(ym) { return t('fmt.month', { m: ymLabel(ym) }); }

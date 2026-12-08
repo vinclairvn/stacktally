@@ -1,8 +1,9 @@
 import { arrange } from '../arrange.js';
-import { CAT_CLS, spendChart } from '../lib/chart.js';
+import { CAT_CLS, spendChart, topProviders } from '../lib/chart.js';
 import { pmChip } from '../lib/chips.js';
 import { blk, h, ic, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
-import { fmtD, fmtDate, fmtMoney, fmtRep, fmtShort, monthText, now, partialNote, reportCurrency } from '../lib/format.js';
+import { groupSlices, spendDonut } from '../lib/donut.js';
+import { approx, fmtD, fmtDate, fmtMoney, fmtRep, fmtShort, monthText, now, partialNote, reportCurrency } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { pmLogo, provTile } from '../lib/logos.js';
 import { get, label, repCell, totalText, whyText } from '../lib/records.js';
@@ -11,7 +12,21 @@ import { L, S, lfState } from '../state.js';
 
 // a long plan name is cut in the button label; the tooltip has the whole name
 function clip(s) { s = String(s || ''); return s.length > 26 ? s.slice(0, 25) + '…' : s; }
-// ---------- Ledger: row 1 = chart (hero, 2) + selected month (1); row 2 = unmatched (2) + by card (1); row 3 = ledger (3) ----------
+
+// The app handles Ledger filters on its root before this listener runs.
+if (typeof document !== 'undefined') document.addEventListener('click', function (e) {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  var link = e.target.closest('.m3-chart a, [data-m3-ledger-table]');
+  if (!link) return;
+  e.preventDefault();
+  if (link.hasAttribute('data-m3-ledger-table')) {
+    var table = document.getElementById('ledger-table');
+    if (table) { table.focus({ preventScroll: true }); table.scrollIntoView(); }
+  } else {
+    document.querySelector('.m3-chart a[data-v="' + link.dataset.v + '"]')?.focus({ preventScroll: true });
+  }
+});
+
 export function vLedger() {
   var f = lfState(), t = now(), p = core.vn(t), from12 = p.m === 12 ? core.monthRange(p.y, 1).from : core.monthRange(p.y - 1, p.m + 1).from, to = core.monthRange(p.y, p.m).to;
   var mp = core.matchPrep(S.db), all = core.ledger(S.db, null, null), ymOf = function (r) { return core.isoVN(r.at).slice(0, 7); };
@@ -23,11 +38,27 @@ export function vLedger() {
   var catName = function (k) { return k === 'none' ? tr('led.no_cat') : L.cat[k] || k; }, provName = function (k) { var x = get('providers', k); return x ? x.name : tr('led.no_provider'); };
   var projName = function (v) { return label(v.indexOf('web_') === 0 ? 'websites' : 'projects', get(v.indexOf('web_') === 0 ? 'websites' : 'projects', v)); };
   var html = pageHead(tr('nav.ledger'), tr('led.lede'), '<button class="btn pri" data-act="new" data-c="transactions">' + ic('plus') + tr('led.add') + '</button>');
-  // row 1: chart + the selected month
   var sc = spendChart(f, keep, catName);
-  // The chart and the month beside it are one block, so no row pairs a short card with a tall one.
-  var B = sc.open ? [{ id: 'chart', w: 3, html: blk(3, sc.head + '<div class="cwrap2">' + sc.main + sc.stat + '</div>', 'hero') }] : [{ id: 'chart', w: 3, html: blk(3, sc.head) }];
-  // row 2: bank lines not matched yet + money per card
+  var selectedMonth = f.m || core.isoVN(t).slice(0, 7);
+  var range = core.monthRange(+selectedMonth.slice(0, 4), +selectedMonth.slice(5));
+  var monthRows = all.filter(function (r) { return r.at >= range.from && r.at < range.to && keep(r, 'unm'); });
+  var groups = groupSlices(monthRows, S.db.subscriptions, reportCurrency());
+  var paid = core.spendByMonth(S.db, range.from, range.to, 'providerId', function (r) { return keep(r, 'unm'); })[0];
+  var byGroup = sectionHead('tag', tr('m3.by_group'), null, '', null, null, 'money') +
+    spendDonut(groups, monthText(selectedMonth), approx(paid) + fmtShort(groups.total / groups.scale));
+  var providers = topProviders(paid.by);
+  var top = sectionHead('grid', tr('m3.top_providers'), null, '', '<a class="linkbtn" href="#/ledger" data-m3-ledger-table>' + tr('m3.view_all') + '</a>', null, 'money');
+  top += providers.length ? '<ol class="m3-providers">' + providers.map(function (provider) {
+    var filter = f.prov === provider.id ? '' : ' data-act="lf" data-k="prov" data-v="' + h(provider.id) + '"';
+    return '<li>' + provTile(provider.id) + '<a href="#/ledger" data-m3-ledger-table' + filter + '>' + h(provName(provider.id)) +
+      '</a><b class="num">' + h(fmtRep(provider.amount)) + '</b><div class="m3-provider-meter" aria-hidden="true"><span style="width:' +
+      (100 * provider.amount / providers[0].amount) + '%"></span></div></li>';
+  }).join('') + '</ol>' : '<p class="muted">' + tr('m3.no_providers') + '</p>';
+  var B = [
+    { id: 'chart', w: 2, stretch: true, html: blk(2, sc.head + (sc.open ? sc.stat + sc.main : ''), 'hero') },
+    { id: 'bygroup', w: 1, html: blk(1, byGroup) },
+    { id: 'topprov', w: 2, stretch: true, html: blk(2, top) }
+  ];
   var unm = S.db.transactions.filter(function (x) { return ['unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected', 'disputed'].indexOf(x.recon) >= 0; }).sort(function (a, b) { return core.parseT(b.postedAt || b.txnAt) - core.parseT(a.postedAt || a.txnAt); });
   var um = sectionHead('txns', L.recon.unmatched, unm.length || null, unm.length ? 'amber' : 'green', unm.length ? '<button class="linkbtn" data-act="lf" data-k="unm" data-v="1">' + tr(f.unm ? 'led.show_all' : 'led.show_unmatched') + '</button>' : '', null, 'money') +
     (unm.length ? unm.slice(0, 5).map(function (x) {
@@ -45,8 +76,9 @@ export function vLedger() {
     var up30 = core.renewals(S.db, t, t + 30 * core.DAY).filter(function (e) { return (e.sub ? e.sub.paymentMethodId : e.domain.paymentMethodId) === pm.id && e.kind !== 'cancels'; }).reduce(function (s, e) { return s + (e.amount || 0); }, 0);
     return '<button class="fi card' + (f.pm === pm.id ? ' on' : '') + '" data-act="lf" data-k="pm" data-v="' + h(pm.id) + '"><span class="logo">' + pmLogo(pm) + '</span><span>' + h(pm.label) + '</span><b class="num">' + fmtShort(sumOf(inM.filter(function (r) { return r.paymentMethodId === pm.id && keep(r, 'pm'); }))) + '</b><small>' + (per ? tr('led.period', { from: fmtDate(per.from, false), to: fmtDate(per.to - 60000, false) }) : tr('led.no_close')) + ' · ' + tr('led.next30', { v: fmtShort(up30) }) + (n ? ' · ' + tr('led.n_unmatched', { n: n }) : '') + '</small></button>';
   }).join('');
-  B.push({ id: 'unmatched', w: 3, html: blk(3, um, unm.length || sus.length ? 'amber' : '') }, { id: 'bycard', w: 3, html: blk(3, sectionHead('cards', tr('led.by_card'), null, '', null, null, 'acct') + '<div class="rail rail-row">' + cardsRail + '</div>') });
-  // row 3: the ledger with plain filters
+  B.push({ id: 'bycard', w: 1, html: blk(1, sectionHead('cards', tr('led.by_card'), null, '', null, null, 'acct') + '<div class="rail">' + cardsRail + '</div>') },
+    { id: 'unmatched', w: 3, html: blk(3, um, unm.length || sus.length ? 'amber' : '') });
+  // The ledger table and its filters.
   var opt = function (k, ph, list) { return '<select class="lsel" data-lsel="' + k + '" aria-label="' + h(ph) + '"><option value="">' + h(ph) + '</option>' + list.map(function (o) { return '<option value="' + h(o[0]) + '"' + (f[k] === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select>'; };
   var uniq = function (getK) { var m = {}; all.forEach(function (r) { var k = getK(r); if (k) m[k] = 1; }); return Object.keys(m); };
   var months = core.spendByMonth(S.db, from12, to, 'category').reverse().map(function (b) { return [b.ym, monthText(b.ym)]; });
@@ -73,7 +105,7 @@ export function vLedger() {
     total: function (rs) { var c = ledgerColumn(rs); return { what: '<b>' + tr('led.total') + '</b> <small>' + tn('tb.u.item', rs.length) + '</small>', rep: '<b class="num">' + h(totalText(c.total)) + '</b>' + (c.total.partial ? '<small>' + h(partialNote(c.total)) + '</small>' : '') + (c.total.unknown ? '<small>' + tn('chart.tip_nofx', c.total.unknown) + '</small>' : '') }; },
     bulk: [bulkSelect('ledger', 'scope', tr('bulk.scope'), [['business', L.scope.business], ['personal', L.scope.personal]])],
     empty: S.db.transactions.length || S.db.invoices.length ? 'led.empty_filter' : 'led.empty' });
-  B.push({ id: 'ledger', w: 3, html: blk(3, sectionHead('ledger', tr('led.paid'), rows.length, '', '<span class="sh-a" style="color:var(--text)">' + (f.m ? monthText(f.m) : tr('fmt.allMonths')) + ': <b class="num">' + h(totalText(ledgerColumn(rows).total)) + '</b>' + (ledgerColumn(rows).total.partial ? ' <small>' + h(partialNote(ledgerColumn(rows).total)) + '</small>' : '') + '</span><button class="btn sm" data-act="csv-open">' + tr('j5.open_btn') + '</button>', null, 'money') + '<div class="tb" style="padding:0 18px">' + filters + '</div>' + toolbar('ledger', [], 'tb.u.item') + table, 'flat') });
+  B.push({ id: 'ledger', w: 3, html: blk(3, sectionHead('ledger', tr('led.paid'), rows.length, '', '<span class="sh-a" style="color:var(--text)">' + (f.m ? monthText(f.m) : tr('fmt.allMonths')) + ': <b class="num">' + h(totalText(ledgerColumn(rows).total)) + '</b>' + (ledgerColumn(rows).total.partial ? ' <small>' + h(partialNote(ledgerColumn(rows).total)) + '</small>' : '') + '</span><button class="btn sm" data-act="csv-open">' + tr('j5.open_btn') + '</button>', null, 'money') + '<div class="tb" style="padding:0 18px">' + filters + '</div>' + toolbar('ledger', [], 'tb.u.item') + table, 'flat', ' id="ledger-table" tabindex="-1"') });
   // J5: bank CSV import opens a dialog (ui/csvimport.js)
   B.push({ id: 'import', w: 3, html: blk(3, sectionHead('download', tr('led.import'), (S.db.settings.csvProfiles || []).length || null, '', '<button class="btn sm" data-act="csv-open">' + tr('j5.open_btn') + '</button>') + '<p class="muted" style="margin:8px 0 0">' + tr('j5.blk_lede') + '</p>') });
   return html + arrange('ledger', B);
