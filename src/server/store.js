@@ -5,6 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { core } from '../core/index.js';
+import { ensurePrivateDir, protectTree, removePrivateFile, safeStat, StoreError, writePrivateFile } from './private-fs.js';
+export { StoreError };
 import { fmtError, fmtImportError, pickLang, translator } from '../i18n/cli.js';
 
 // Backups are kept by time, never by revision number (a restore makes the numbers go back): the newest KEEP_BACKUPS writes, then the newest
@@ -30,8 +32,24 @@ export function paths(dir) {
   return { dir, data: path.join(dir, 'data', DATA_FILE), sent: path.join(dir, 'data', 'reminders-sent.json'), legacy: path.join(dir, 'data', LEGACY_DATA_FILE), backups: path.join(dir, 'backups'), imports: path.join(dir, 'imports'), state: path.join(dir, '.stacktally'), lock: path.join(dir, 'data', DATA_FILE + '.lock') };
 }
 
+// A chosen root may contain unrelated files. Traverse only the named workspace
+// directories. Language lookup is also a first read (including CLI dry runs).
+export function protectWorkspace(dir) {
+  const p = paths(dir);
+  if (!safeStat(dir)) return;
+  ensureWorkspaceRoot(dir);
+  for (const folder of [path.dirname(p.data), p.backups, p.state, p.imports, path.join(dir, 'logos'), path.join(dir, 'exports')]) {
+    if (safeStat(folder)) protectTree(folder);
+  }
+}
+
+export function ensureWorkspaceRoot(dir) {
+  if (!safeStat(dir)?.isDirectory() || path.resolve(dir) === userDataDir() || path.resolve(dir) === userDataDir() + '-demo') ensurePrivateDir(dir);
+}
+
 // Language of a workspace: settings.lang if the file has one, else STACKTALLY_LANG, else en. Reads the file only when asked.
 export function langOf(dir) {
+  protectWorkspace(dir);
   const p = paths(dir); let lang;
   for (const f of [p.data, p.legacy]) { try { lang = JSON.parse(fs.readFileSync(f, 'utf8')).settings.lang; break; } catch { } }
   return pickLang(lang);
@@ -40,17 +58,21 @@ export const tFor = (dir) => translator(langOf(dir));
 
 // Is a program of the old version still using this workspace? A live pid in .stacktally/server.json, or a fresh data/acc.json.lock.
 function legacyInUse(p) {
-  try { const pid = JSON.parse(fs.readFileSync(path.join(p.state, 'server.json'), 'utf8')).pid; if (pid !== process.pid && pidAlive(pid)) return true; } catch { }
-  try {
-    const lock = p.legacy + '.lock', age = Date.now() - fs.statSync(lock).mtimeMs, seen = readLock(lock);
-    if (age <= LOCK_STALE_MS || (seen && pidAlive(seen.pid))) return true;
-  } catch { }
-  return false;
+  const marker = path.join(p.state, 'server.json');
+  if (safeStat(marker)) {
+    let pid;
+    try { pid = JSON.parse(fs.readFileSync(marker, 'utf8')).pid; }
+    catch (e) { if (!(e instanceof SyntaxError) && e.code !== 'ENOENT') throw e; }
+    if (pid !== process.pid && pidAlive(pid)) return true;
+  }
+  const lock = p.legacy + '.lock', st = safeStat(lock);
+  return !!st && (Date.now() - Number(st.mtimeMs) <= LOCK_STALE_MS || pidAlive(readLock(lock)?.pid));
 }
 
 // A workspace made before the rename holds data/acc.json. Copy it into backups/, then rename it (atomic). If both files exist, change nothing.
 // Refuses while a program of the old version is running on the workspace. Holds the write lock for the whole move.
 export function migrateLegacy(dir, log = (m) => console.error(m)) {
+  protectWorkspace(dir);
   const p = paths(dir);
   if (!fs.existsSync(p.legacy)) return false;
   if (fs.existsSync(p.data)) throw new StoreError('legacy_both', tFor(dir)('stLegacyBoth', { dir }));
@@ -61,8 +83,8 @@ export function migrateLegacy(dir, log = (m) => console.error(m)) {
     const text = fs.readFileSync(p.legacy, 'utf8');
     let rev = 0; try { rev = Number(JSON.parse(text).meta.revision) || 0; } catch { }
     const name = `stacktally.${stamp()}.r${rev}.json`;
-    fs.mkdirSync(p.backups, { recursive: true });
-    writeDurable(path.join(p.backups, name), text, { exclusive: true });
+    ensurePrivateDir(p.backups);
+    writePrivateFile(path.join(p.backups, name), text, { exclusive: true });
     syncDir(p.backups);
     fs.renameSync(p.legacy, p.data);
     syncDir(path.dirname(p.data));
@@ -74,23 +96,26 @@ export function migrateLegacy(dir, log = (m) => console.error(m)) {
 // Create an empty workspace the first time; never overwrite an existing file.
 export function ensureWorkspace(dir) {
   const p = paths(dir);
-  fs.mkdirSync(path.dirname(p.data), { recursive: true });
+  ensureWorkspaceRoot(dir);
   migrateLegacy(dir);
-  fs.mkdirSync(p.backups, { recursive: true });
-  fs.mkdirSync(p.state, { recursive: true });
-  if (!fs.existsSync(p.data)) fs.writeFileSync(p.data, core.serialize(core.emptyDb()), { flag: 'wx' });
+  ensurePrivateDir(path.dirname(p.data));
+  ensurePrivateDir(p.backups);
+  ensurePrivateDir(p.state);
+  ensurePrivateDir(p.imports);
+  if (!safeStat(p.data)) {
+    try { writePrivateFile(p.data, core.serialize(core.emptyDb()), { exclusive: true }); }
+    catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
   return p;
 }
 
-export class StoreError extends Error { constructor(code, msg, extra) { super(msg); this.code = code; Object.assign(this, extra || {}); } }
-
-export function readText(dir) { return fs.readFileSync(paths(dir).data, 'utf8'); }
+export function readText(dir) { protectWorkspace(dir); return fs.readFileSync(paths(dir).data, 'utf8'); }
 
 // Parse + migrate + validate. Broken JSON throws a plain-language error; invalid data loads with ok=false.
 export function readDb(dir) {
   let raw;
   try { raw = JSON.parse(readText(dir)); }
-  catch (e) { throw new StoreError('corrupt', tFor(dir)('stCorrupt', { msg: e.message })); }
+  catch (e) { if (e.code === 'private_permissions') throw e; throw new StoreError('corrupt', tFor(dir)('stCorrupt', { msg: e.message })); }
   const db = migrateChecked(raw, tFor(dir));
   core.configure(db.settings || {});
   const v = core.validate(db);
@@ -113,21 +138,24 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-function readLock(lock) { try { const t = fs.readFileSync(lock, 'utf8'); let j = null; try { j = JSON.parse(t); } catch { } return { text: t, token: j && j.token, pid: j && j.pid }; } catch { return null; } }
+function readLock(lock) { if (!safeStat(lock)) return null; try { const t = fs.readFileSync(lock, 'utf8'); let j = null; try { j = JSON.parse(t); } catch { } return { text: t, token: j && j.token, pid: j && j.pid }; } catch { return null; } }
 
 // The lock file carries { pid, token }. It is taken over only when its age passes the threshold AND its owner process is gone.
 export function acquireLock(lock, t = translator(pickLang())) {
+  ensurePrivateDir(path.dirname(lock));
   const mine = { pid: process.pid, token: crypto.randomBytes(12).toString('hex') };
   for (let i = 0; i < 3; i++) {
-    try { const fd = fs.openSync(lock, 'wx'); try { fs.writeSync(fd, JSON.stringify(mine)); } finally { fs.closeSync(fd); } return mine.token; }
+    try { writePrivateFile(lock, JSON.stringify(mine), { exclusive: true }); return mine.token; }
     catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      let age; try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }
+      const st = safeStat(lock);
+      if (!st) continue;
+      const age = Date.now() - Number(st.mtimeMs);
       const seen = readLock(lock);
       if (!seen) continue;
       if (age > LOCK_STALE_MS && !pidAlive(seen.pid)) {
         const again = readLock(lock);
-        if (again && again.text === seen.text) { try { fs.unlinkSync(lock); } catch { } }
+        if (again && again.text === seen.text) { try { removePrivateFile(lock); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
         continue;
       }
       throw new StoreError('locked', t('stLocked'));
@@ -139,18 +167,7 @@ export function acquireLock(lock, t = translator(pickLang())) {
 // Delete the lock only if it is still ours.
 export function releaseLock(lock, token) {
   const cur = readLock(lock);
-  if (cur && cur.token === token) { try { fs.unlinkSync(lock); } catch { } }
-}
-
-// Write a file so it survives a crash: data is flushed before the caller renames or relies on it.
-// exclusive: create the file new (never follow or replace an existing one), owner-only mode.
-function writeDurable(file, text, { exclusive = false } = {}) {
-  const fd = exclusive ? fs.openSync(file, 'wx', 0o600) : fs.openSync(file, 'w', 0o600);
-  try {
-    fs.writeFileSync(fd, text, 'utf8');
-    if (exclusive) { try { fs.fchmodSync(fd, 0o600); } catch { } }
-    fs.fsyncSync(fd);
-  } finally { fs.closeSync(fd); }
+  if (cur && cur.token === token) { try { removePrivateFile(lock); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
 }
 
 // Flush the directory entry after a rename. Not supported on every platform, so failures are ignored.
@@ -168,7 +185,8 @@ const BACKUP_RE = /^(?:stacktally|acc)\.(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{
 // Only files this store generated, as { file, at (ms, from the name), revision, bytes }, oldest first: by time, then by revision.
 export function backupInfo(dir) {
   const b = paths(dir).backups;
-  if (!fs.existsSync(b)) return [];
+  if (!safeStat(b)) return [];
+  protectTree(b);
   return fs.readdirSync(b).map((file) => ({ file, m: BACKUP_RE.exec(file) })).filter((x) => x.m).map(({ file, m }) => {
     let bytes = 0; try { bytes = fs.statSync(path.join(b, file)).size; } catch { }
     return { file, at: new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(), revision: Number(m[7]), bytes };
@@ -192,12 +210,13 @@ export function backupsToKeep(list, nowMs = Date.now()) {
 
 function rotateBackups(dir, nowMs = Date.now()) {
   const p = paths(dir), list = backupInfo(dir), keep = backupsToKeep(list, nowMs);
-  list.forEach((x) => { if (!keep.has(x.file)) { try { fs.unlinkSync(path.join(p.backups, x.file)); } catch { } } });
+  list.forEach((x) => { if (!keep.has(x.file)) removePrivateFile(path.join(p.backups, x.file)); });
 }
 
 // Replace the data file: a temp file in the same folder, flushed, then renamed over it.
 // Sibling state files use the same exclusive lock, flush and atomic rename as the database.
 export function changeSidecar(file, fallback, change) {
+  if (safeStat(path.dirname(file))) protectTree(path.dirname(file));
   const lock = file + '.lock', token = acquireLock(lock);
   try {
     let state;
@@ -209,9 +228,7 @@ export function changeSidecar(file, fallback, change) {
 }
 
 function replaceData(p, text) {
-  const tmp = `${p.data}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  try { writeDurable(tmp, text, { exclusive: true }); fs.renameSync(tmp, p.data); }
-  catch (e) { try { fs.unlinkSync(tmp); } catch { } throw e; }
+  writePrivateFile(p.data, text);
   syncDir(path.dirname(p.data));
 }
 
@@ -228,7 +245,7 @@ function checkBackupText(text, name, t) {
 function saveCopy(p, text, rev) {
   for (let k = 0; ; k++) {
     const n = `stacktally.${stamp(new Date(Date.now() + k * 1000))}.r${rev}.json`;
-    if (!fs.existsSync(path.join(p.backups, n))) { writeDurable(path.join(p.backups, n), text, { exclusive: true }); syncDir(p.backups, true); return n; }
+    if (!fs.existsSync(path.join(p.backups, n))) { writePrivateFile(path.join(p.backups, n), text, { exclusive: true }); syncDir(p.backups, true); return n; }
   }
 }
 
@@ -243,7 +260,7 @@ function currentForReplacement(p, baseRev, t) {
   }
   const rev = current?.meta?.revision ?? 0;
   if (baseRev !== undefined && rev !== baseRev) throw new StoreError('conflict', t('stConflict', { rev }), { rev });
-  fs.mkdirSync(p.backups, { recursive: true });
+  ensurePrivateDir(p.backups);
   const saved = bytes === null ? null : saveCopy(p, bytes, rev);
   return { rev, saved, lang: current?.settings?.lang };
 }
@@ -264,7 +281,7 @@ export function restoreBackup(dir, ref, { dry = false, baseRev } = {}) {
   } else {
     file = /[\\/]/.test(ref) || path.isAbsolute(ref) ? path.resolve(ref) : path.join(p.backups, ref);
     name = path.basename(file);
-    let st; try { st = fs.statSync(file); } catch { }
+    const st = safeStat(file);
     if (!st || !st.isFile()) throw new StoreError('restore_missing', t('stRestoreMissing', { file }));
     db = checkBackupText(fs.readFileSync(file, 'utf8'), name, t);
   }
@@ -337,8 +354,8 @@ export function applyAndWrite(dir, ops, by, expectRevision) {
     const v = core.validate(res.db);
     if (!v.ok) throw new StoreError('invalid', t('stInvalid', { list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
     if (!res.changes.length) return { db: cur, text: curText, changes: [] };
-    fs.mkdirSync(p.backups, { recursive: true });
-    writeDurable(path.join(p.backups, `stacktally.${stamp()}.r${cur.meta.revision}.json`), curText);
+    ensurePrivateDir(p.backups);
+    saveCopy(p, curText, cur.meta.revision);
     const text = core.serialize(res.db);
     replaceData(p, text);
     rotateBackups(dir); // only after the new file is in place

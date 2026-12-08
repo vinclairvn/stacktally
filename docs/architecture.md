@@ -25,6 +25,12 @@ stacktally is a small Node.js program (Node 22 or newer, no dependencies) that s
 
 The core is a single file written as an IIFE with an ES module export at the end. The server serves it to the browser as `/core.js`, so the UI, the server, the CLI and the tests all run the same copy of the money, date and validation logic.
 
+## Private workspace files
+
+On first open, the store tightens access to existing data, backups, state, imports, workspace exports and logos, including their contents. A permission upgrade preserves file bytes, revisions and backup names. An existing user-chosen workspace root keeps its permissions. Store writes use owner-only directories (0700) and files (0600) on POSIX. Windows uses protected directory DACLs that grant inheritable full control to the current user, SYSTEM and Administrators. Stacktally checks the resulting permissions and refuses the operation if it cannot verify them.
+
+Use a local filesystem that enforces these permissions. Choose workspace and export locations where other users cannot rename or replace directories along the path. On macOS the store also removes extended ACLs that could grant access beyond the mode bits. System administrators, processes running as the same user, previously opened handles and existing copies remain outside this protection.
+
 ## Workspace layout
 
 ```

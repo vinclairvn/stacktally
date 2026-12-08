@@ -171,6 +171,7 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   // store
   stCorrupt: 'The data file is damaged ({msg}). Restore the latest copy from the backups/ folder.',
   stCorruptShort: 'The data file is damaged ({msg}).',
+  stPrivate: 'Stacktally could not secure or verify private file permissions. Check the folder permissions and use a local filesystem that supports access control.',
   stLocked: 'Another write is in progress. Try again in a few seconds.',
   stLockFail: 'Could not take the write lock.',
   stNewer: 'This data file was made by a newer stacktally (file format {version}; this copy reads up to {supported}). Update stacktally first. The file was not changed.',
@@ -538,6 +539,7 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   srvTooBig: 'Dữ liệu quá lớn để lưu một lần (tối đa 5 MB). Hãy lưu từng phần nhỏ hơn, ví dụ nhập ít dòng hơn mỗi lần.',
   stCorrupt: 'File dữ liệu bị hỏng ({msg}). Khôi phục bản gần nhất trong thư mục backups/.',
   stCorruptShort: 'File dữ liệu bị hỏng ({msg}).',
+  stPrivate: 'Stacktally không thể thiết lập hoặc xác minh quyền truy cập riêng tư. Hãy kiểm tra quyền của thư mục và dùng hệ thống tệp cục bộ có hỗ trợ kiểm soát truy cập.',
   stLocked: 'Đang có một lần ghi khác. Thử lại sau vài giây.',
   stLockFail: 'Không lấy được khóa ghi.',
   stNewer: 'File dữ liệu này do bản stacktally mới hơn tạo (định dạng {version}; bản này đọc được đến {supported}). Hãy cập nhật stacktally trước. File chưa bị đổi.',
