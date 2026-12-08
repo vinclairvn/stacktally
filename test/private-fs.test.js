@@ -254,3 +254,14 @@ test('verified private directory supplies inheritable permissions on ordinary sa
   assert.equal(spawn.mock.callCount(), 0);
   assertPrivate(f);
 });
+
+test('SDDL aliases for the built-in accounts map to the numeric SIDs of this machine', async () => {
+  const { sddlSid } = await import('../src/server/private-fs.js');
+  const user = 'S-1-5-21-1-2-3-500';
+  assert.equal(sddlSid('LA', user), 'S-1-5-21-1-2-3-500');
+  assert.equal(sddlSid('LG', user), 'S-1-5-21-1-2-3-501');
+  assert.equal(sddlSid('BA', user), 'S-1-5-32-544');
+  assert.equal(sddlSid('SY', user), 'S-1-5-18');
+  assert.equal(sddlSid('S-1-5-21-1-2-3-1001', user), 'S-1-5-21-1-2-3-1001');
+  assert.equal(sddlSid('BU', user), 'BU', 'Users stays an unknown alias and is refused');
+});

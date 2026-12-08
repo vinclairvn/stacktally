@@ -82,6 +82,17 @@ function readAcl(p) {
   } finally { fs.rmSync(out, { force: true }); }
 }
 
+// SDDL writes some SIDs as aliases. The machine's built-in Administrator account (RID 500, the user on
+// hosted CI runners) appears as LA, its Guest as LG; map them back to the numeric SID of this machine.
+export function sddlSid(sid, user = allowed()[0]) {
+  const known = { BA: 'S-1-5-32-544', SY: 'S-1-5-18' }[sid];
+  if (known) return known;
+  const domain = /^(S-1-5-21-\d+-\d+-\d+)-\d+$/.exec(user || '');
+  if (domain && sid === 'LA') return domain[1] + '-500';
+  if (domain && sid === 'LG') return domain[1] + '-501';
+  return sid;
+}
+
 function validAcl(acl, dir, inherited) {
   const m = /^D:(P)?(?:AI)?((?:\([^()]+\))+)$/.exec(acl);
   if (!m || (!m[1] && !inherited)) return false;
@@ -89,7 +100,7 @@ function validAcl(acl, dir, inherited) {
   for (const ace of m[2].matchAll(/\(([^()]+)\)/g)) {
     const [type, flags, rights, obj, child, sid, ...extra] = ace[1].split(';');
     const expectedFlags = dir ? 'OICI' : m[1] ? '' : 'ID';
-    const numeric = { BA: 'S-1-5-32-544', SY: 'S-1-5-18' }[sid] || sid;
+    const numeric = sddlSid(sid);
     if (type !== 'A' || flags !== expectedFlags || rights !== 'FA' || obj || child || extra.length || !remaining.delete(numeric)) return false;
   }
   return remaining.size === 0;
