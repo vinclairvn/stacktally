@@ -50,6 +50,11 @@ jobs:
         run: |
           sudo useradd -M stacktally-other
           node --test test/cross-user.test.js
+      - name: Delete disposable Linux account
+        if: always() && runner.os == 'Linux'
+        run: |
+          if id stacktally-other >/dev/null 2>&1; then sudo userdel stacktally-other; fi
+          if id stacktally-other >/dev/null 2>&1; then echo "account still exists" >&2; exit 1; fi
       - name: Verify cross-user access on Windows
         id: windows-user
         if: runner.os == 'Windows'

@@ -160,6 +160,11 @@ for (const kind of ['new', 'upgraded']) {
       const htmlHash = createHash('sha256').update(html).digest('hex');
       const healthProof = createHmac('sha256', server.token).update('').digest('hex');
       await asOther(scratch, { dir, entries: targets, port, htmlHash, healthProof });
+      // The owner still has full access: files read, and the API answers with the owner's credential.
+      for (const file of targets.slice(1)) assert.ok(fs.readFileSync(path.join(dir, file)).length > 0);
+      const own = await fetch('http://127.0.0.1:' + port + '/api/db', { headers: { 'x-stacktally-token': server.token } });
+      assert.equal(own.status, 200, 'the owner can still read the workspace through the API');
+      assert.equal(typeof (await own.json()).text, 'string');
     } finally {
       await new Promise(resolve => server.close(resolve));
     }
