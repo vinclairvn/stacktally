@@ -285,3 +285,21 @@ test('money coming in under a debit and credit layout is counted as money in, no
   const r2 = M.dryRun(core.emptyDb(), text, M.toProfile(g, { id: 'x' }), {});
   assert.deepEqual([r2.income, r2.unreadable], [0, 2], 'without the unmapped credit column the row stays unreadable');
 });
+
+test('card-filtered imports keep distinct occurrences and recognize a cardless legacy key', () => {
+  let db = core.emptyDb();
+  const text = 'Date,Merchant,Amount,Card\n2027-01-31,SHOP,10,1234\n2027-01-31,SHOP,10,5678\n';
+  const profile = { id: 'demo', cols: { date: 0, merchant: 1, amount: 2, last4: 3 } };
+  for (const last4 of ['1234', '5678']) {
+    const r = M.dryRun(db, text, profile, { last4 });
+    assert.equal(r.nNew, 1);
+    db = core.applyOps(db, r.ops, 'test').db;
+  }
+  assert.equal(M.dryRun(db, text, profile).nDup, 2);
+  delete profile.cols.last4;
+  const cardIds = { ...profile, cols: { ...profile.cols, cardId: 3 } };
+  const ids = M.dryRun(core.emptyDb(), text.replace('1234', 'pm_first').replace('5678', 'pm_second'), cardIds);
+  assert.deepEqual(ids.ops.map(op => op.set.importKey.split('|').at(-1)), ['card:pm_first', 'card:pm_second']);
+  db.transactions = [{ id: 'txn_old', importKey: 'demo|2027-01-31|SHOP|10|' }];
+  assert.equal(M.dryRun(db, 'Date,Merchant,Amount\n2027-01-31,SHOP,10\n', profile).nDup, 1);
+});

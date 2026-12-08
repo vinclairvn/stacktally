@@ -12,18 +12,19 @@ import { render, route } from './render.js';
 import { setupAct, setupField, setupKey } from './wizard.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
 import { hintsDismissOps } from './views/today.js';
-import { budgetPrompt, fxField, fxOpen, fxSubmit, trackAct } from './views/settings.js';
+import { budgetPrompt, fxField, fxOpen, fxSubmit, importField, trackAct } from './views/settings.js';
 
 // ---------- paid, match and undo ----------
 // Writes ops through the normal path and offers "Undo" for a few seconds: the undo ops are worked out first, from the records as they are now.
 function undoable(ops, msg) {
   var back = core.invertOps(S.db, ops).map(function (o) { o.note = t('j1.note_undo'); return o; });
   if (!commit(uiEvidence().concat(ops), null)) return false;
+  var written = S.db;
   var old = document.querySelector('.toast.undo'); if (old) old.remove();
   var el = document.createElement('div'), b = document.createElement('button');
   el.className = 'toast undo'; el.appendChild(document.createTextNode(msg + ' '));
   b.type = 'button'; b.textContent = t('j1.undo'); b.style.cssText = 'margin-left:10px;background:none;border:0;padding:0;font:inherit;font-weight:800;color:var(--amber);text-decoration:underline;cursor:pointer';
-  b.onclick = function () { el.remove(); commit(back, t('j1.undone')); };
+  b.onclick = function () { el.remove(); if (!core.canUndo(written, S.db, back)) { toast(t('undo.changed')); return; } commit(back, t('j1.undone')); };
   el.appendChild(b); document.body.appendChild(el); setTimeout(function () { el.remove(); }, 9000);
   return true;
 }
@@ -45,6 +46,7 @@ function resumePlan(subId) {
 }
 // ---------- events ----------
 $app.addEventListener('click', function (e) {
+  if (S.jsonImport && S.jsonImport.busy) { e.preventDefault(); return; }
   var a = e.target.closest('[data-act],[data-open],[data-go]'); if (!a) return;
   if (S.arrange && !a.dataset.act) { e.preventDefault(); return; } // arrange mode: the blocks are for moving, not for opening
   if (a.dataset.go) { location.hash = '#/' + a.dataset.go; return; }
@@ -124,6 +126,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'budget-del') { var bs = (S.db.settings.budgets || []).slice(); bs.splice(+v, 1); commit([{ op: 'setting', key: 'budgets', value: bs }], t('ev.budget_deleted')); }
 });
 $app.addEventListener('submit', function (e) {
+  if (S.jsonImport && S.jsonImport.busy) { e.preventDefault(); return; }
   e.preventDefault();
   if (e.target.id === 'csvform') return; // the dialog has its own buttons; Enter in a box must not import
   if (e.target.id === 'cfform') { var fd = new FormData(e.target), ch = S.modal.conflicts.map(function (_, i) { return fd.get('c' + i); }); resolveConflicts(ch); return; }
@@ -149,6 +152,8 @@ $app.addEventListener('input', function (e) {
   if (e.target.dataset.tq) { tbState(e.target.dataset.tq).q = e.target.value; tbSave(); render(); }
 });
 $app.addEventListener('change', function (e) {
+  if (S.jsonImport && S.jsonImport.busy) return;
+  if (importField(e)) return;
   clearError(e.target);
   if (csvField(e)) return;
   if (setupField(e)) return;

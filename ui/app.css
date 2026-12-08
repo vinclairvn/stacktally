@@ -1052,6 +1052,11 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .bkrow .tw small{display:block;color:var(--muted);font-weight:700}
 .bkask{flex:1 1 100%;display:grid;gap:8px;padding:10px 12px;border:1.5px solid var(--amber);border-radius:var(--r-sm);background:var(--amber-soft);color:var(--text);font-weight:700}
 .bkask p{margin:0}
+.json-import{display:grid;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.json-import p,.json-import ul{margin:0}
+.json-import label,.json-import li small{display:block}
+.json-import label select{display:block;margin-top:4px;max-width:100%}
+.json-import-details{max-height:12rem;overflow:auto}
 .bkrule{margin:0 0 10px;font-weight:700}
 .bkwipe{display:grid;gap:8px;margin-top:10px}
 .bkwipe input{height:36px;border:2px solid var(--navy);border-radius:var(--r-sm);background:var(--card);padding:0 8px;font-weight:700;font-size:var(--fs)}

@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { core } from '../core/index.js';
-import { fmtError, pickLang, translator } from '../i18n/cli.js';
+import { fmtError, fmtImportError, pickLang, translator } from '../i18n/cli.js';
 
 // Backups are kept by time, never by revision number (a restore makes the numbers go back): the newest KEEP_BACKUPS writes, then the newest
 // of each of the last KEEP_DAYS days, then the newest of each of the last KEEP_WEEKS weeks.
@@ -154,8 +154,8 @@ function writeDurable(file, text, { exclusive = false } = {}) {
 }
 
 // Flush the directory entry after a rename. Not supported on every platform, so failures are ignored.
-function syncDir(dir) {
-  try { const fd = fs.openSync(dir, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } } catch { }
+function syncDir(dir, required = false) {
+  try { const fd = fs.openSync(dir, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } } catch (e) { if (required && (process.platform !== 'win32' || !['EPERM', 'EISDIR', 'EACCES', 'EINVAL'].includes(e.code))) throw e; }
 }
 
 function stamp(d = new Date()) {
@@ -216,14 +216,30 @@ function checkBackupText(text, name, t) {
 function saveCopy(p, text, rev) {
   for (let k = 0; ; k++) {
     const n = `stacktally.${stamp(new Date(Date.now() + k * 1000))}.r${rev}.json`;
-    if (!fs.existsSync(path.join(p.backups, n))) { writeDurable(path.join(p.backups, n), text, { exclusive: true }); return n; }
+    if (!fs.existsSync(path.join(p.backups, n))) { writeDurable(path.join(p.backups, n), text, { exclusive: true }); syncDir(p.backups, true); return n; }
   }
+}
+
+// Called with the write lock held. Keep the original bytes even for CLI recovery of broken JSON.
+function currentForReplacement(p, baseRev, t) {
+  let bytes = null, current;
+  try { bytes = fs.readFileSync(p.data); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (bytes !== null) {
+    try { current = JSON.parse(bytes); } catch (e) {
+      if (baseRev !== undefined) throw new StoreError('corrupt', t('stCorrupt', { msg: e.message }));
+    }
+  }
+  const rev = current?.meta?.revision ?? 0;
+  if (baseRev !== undefined && rev !== baseRev) throw new StoreError('conflict', t('stConflict', { rev }), { rev });
+  fs.mkdirSync(p.backups, { recursive: true });
+  const saved = bytes === null ? null : saveCopy(p, bytes, rev);
+  return { rev, saved, lang: current?.settings?.lang };
 }
 
 // Put a backup back as the data file. ref = 'latest' (the newest backup that is valid) | a file name in backups/ | a path to a file.
 // The current file is saved to backups/ first, the revision goes up (never back), and one audit entry says what happened. dry = check only.
 // It takes the same write lock as every other write; the caller refuses while a server is running.
-export function restoreBackup(dir, ref, { dry = false } = {}) {
+export function restoreBackup(dir, ref, { dry = false, baseRev } = {}) {
   const p = paths(dir), t = tFor(dir);
   let file = null, name = null, db = null;
   if (ref === 'latest') {
@@ -242,34 +258,43 @@ export function restoreBackup(dir, ref, { dry = false } = {}) {
   }
   const info = { file, name, revision: db.meta.revision, dry: !!dry };
   if (dry) return info;
+  return Object.assign(info, replaceWorkspace(dir, db, name, baseRev));
+}
+
+export function replaceImport(dir, raw, baseRev) {
+  const t = tFor(dir);
+  let db;
+  try { db = core.mergeOps(core.emptyDb(), raw, true).replacement; }
+  catch (e) { throw new StoreError(e.code || 'import_shape', fmtImportError(t, e)); }
+  return replaceWorkspace(dir, db, 'import', baseRev);
+}
+
+function replaceWorkspace(dir, db, name, baseRev) {
+  const p = paths(dir), t = tFor(dir);
   const token = acquireLock(p.lock, t);
   try {
-    let curText = null, curRev = 0;
-    try { curText = fs.readFileSync(p.data, 'utf8'); } catch { }
-    if (curText != null) { try { curRev = Number(JSON.parse(curText).meta.revision) || 0; } catch { } }
-    fs.mkdirSync(p.backups, { recursive: true });
-    const saved = curText != null ? saveCopy(p, curText, curRev) : null;
+    const { rev: curRev, saved } = currentForReplacement(p, baseRev == null ? undefined : baseRev, t);
     const out = JSON.parse(JSON.stringify(db)), rev = Math.max(curRev, db.meta.revision || 0) + 1, at = core.isoVN(Date.now());
     out.meta.revision = rev; out.meta.updatedAt = at; out.meta.updatedBy = 'restore';
-    out.audit.push({ id: `au_${rev}_1`, at, by: 'restore', op: 'restore', entity: 'workspace', ref: name, before: null, after: { revision: db.meta.revision }, note: null });
+    const ids = new Set(out.audit.map((entry) => entry.id));
+    let seq = 1;
+    while (ids.has(`au_${rev}_${seq}`)) seq++;
+    out.audit.push({ id: `au_${rev}_${seq}`, at, by: 'restore', op: 'restore', entity: 'workspace', ref: name, before: null, after: { revision: db.meta.revision }, note: null });
     const v = core.validate(out);
     if (!v.ok) throw new StoreError('restore_invalid', t('stRestoreInvalid', { file: name, list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
+    if (saved) syncDir(p.backups);
     replaceData(p, core.serialize(out));
     rotateBackups(dir);
-    return Object.assign(info, { newRevision: rev, saved });
+    return { newRevision: rev, saved };
   } finally { releaseLock(p.lock, token); }
 }
 
 // Delete all data: the current file is saved to backups/ first, then the file becomes an empty workspace (only the language is kept).
 // The revision goes up (never back), so other open tabs see a new revision. Takes the write lock like every other write.
-export function wipeData(dir) {
+export function wipeData(dir, { baseRev } = {}) {
   const p = paths(dir), t = tFor(dir), token = acquireLock(p.lock, t);
   try {
-    let curText = null, curRev = 0, lang = null;
-    try { curText = fs.readFileSync(p.data, 'utf8'); } catch { }
-    if (curText != null) { try { const j = JSON.parse(curText); curRev = Number(j.meta.revision) || 0; lang = j.settings && j.settings.lang; } catch { } }
-    fs.mkdirSync(p.backups, { recursive: true });
-    const saved = curText != null ? saveCopy(p, curText, curRev) : null;
+    const { rev: curRev, saved, lang } = currentForReplacement(p, baseRev, t);
     const out = core.emptyDb(), rev = curRev + 1, at = core.isoVN(Date.now());
     if (lang) out.settings.lang = lang;
     out.meta.revision = rev; out.meta.updatedAt = at; out.meta.updatedBy = 'wipe';

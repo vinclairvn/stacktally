@@ -1,10 +1,10 @@
 import { arrange } from '../arrange.js';
 import { currencyList } from '../editor.js';
 import { render } from '../render.js';
-import { api, commit, loadFromServer, save } from '../lib/api.js';
+import { api, commit, loadFromServer, save, writeImport } from '../lib/api.js';
 import { blk, h, ic, lrow, okLine, pageHead, sectionHead, toast } from '../lib/dom.js';
 import { dayDiff, fmtD, fmtDT, fmtMoney, fmtRate, now, reportCurrency, slug } from '../lib/format.js';
-import { getLang, locale, t as tr, tn } from '../lib/i18n.js';
+import { errText, getLang, locale, t as tr, tn } from '../lib/i18n.js';
 import { budgetName, riskRows } from '../lib/records.js';
 import { CUSTOM_IC, GROUP_IC, tracking } from '../lib/tracking.js';
 import { COMMON_CURRENCIES, otherCurrencies } from '../lib/setup.js';
@@ -15,7 +15,7 @@ export function vSettings() {
   var aud = S.db.audit.slice(-80).reverse(), theme = document.documentElement.dataset.theme;
   var html = pageHead(tr('nav.settings'), null);
   bkSync();
-  var data = sectionHead('folder', tr('set.data'), null, '') + '<ul class="mini"><li class="dir"><span>' + tr('set.data_dir') + '</span>' + dirBlock() + '<small>' + tr('set.revision', { n: S.baseRev }) + '</small></li><li><span>' + tr('set.backup_each') + ' <code>backups/</code>. ' + tr('set.keep30', keepParams()) + '</span></li><li>' + tr('set.same_drive') + '</li></ul><div class="row" style="margin-top:12px"><button class="btn sm" data-act="export">' + ic('download') + tr('set.export') + '</button><button class="btn sm" data-act="export-ics">' + ic('cal') + tr('ics.button') + '</button><button class="btn sm" data-act="setup-again">' + ic('refresh') + tr('set.run_setup') + '</button></div><p class="muted" style="margin:8px 0 0;font-size:12px">' + tr('ics.hint') + '</p>';
+  var data = sectionHead('folder', tr('set.data'), null, '') + '<ul class="mini"><li class="dir"><span>' + tr('set.data_dir') + '</span>' + dirBlock() + '<small>' + tr('set.revision', { n: S.baseRev }) + '</small></li><li><span>' + tr('set.backup_each') + ' <code>backups/</code>. ' + tr('set.keep30', keepParams()) + '</span></li><li>' + tr('set.same_drive') + '</li></ul><div class="row" style="margin-top:12px"><button class="btn sm" data-act="export">' + ic('download') + tr('set.export') + '</button>' + importPicker() + '<button class="btn sm" data-act="export-ics">' + ic('cal') + tr('ics.button') + '</button><button class="btn sm" data-act="setup-again">' + ic('refresh') + tr('set.run_setup') + '</button></div><p class="muted" style="margin:8px 0 0;font-size:12px">' + tr('ics.hint') + '</p>' + importPreviewHtml();
   var rates = sectionHead('wallet', tr('set.rates'), null, '', '<button class="btn sm" data-act="fx-add" aria-expanded="' + !!S.fxForm + '">' + ic('plus') + tr('set.add') + '</button>') + fxFormHtml() + fxUseHtml() + (fx.length ? fx.slice(0, 5).map(function (f) { return lrow('<span class="tile" style="background:var(--teal-soft);color:var(--teal)">' + ic('wallet') + '</span>', Object.keys(f).filter(function (k) { return /^[A-Z]{3}_[A-Z]{3}$/.test(k); }).map(function (k) { return h(fmtRate(k, f[k])); }).join(' · '), '<span title="' + h(f.source || '') + '">' + h(fmtD(f.date) + ' · ' + rateAge(f.date) + (f.source ? ' · ' + f.source : '')) + '</span>', '', null, 'wrapsub'); }).join('') : okLine(tr('set.no_rates'))) + '<label class="setcur">' + tr('set.report_cur') + ' <select data-setting-cur="reportCurrency">' + curOptions() + '</select></label>';
   var look = sectionHead('sun', tr('set.look'), null, '') + '<div class="viewsw"><button data-act="theme" data-v="light" class="' + (theme !== 'dark' ? 'on' : '') + '">' + tr('theme.light') + '</button><button data-act="theme" data-v="dark" class="' + (theme === 'dark' ? 'on' : '') + '">' + tr('theme.dark') + '</button></div><p class="muted" style="font-weight:700;margin:12px 0 6px">' + tr('set.language') + '</p><div class="viewsw">' + ['en', 'vi'].map(function (l) { return '<button data-act="lang" data-v="' + l + '" class="' + (getLang() === l ? 'on' : '') + '">' + tr('lang.' + l) + '</button>'; }).join('') + '</div><p class="muted" style="font-weight:700;margin:12px 0 0">' + tr('set.font') + '</p>';
   var B = [{ id: 'track', w: 3, html: blk(3, trackBlock()) }, { id: 'data', w: 1, html: blk(1, data) }, { id: 'rates', w: 1, html: blk(1, rates) }, { id: 'look', w: 1, html: blk(1, look) }, { id: 'backups', w: 2, html: blk(2, backupsBlock()) }, { id: 'wipe', w: 1, html: blk(1, wipeBlock(), 'red') }];
@@ -143,17 +143,116 @@ function wipeBlock() {
 // typing the confirm word only updates the draft and the button: no re-render, so the cursor stays
 function bkField(el) {
   if (el.dataset.bk !== 'wipe') return false;
+  if (!bk().wipe) bk().wipeRev = S.baseRev;
   bk().wipe = el.value; var btn = document.getElementById('bk-wipe-btn'); if (btn) btn.disabled = !wipeOk() || bk().busy;
   return true;
 }
 // the edits not saved yet go to the file first; if they cannot be saved, nothing is restored or deleted
 function flushed() { return Promise.resolve(S.pending.length ? save() : null).then(function () { return !S.pending.length; }); }
+
+function importPicker() {
+  return importButton('import-pick', 'import.pick', '', S.mode !== 'rw' || S.offline) +
+    '<input id="json-import-file" type="file" accept=".json,application/json" data-json-import="file" hidden>';
+}
+function importButton(act, label, cls, disabled) {
+  return '<button type="button" class="btn sm' + (cls ? ' ' + cls : '') + '" data-act="' + act + '"' + (disabled ? ' disabled' : '') + '>' + tr(label) + '</button>';
+}
+function importPreviewHtml() {
+  var d = S.jsonImport;
+  if (!d) return '';
+  var p = d.plan, stale = d.rev !== S.baseRev, blocked = d.busy || S.saving || S.pending.length || S.offline || S.mode !== 'rw';
+  var html = '<div class="json-import"><strong>' + h(tr('import.preview', { file: d.name })) + '</strong>';
+  if (d.loading) html += '<p role="status">' + tr('import.reading') + '</p>';
+  if (d.format === 'stacktally') html += '<label>' + tr('import.mode') + '<select data-json-import="mode"' + (d.busy ? ' disabled' : '') + '>' +
+    '<option value="add">' + tr('import.add') + '</option><option value="replace"' + (d.replace ? ' selected' : '') + '>' + tr('import.replace') + '</option></select></label>';
+  if (d.format === 'wallos') html += '<p>' + tr('import.wallos') + '</p>';
+  if (p) {
+    html += '<p>' + h(tr('import.summary', { n: p.newPlans, m: p.alreadyHere, k: p.needsRate, f: p.issues.length })) + '</p>' +
+      '<p>' + h(tr('import.records', { n: p.records })) + '</p>';
+    if (p.rows.length) html += '<ul class="mini">' + p.rows.map(function (row) {
+      var cycle = row.cycle === 'term' ? tn('fmt.months', row.termMonths) : row.cycle ? tr('l.cycle.' + row.cycle) : '';
+      var details = [row.price && fmtMoney(row.price), cycle, row.date, tr('import.' + row.state)].filter(Boolean);
+      return '<li><b>' + h(row.name) + '</b><small>' + h(details.join(' · ')) + '</small></li>';
+    }).join('') + '</ul>';
+    if (p.skippedRows) html += '<p>' + h(tr('import.rows_skipped', { n: p.skippedRows })) + '</p>';
+    if (p.issues.length || p.conflicts.length) {
+      html += '<details><summary>' + h(tr('import.details', { n: p.issues.length, m: p.conflicts.length })) + '</summary><ul class="mini json-import-details">' +
+        p.issues.map(function (x) { return '<li>' + h(tr('import.field', x)) + '</li>'; }).join('') +
+        p.conflicts.map(function (x) { return '<li>' + h(tr('import.conflict', { collection: COLL_NAME[x.collection], id: x.id })) + '</li>'; }).join('') + '</ul></details>';
+    }
+    if (d.replace) html += '<p class="bkask">' + tr('import.warning') + '</p>';
+    if (S.pending.length) html += '<p role="status">' + tr('bk.pending') + '</p>';
+    if (stale) html += '<p role="status">' + tr('import.stale') + '</p>';
+  }
+  if (d.error) html += '<p class="ferr" role="alert">' + h(d.error) + '</p>';
+  if (d.busy) html += '<p role="status">' + tr('import.saving') + '</p>';
+  return html + '<div class="row">' +
+    (d.format && (stale || d.refresh) ? importButton('import-refresh', 'import.refresh', '', blocked) :
+      p && (p.ops.length || d.replace) && !d.validation ? importButton('import-confirm', d.replace ? 'import.confirm_replace' : 'import.confirm', d.replace ? 'danger' : '', blocked) : '') +
+    importButton('import-cancel', 'ed.cancel', 'ghost', d.busy) + '</div></div>';
+}
+function prepareImport(d) {
+  d.rev = S.baseRev; d.plan = null; d.error = null; d.validation = false; d.refresh = false;
+  try {
+    d.plan = d.format === 'wallos' ? core.wallosToOps(S.base, d.data) : core.mergeOps(S.base, d.data, d.replace);
+    if (d.plan.ops.length) {
+      var v = core.validate(core.applyOps(S.base, d.plan.ops, 'ui').db);
+      if (!v.ok) { d.validation = true; d.error = v.errors.slice(0, 5).map(errText).join('\n'); }
+    }
+  } catch (e) {
+    var key = { newer_schema: 'import.newer', bad_schema_version: 'import.version', import_format: 'import.unknown' }[e.code];
+    d.error = e.errors && e.errors.length ? e.errors.slice(0, 5).map(errText).join('\n') : tr(key || 'import.invalid', e.params);
+  }
+  render();
+}
+export function importField(e) {
+  var el = e.target, field = el.dataset.jsonImport;
+  if (!field) return false;
+  if (field === 'mode') { S.jsonImport.replace = el.value === 'replace'; prepareImport(S.jsonImport); return true; }
+  var file = el.files[0];
+  if (!file) return true;
+  var d = S.jsonImport = { name: file.name, loading: true, rev: S.baseRev };
+  render();
+  file.text().then(function (text) {
+    if (S.jsonImport !== d) return;
+    d.loading = false;
+    try { d.data = JSON.parse(text.replace(/^\uFEFF/, '')); }
+    catch { d.error = tr('import.bad_json'); render(); return; }
+    d.format = core.detectImportFormat(d.data);
+    if (!d.format) { d.error = tr('import.unknown'); render(); return; }
+    prepareImport(d);
+  }).catch(function () {
+    if (S.jsonImport === d) { d.loading = false; d.error = tr('import.bad_json'); render(); }
+  });
+  return true;
+}
+async function confirmImport() {
+  var d = S.jsonImport;
+  if (!d || !d.plan || d.validation || d.busy || d.refresh || d.rev !== S.baseRev || S.mode !== 'rw' || S.pending.length || S.saving || S.offline) return;
+  d.busy = true; d.error = null; S.saving = true; render();
+  try {
+    var out = await writeImport(d.plan, d.data, d.replace, d.rev);
+    S.jsonImport = null;
+    await loadFromServer();
+    toast(out.backup ? tr('import.backup', { file: out.backup }) : tr('import.done', { n: out.saved }));
+  } catch (e) {
+    d.error = e.code === 'import_size' ? tr('import.too_big') : e.saved ? tr('import.partial', { n: e.saved, msg: e.message }) :
+      e.stale ? tr('import.stale') : e.message || tr('api.offline');
+    if (e.stale || e.saved) { d.refresh = true; await loadFromServer(); }
+  } finally {
+    d.busy = false; S.saving = false; render();
+  }
+}
 function bkCall(route, body, done) {
   var b = bk(); if (b.busy) return; b.busy = true; b.err = null; b.errIn = route === '/api/wipe' ? 'wipe' : 'restore'; render();
   flushed().then(function (ok) {
     if (!ok) { b.busy = false; b.err = tr('bk.pending'); render(); return; }
     return api(route, { method: 'POST', body: body }).then(function (j) {
       b.busy = false;
+      if (j._status === 409) {
+        b.confirm = null; b.wipe = '';
+        return loadFromServer().then(function () { b.err = tr('bk.changed'); render(); });
+      }
       if (j._status !== 200) { b.err = tr('bk.err', { msg: j.error || j._status }); render(); return; }
       b.confirm = null; b.wipe = ''; b.rev = null;
       return loadFromServer().then(function () { toast(done); });
@@ -163,10 +262,14 @@ function bkCall(route, body, done) {
 // clicks of this page that events.js does not know: the backup buttons and the rate buttons (trackAct is the hook events.js calls for settings clicks)
 function settingsAct(act, a) {
   var b = bk(), v = a && a.dataset && a.dataset.v;
-  if (act === 'bk-restore') { b.confirm = v; b.err = null; render(); return true; }
+  if (act === 'import-pick') { document.getElementById('json-import-file').click(); return true; }
+  if (act === 'import-cancel') { S.jsonImport = null; render(); return true; }
+  if (act === 'import-refresh') { prepareImport(S.jsonImport); return true; }
+  if (act === 'import-confirm') { confirmImport(); return true; }
+  if (act === 'bk-restore') { b.confirm = v; b.confirmRev = S.baseRev; b.err = null; render(); return true; }
   if (act === 'bk-cancel') { b.confirm = null; render(); return true; }
-  if (act === 'bk-do') { var x = (b.list || []).find(function (y) { return y.file === v; }); bkCall('/api/restore', { file: v }, tr('bk.restored', { date: x ? bkWhen(x.at) : v })); return true; }
-  if (act === 'bk-wipe') { if (wipeOk()) bkCall('/api/wipe', { confirm: 'delete' }, tr('bk.wiped')); return true; }
+  if (act === 'bk-do') { var x = (b.list || []).find(function (y) { return y.file === v; }); bkCall('/api/restore', { file: v, baseRev: b.confirmRev }, tr('bk.restored', { date: x ? bkWhen(x.at) : v })); return true; }
+  if (act === 'bk-wipe') { if (wipeOk()) bkCall('/api/wipe', { confirm: 'delete', baseRev: b.wipeRev }, tr('bk.wiped')); return true; }
   if (act === 'fx-add-for') { fxOpen(v); render(); var r = document.getElementById('fx-rate'); if (r) r.focus(); return true; }
   if (act === 'fx-skip') {
     var f = S.fxForm; if (!f || !f.switchTo) return true;

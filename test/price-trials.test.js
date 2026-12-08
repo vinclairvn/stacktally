@@ -233,7 +233,7 @@ test('toICS: a trial is one event on the day it ends, with the price after it wh
     sub('sub_n', { name: 'Free Trial', status: 'trial', trialEndsAt: '2026-12-14', nextRenewalAt: '2026-12-14' }),
     sub('sub_o', { name: 'Old Trial', status: 'trial', nextRenewalAt: '2026-12-20', price: price(5) })
   ]]]);
-  const txt = core.toICS(db, { nowMs: T('2026-12-08') }), ev = (id) => txt.split('BEGIN:VEVENT').find((b) => b.includes('UID:' + id + '@'));
+  const txt = core.toICS(db, { nowMs: T('2026-12-08') }), ev = (id) => txt.split('BEGIN:VEVENT').find((b) => b.includes('UID:' + core.calendarUid(id)));
   assert.match(ev('sub_t'), /DTSTART;VALUE=DATE:20261212/); assert.match(ev('sub_t'), /SUMMARY:Trial Plan trial ends · then \$20\.00\/mo/); assert.doesNotMatch(ev('sub_t'), /RRULE/);
   assert.match(ev('sub_y'), /DTSTART;VALUE=DATE:20261213/); assert.match(ev('sub_y'), /SUMMARY:Yearly Trial trial ends · then \$99\.00\/yr/);
   assert.match(ev('sub_n'), /SUMMARY:Free Trial trial ends\r?\n/); assert.match(ev('sub_n'), /DTSTART;VALUE=DATE:20261214/);

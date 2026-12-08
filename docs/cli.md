@@ -47,6 +47,7 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 | `apply <ops.json> [--dry] [--by name]` | Apply a batch of operations. `--dry` shows the changes and writes nothing. The file is an array of operations or `{ "ops": [...] }`. |
 | `find <text>` | Case-insensitive search across all collections except the audit log. |
 | `import-csv <profile> <file.csv> [--ev id] [--dry]` | Import transactions with a CSV profile from `settings.csvProfiles`. `--ev` links an evidence record. Rows it skips are listed by line number; `--json` adds `skippedReasons` and the `sign` it used. See [CSV import and the sign of amounts](#csv-import-and-the-sign-of-amounts). |
+| `import <file.json> [--wallos] [--replace] [--dry]` | Import missing records from a stacktally or Wallos export. `--wallos` requires a Wallos file. `--replace` restores a stacktally export with a safety copy first. `--dry` previews counts, skipped fields and conflicts without writing. See [JSON import](data-model.md#json-import). |
 | `match` | Suggest which plan each unmatched transaction belongs to, and list suspected duplicates. Nothing is changed. |
 | `export <view> [--from date] [--to date] [--card id] [--out file]` | Write a CSV. `view` is `ledger`, `subscriptions`, `domains`, `accounts` or `websites`. Default output is `<workspace>/exports/`. |
 | `export ics [--out file]` | Write one calendar file (`.ics`, RFC 5545). Each active or trial plan and each domain with a date is an all-day event that repeats with its cycle (weekly, monthly, quarterly, yearly); a plan that is ending is one event on its end date; a trial with `trialEndsAt` is one event on that day ("Trial ends · then $20.00/mo", with no amount when the price after the trial is not set). Each event has a reminder for every day in `settings.alertDays` (default 7, 14, 30). The file holds plan or domain name, provider, amount and date only. It is a snapshot: export again after you change plans or domains. Default output is `<workspace>/exports/stacktally.ics`; it never overwrites. |
@@ -113,7 +114,7 @@ A data file made by a newer stacktally (`meta.schemaVersion` higher than this ve
 
 ## Writes
 
-`apply`, `import-csv` and the browser all write through `applyOps` (see [architecture.md](architecture.md#single-writer)). When a server runs for the workspace, the CLI posts to it with the session token from `.stacktally/server.json`. When it does not, the CLI takes the file lock and writes directly. Each write is validated first, backed up, and logged in the audit collection.
+`apply`, `import-csv`, add-missing JSON imports and ordinary browser saves write through `applyOps` (see [architecture.md](architecture.md#single-writer)). JSON replacement shares the backup restore path. When a server runs for the workspace, the CLI posts to it with the session token from `.stacktally/server.json`. When it does not, the CLI takes the file lock and writes directly. Each write is validated first, backed up, and logged in the audit collection.
 
 ## Exit codes
 

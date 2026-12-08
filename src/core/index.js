@@ -14,8 +14,8 @@ var core = (function () {
     emails:         { prefix: 'em', req: ['address'], refs: { providerId: 'providers', recoveryEmailId: 'emails' }, enums: { status: ['active', 'restricted', 'suspended', 'recovering', 'closed', 'unknown'], twoFA: ['on', 'off', 'unknown'] } },
     accounts:       { prefix: 'acct', req: ['providerId'], refs: { providerId: 'providers', loginEmailId: 'emails', recoveryEmailId: 'emails' }, arrays: { projectIds: 'projects' }, enums: { status: ['active', 'restricted', 'suspended', 'recovering', 'closed', 'unknown'], twoFA: ['on', 'off', 'unknown'] } },
     paymentMethods: { prefix: 'pm', req: ['label'], enums: { status: ['active', 'expired', 'blocked', 'closed', 'unknown'], network: ['visa', 'mastercard', 'amex', 'jcb', 'napas', 'paypal', 'other', null] } },
-    subscriptions:  { prefix: 'sub', req: ['providerId', 'name', 'status'], refs: { providerId: 'providers', accountId: 'accounts', paymentMethodId: 'paymentMethods' }, arrays: { projectIds: 'projects' },
-                      enums: { status: ['active', 'trial', 'canceling', 'canceled', 'paused', 'expired', 'unknown'], cycle: ['monthly', 'quarterly', 'yearly', 'weekly', 'term', 'one-time', 'usage', 'lifetime', null], scope: ['business', 'personal', null], category: ['ai', 'domain', 'hosting', 'wp-license', 'saas', 'social', 'email', 'bill', 'insurance', 'membership', 'loan', 'other', null] } },
+    subscriptions:  { prefix: 'sub', req: ['providerId', 'name', 'status'], refs: { providerId: 'providers', accountId: 'accounts', paymentMethodId: 'paymentMethods' }, arrays: { projectIds: 'projects' }, enums: { billingAnchorDay: [29, 30, 31],
+                      status: ['active', 'trial', 'canceling', 'canceled', 'paused', 'expired', 'unknown'], cycle: ['monthly', 'quarterly', 'yearly', 'weekly', 'term', 'one-time', 'usage', 'lifetime', null], scope: ['business', 'personal', null], category: ['ai', 'domain', 'hosting', 'wp-license', 'saas', 'social', 'email', 'bill', 'insurance', 'membership', 'loan', 'other', null] } },
     transactions:   { prefix: 'txn', req: ['type'], refs: { paymentMethodId: 'paymentMethods', subscriptionId: 'subscriptions', invoiceId: 'invoices', refundOf: 'transactions', providerId: 'providers', domainId: 'domains' },
                       enums: { type: ['charge', 'refund', 'fee'], recon: ['matched', 'unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected', 'disputed', 'partially_refunded', 'refunded'], scope: ['business', 'personal', null] },
                       patterns: { cycleKey: /^sub_[^@\s]+@\d{4}-\d{2}-\d{2}$/ }, // <plan id>@<due day>: which bill of which plan this transaction paid
@@ -165,18 +165,29 @@ var core = (function () {
   function fromVN(y, m, d, h, mi) { return Date.UTC(y, m - 1, d, h || 0, mi || 0) - TZ_OFFSET_MIN * 60000; }
   function isoVN(ms) { var p = vn(ms); function z(n) { return (n < 10 ? '0' : '') + n; } return p.y + '-' + z(p.m) + '-' + z(p.d) + 'T' + z(p.h) + ':' + z(p.mi) + ':00' + tzStr(); }
   function monthRange(y, m) { return { from: fromVN(y, m, 1), to: fromVN(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1) }; }
-  function addCycle(ms, cycle, n) {
+  function addCycle(ms, cycle, n, anchorDay) {
     var p = vn(ms); n = n || 1;
     if (cycle === 'weekly') return ms + 7 * DAY * n;
     var months = cycle === 'monthly' ? n : cycle === 'quarterly' ? 3 * n : cycle === 'yearly' ? 12 * n : 0;
     if (!months) return null;
     var tm = p.m - 1 + months, y = p.y + Math.floor(tm / 12), m = ((tm % 12) + 12) % 12 + 1;
     var last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    return fromVN(y, m, Math.min(p.d, last), p.h, p.mi);
+    return fromVN(y, m, Math.min(anchorDay || p.d, last), p.h, p.mi);
   }
   var PER_YEAR = { monthly: 12, quarterly: 4, yearly: 1, weekly: 52 };
   // next date of a plan: 'term' = prepaid termMonths (e.g. 24 or 36); null when the cycle cannot repeat
-  function nextOf(s, ms, n) { if (s.cycle === 'term') return s.termMonths ? addCycle(ms, 'monthly', (n || 1) * s.termMonths) : null; return addCycle(ms, s.cycle, n); }
+  function nextOf(s, ms, n) { if (s.cycle === 'term') return s.termMonths ? addCycle(ms, 'monthly', (n || 1) * s.termMonths, billingDay(s)) : null; return addCycle(ms, s.cycle, n, billingDay(s)); }
+  function billingDay(s) {
+    var due = parseT(s.nextRenewalAt);
+    if (due == null) return null;
+    var p = vn(due), last = new Date(Date.UTC(p.y, p.m, 0)).getUTCDate();
+    return p.d === last ? Math.max(p.d, s.billingAnchorDay || 0) : p.d;
+  }
+  function advanceFields(s, to) {
+    var fields = { nextRenewalAt: stampLike(s.nextRenewalAt, to) }, day = billingDay(s);
+    if (s.cycle !== 'weekly' && day >= 29) fields.billingAnchorDay = day;
+    return fields;
+  }
   function monthsPerCharge(s) { return s.cycle === 'term' ? (s.termMonths || null) : PER_YEAR[s.cycle] ? 12 / PER_YEAR[s.cycle] : null; }
 
   // ---------- lookup ----------
@@ -462,6 +473,7 @@ var core = (function () {
 
   // ---------- ops (the only write path, shared by UI and Claude) ----------
   // op: {op:'upsert', c, id, set:{}, unset:[], status, fieldStatus:{f:'verified'|...}, ev:'ev_x'|[..], note}
+  //     importMeta, when present, preserves a new record's metadata (null preserves its absence).
   //     {op:'delete', c, id, note}
   //     {op:'setting', key, value, note}
   function clone(x) { return JSON.parse(JSON.stringify(x)); }
@@ -479,9 +491,14 @@ var core = (function () {
     (ops || []).forEach(function (op, k) {
       if (op.op === 'setting') {
         var before = db.settings[op.key];
-        if (same(before, op.value)) return;
-        db.settings[op.key] = clone(op.value);
-        audit({ op: 'setting', entity: 'settings', ref: op.key, before: before === undefined ? null : before, after: op.value, note: op.note || null });
+        if (op.unset === true) {
+          if (before === undefined) return;
+          delete db.settings[op.key];
+        } else {
+          if (same(before, op.value)) return;
+          db.settings[op.key] = clone(op.value);
+        }
+        audit({ op: 'setting', entity: 'settings', ref: op.key, before: before === undefined ? null : before, after: op.unset === true ? null : op.value, note: op.note || null });
         changes.push({ op: 'setting', key: op.key }); return;
       }
       if (!SPEC[op.c] || op.c === 'audit') throw new Error('op #' + k + ': unknown collection: ' + op.c);
@@ -494,6 +511,9 @@ var core = (function () {
       }
       if (op.op !== 'upsert') throw new Error('op #' + k + ': unknown op: ' + op.op);
       var created = i < 0, rec = created ? { id: op.id } : clone(arr[i]), b = {}, a = {};
+      if (op.c === 'subscriptions' && op.set && op.set.nextRenewalAt !== undefined && !same(rec.nextRenewalAt, op.set.nextRenewalAt) && !op.set.billingAnchorDay && rec.billingAnchorDay) {
+        b.billingAnchorDay = rec.billingAnchorDay; a.billingAnchorDay = null; delete rec.billingAnchorDay;
+      }
       Object.keys(op.set || {}).forEach(function (f) {
         if (f === 'id' || f === '_meta') return;
         if (!same(rec[f], op.set[f])) { b[f] = rec[f] === undefined ? null : rec[f]; a[f] = op.set[f]; rec[f] = clone(op.set[f]); }
@@ -509,6 +529,10 @@ var core = (function () {
         });
         if (op.verified) m.verifiedAt = now;
         rec._meta = m;
+        if (created && Object.hasOwn(op, 'importMeta')) {
+          if (op.importMeta == null) delete rec._meta;
+          else rec._meta = clone(op.importMeta);
+        }
         if (JSON.stringify(m) !== mBefore && !Object.keys(a).length) { a._meta = 'source or verification updated'; }
       }
       if (!created && !Object.keys(a).length) return;
@@ -920,7 +944,7 @@ var core = (function () {
     if (s.scope) set.scope = s.scope;
     return { ok: true, txnId: txnId, key: key, from: due, to: next, money: money, ops: [
       { op: 'upsert', c: 'transactions', id: txnId, set: set, ev: opts.ev, fieldStatus: { original: 'inferred', subscriptionId: 'verified' }, note: opts.note },
-      { op: 'upsert', c: 'subscriptions', id: s.id, set: { nextRenewalAt: stampLike(s.nextRenewalAt, next) }, ev: opts.ev, fieldStatus: { nextRenewalAt: 'verified' }, note: opts.note }] };
+      { op: 'upsert', c: 'subscriptions', id: s.id, set: advanceFields(s, next), ev: opts.ev, fieldStatus: { nextRenewalAt: 'verified' }, note: opts.note }] };
   }
   // Confirming a bank line against a plan. The bill the line belongs to is the plan date closest to the line (within half a cycle, at most 10 days).
   //  - that bill was marked "Paid" before: the bank line replaces that entry (the money is counted once) and the plan does not move again;
@@ -933,6 +957,15 @@ var core = (function () {
     if (!t || !s) return null;
     var set = { subscriptionId: s.id, recon: 'matched', paymentMethodId: t.paymentMethodId || s.paymentMethodId || null }, ops = [], key = null, advance = null, replaced = null;
     var nc = t.type === 'charge' || !t.type ? nearestCycle(s, txnTime(t)) : null;
+    if (nc) {
+      var at = txnTime(t), tolerance = Math.min(10 * DAY, cycleDays(s) * DAY / 2);
+      // Rows saved before billing anchors existed can disagree with the projected previous day.
+      db.transactions.forEach(function (x) {
+        if (!x.markedPaid || !x.cycleKey || !x.cycleKey.startsWith(s.id + '@')) return;
+        var date = parseT(x.cycleKey.slice(s.id.length + 1)), dist = Math.abs(at - date);
+        if (dist <= tolerance && (nc.n < 0 && Math.abs(date - nc.date) <= 3 * DAY || dist <= nc.dist)) nc = { date: date, dist: dist, n: -1 };
+      });
+    }
     if (nc && nc.dist <= Math.min(10 * DAY, cycleDays(s) * DAY / 2)) {
       var k = cycleKeyOf(s.id, nc.date), holders = cycleHolders(db, k).filter(function (x) { return x.id !== t.id; });
       if (!holders.length || holders.every(function (x) { return x.markedPaid; })) {
@@ -942,7 +975,14 @@ var core = (function () {
       }
     }
     ops.push({ op: 'upsert', c: 'transactions', id: t.id, set: set, ev: opts.ev, fieldStatus: { subscriptionId: 'verified' }, note: opts.note });
-    if (advance) ops.push({ op: 'upsert', c: 'subscriptions', id: s.id, set: { nextRenewalAt: stampLike(s.nextRenewalAt, advance.to) }, ev: opts.ev, fieldStatus: { nextRenewalAt: 'verified' }, note: opts.note });
+    if (replaced && !s.billingAnchorDay && s.cycle !== 'weekly') {
+      var paidDate = parseT(key.slice(s.id.length + 1)), paidDay = vn(paidDate).d;
+      var due = parseT(s.nextRenewalAt);
+      if (paidDay > vn(due).d && dayKey(nextOf(Object.assign({}, s, { nextRenewalAt: dayKey(paidDate) }), paidDate, 1)) === dayKey(due)) {
+        ops.push({ op: 'upsert', c: 'subscriptions', id: s.id, set: { billingAnchorDay: paidDay }, note: opts.note });
+      }
+    }
+    if (advance) ops.push({ op: 'upsert', c: 'subscriptions', id: s.id, set: advanceFields(s, advance.to), ev: opts.ev, fieldStatus: { nextRenewalAt: 'verified' }, note: opts.note });
     return { ops: ops, key: key, advance: advance, replaced: replaced };
   }
   // Cancel, resume, reactivate: the ops for one plan. Nothing here writes; opts: { nowMs, ev, note }. Returns { ok:true, ops, until } or { ok:false, error }, error in no_plan | bad_status | no_date.
@@ -974,7 +1014,7 @@ var core = (function () {
   function invertOps(dbBefore, ops) {
     var work = clone(dbBefore), out = [];
     (ops || []).forEach(function (op) {
-      if (op.op === 'setting') { var sv = (work.settings || {})[op.key]; out.unshift({ op: 'setting', key: op.key, value: sv === undefined ? null : clone(sv) }); work = applyOps(work, [op], 'undo').db; return; }
+      if (op.op === 'setting') { var sv = (work.settings || {})[op.key]; out.unshift(Object.assign({ op: 'setting', key: op.key }, sv === undefined ? { unset: true } : { value: clone(sv) })); work = applyOps(work, [op], 'undo').db; return; }
       var cur = (work[op.c] || []).filter(function (r) { return r.id === op.id; })[0];
       if (op.op === 'delete') { if (cur) { var all = {}; Object.keys(cur).forEach(function (f) { if (f !== 'id' && f !== '_meta') all[f] = clone(cur[f]); }); out.unshift({ op: 'upsert', c: op.c, id: op.id, set: all, status: cur._meta && cur._meta.status }); } }
       else if (!cur) out.unshift({ op: 'delete', c: op.c, id: op.id });
@@ -986,6 +1026,24 @@ var core = (function () {
       work = applyOps(work, [op], 'undo').db;
     });
     return out;
+  }
+  function canUndo(written, current, inverse) {
+    var before = index(written), now = index(current);
+    return inverse.every(function (op) {
+      if (op.op === 'setting') return same(written.settings[op.key], current.settings[op.key]);
+      var a = before[op.c][op.id], b = now[op.c][op.id];
+      if (!a || !b) return a === b;
+      // Persistence stamps metadata at save time. Compare record contents and evidence, excluding generated times.
+      if (op.op === 'delete') {
+        function contents(r) {
+          var m = r._meta || {}, fields = {};
+          Object.keys(m.fields || {}).forEach(function (k) { fields[k] = [m.fields[k].status, m.fields[k].ev]; });
+          return Object.assign({}, r, { _meta: [m.status, m.sources, fields] });
+        }
+        return same(contents(a), contents(b));
+      }
+      return Object.keys(op.set || {}).concat(op.unset || []).every(function (k) { return same(a[k], b[k]); });
+    });
   }
   function duplicateSuspects(db) {
     var out = [], tx = db.transactions.filter(function (t) { return t.type === 'charge'; });
@@ -1071,6 +1129,10 @@ var core = (function () {
       if (sign === 'debit-negative' && raw > 0) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: 'income' }); return; }
       var amt = sign === 'debit-negative' ? -raw : raw; // from here on: positive = charge, negative = refund
       var key = [profile.id, date, g('merchant'), raw, g('ref') || ''].join('|');
+      var card = (g('last4') || g('cardId') || '').trim();
+      var digits = card.replace(/\D/g, '');
+      if (/^pm_[a-z0-9_-]+$/i.test(card)) key += '|card:' + card;
+      else if (digits.length >= 4) key += '|card:' + digits.slice(-4);
       // Two identical rows in one file are two real charges: the second, third... get an occurrence number in their key. Importing the same file again
       // finds every key and adds nothing; the first row keeps the key it always had.
       seen[key] = (seen[key] || 0) + 1;
@@ -1085,6 +1147,207 @@ var core = (function () {
     return { ops: ops, skipped: skipped, skippedReasons: reasons, sign: sign };
   }
   function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; } return h; }
+
+  // ---------- JSON import ----------
+  function importObject(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
+  function wallosRows(data) { return Array.isArray(data) ? data : data && data.subscriptions; }
+  function detectImportFormat(data) {
+    if (importObject(data) && importObject(data.meta) && Object.hasOwn(data.meta, 'schemaVersion')) return 'stacktally';
+    if (data && data.success === false) return null;
+    var rows = wallosRows(data);
+    if (!Array.isArray(rows)) return null;
+    if (!rows.length) return Array.isArray(data) || data.success === true ? 'wallos' : null;
+    return rows.some(function (r) {
+      return importObject(r) && (Object.hasOwn(r, 'Name') && Object.hasOwn(r, 'Payment Cycle') ||
+        Object.hasOwn(r, 'name') && Object.hasOwn(r, 'price') && (Object.hasOwn(r, 'cycle') || Object.hasOwn(r, 'next_payment')));
+    }) ? 'wallos' : null;
+  }
+  function importResult() { return { ops: [], rows: [], newPlans: 0, alreadyHere: 0, needsRate: 0, skippedRows: 0, issues: [], conflicts: [] }; }
+  function importProblem(code, errors) { var e = new Error(code); e.code = code; e.errors = errors; throw e; }
+  function importName(x) { return typeof x === 'string' ? x.trim().toLowerCase() : ''; }
+  function importPlanRow(result, rec, state) {
+    if (result.rows.length < 10) result.rows.push({ name: rec.name, price: rec.price, cycle: rec.cycle, termMonths: rec.termMonths, date: rec.nextRenewalAt, state: state });
+  }
+  function importMissingRates(db, records, ops) {
+    // The default report currency depends on the records, including the ones about to be added.
+    var view = Object.assign({}, db), added = new Map(), missing = new Map();
+    (ops || []).forEach(function (op) {
+      if (!added.has(op.c)) added.set(op.c, []);
+      added.get(op.c).push(op.set);
+    });
+    added.forEach(function (rows, c) { view[c] = view[c].concat(rows); });
+    var target = reportCurrencyOf(view);
+    return records.filter(function (rec) {
+      var from = rec.price && rec.price.currency;
+      if (!from) return false;
+      if (!missing.has(from)) missing.set(from, fxRate(db, from, target, null) == null);
+      return missing.get(from);
+    }).length;
+  }
+
+  function mergeOps(db, raw, replace) {
+    if (detectImportFormat(raw) !== 'stacktally') importProblem('import_format');
+    if (raw.meta.schemaVersion == null) importProblem('import_shape');
+    var src = migrate(clone(raw));
+    if (!Object.hasOwn(raw, 'subscriptions') || !importObject(src.settings) || !Number.isSafeInteger(src.meta.revision) || src.meta.revision < 0 ||
+        src.meta.revision >= Number.MAX_SAFE_INTEGER - 1) importProblem('import_shape');
+    var check;
+    try { check = validate(src); } catch { importProblem('import_shape'); }
+    if (!check.ok) importProblem('import_invalid', check.errors);
+    var out = importResult(), current = index(db), groups = new Set(customGroupsOf(db).map(function (g) { return g.id; }));
+    COLLECTIONS.forEach(function (c) {
+      if (c === 'audit') return;
+      src[c].forEach(function (r, i) {
+        var old = current[c][r.id];
+        if (replace) {
+          if (c !== 'subscriptions') return;
+          out.newPlans++;
+          importPlanRow(out, r, 'new');
+          return;
+        }
+        var set = Object.fromEntries(Object.entries(r).filter(function (kv) { return kv[0] !== 'id' && kv[0] !== '_meta'; }));
+        if (c === 'subscriptions' && set.groupId != null && !groups.has(set.groupId)) {
+          delete set.groupId;
+          out.issues.push({ row: i + 1, field: 'groupId' });
+        }
+        if (old) {
+          var oldFields = Object.fromEntries(Object.entries(old).filter(function (kv) { return kv[0] !== 'id' && kv[0] !== '_meta'; }));
+          var keys = Object.keys(set);
+          if (keys.length !== Object.keys(oldFields).length || keys.some(function (k) { return !same(set[k], oldFields[k]); }) ||
+              r._meta && !same(r._meta, old._meta)) out.conflicts.push({ collection: c, id: r.id });
+          if (c === 'subscriptions') { out.alreadyHere++; importPlanRow(out, r, 'existing'); }
+          return;
+        }
+        out.ops.push({ op: 'upsert', c: c, id: r.id, set: set, importMeta: r._meta || null });
+        if (c === 'subscriptions') {
+          out.newPlans++;
+          importPlanRow(out, r, 'new');
+        }
+      });
+    });
+    out.needsRate = replace ? importMissingRates(src, src.subscriptions) :
+      importMissingRates(db, out.ops.filter(function (op) { return op.c === 'subscriptions'; }).map(function (op) { return op.set; }), out.ops);
+    out.records = replace ? COLLECTIONS.filter(function (c) { return c !== 'audit'; }).reduce(function (n, c) { return n + src[c].length; }, 0) : out.ops.length;
+    if (replace) out.replacement = src;
+    return out;
+  }
+
+  // The Wallos download combines a currency symbol and the amount. Ambiguous symbols (including bare $ and ¥) need a currency code.
+  var WALLOS_CURRENCY = { '€': 'EUR', '£': 'GBP', '₫': 'VND', '₹': 'INR', '₩': 'KRW', '₽': 'RUB', '₺': 'TRY',
+    'US$': 'USD', 'CA$': 'CAD', 'C$': 'CAD', 'AU$': 'AUD', 'A$': 'AUD', 'NZ$': 'NZD', 'HK$': 'HKD', 'R$': 'BRL', 'NT$': 'TWD' };
+  var WALLOS_CATEGORIES = { software: 'saas', entertainment: 'other', streaming: 'other', utilities: 'bill',
+    internet: 'bill', phone: 'bill', domains: 'domain', memberships: 'membership', loans: 'loan', 'artificial intelligence': 'ai' };
+  function wallosPrice(raw, currency) {
+    if (importObject(currency)) currency = currency.code;
+    var cur = typeof currency === 'string' ? currency.trim().toUpperCase() : '';
+    var m = /^([^\d+.-]*?)\s*([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*([^\d]*?)$/i.exec(String(raw == null ? '' : raw).trim());
+    if (!m || !Number.isFinite(Number(m[2]))) return { field: 'price' };
+    var label = (m[1] || m[3]).trim().toUpperCase();
+    if (!CURRENCY_RE.test(cur)) cur = Object.hasOwn(WALLOS_CURRENCY, label) ? WALLOS_CURRENCY[label] : label;
+    return CURRENCY_RE.test(cur) ? { price: { amount: Number(m[2]), currency: cur } } : { field: 'currency' };
+  }
+  function wallosCycle(cycle, frequency) {
+    var key = importName(String(cycle == null ? '' : cycle)), n = frequency == null || frequency === '' ? 1 : Number(frequency);
+    var every = /^every (\d+) (days|weeks|months|years)$/.exec(key);
+    if (every) { key = every[2]; n = Number(every[1]); }
+    if (!Number.isSafeInteger(n) || n < 1) return null;
+    if (n === 1 && ['weekly', 'quarterly', 'yearly', 'monthly', 'one-time', 'lifetime'].includes(key)) return { cycle: key };
+    if (n === 1 && ['2', 'week', 'weeks'].includes(key)) return { cycle: 'weekly' };
+    var months = ['3', 'month', 'months', 'monthly'].includes(key) ? n : ['4', 'year', 'years', 'yearly'].includes(key) ? n * 12 : 0;
+    if (!months || !Number.isSafeInteger(months)) return null;
+    var standard = { 1: 'monthly', 3: 'quarterly', 12: 'yearly' };
+    return standard[months] ? { cycle: standard[months] } : { cycle: 'term', termMonths: months };
+  }
+  function wallosToOps(db, data) {
+    if (detectImportFormat(data) !== 'wallos') importProblem('import_format');
+    var out = importResult(), providers = new Map(), cards = new Map(), existing = new Map(), uses = new Map(), plans = [];
+    var ids = new Set(db.providers.concat(db.subscriptions).map(function (r) { return r.id; }));
+    db.providers.forEach(function (p) { var k = importName(p.name); if (!providers.has(k)) providers.set(k, p.id); });
+    db.paymentMethods.forEach(function (p) { var k = importName(p.label); cards.set(k, cards.has(k) ? null : p.id); });
+    db.subscriptions.forEach(function (s) {
+      var k = importName(s.name);
+      if (providers.get(k) === s.providerId) existing.set(k, (existing.get(k) || 0) + 1);
+    });
+    function nextId(prefix, name) {
+      var base = prefix + '_wallos_' + (hash(name) >>> 0).toString(36), id = base, i = 1;
+      while (ids.has(id)) id = base + '_' + (++i);
+      ids.add(id);
+      return id;
+    }
+    wallosRows(data).forEach(function (r, i) {
+      function skip(field) { out.issues.push({ row: i + 1, field: field }); }
+      if (!importObject(r)) { out.skippedRows++; skip('name'); return; }
+      var known = new Set();
+      function get() {
+        var keys = Array.from(arguments);
+        keys.forEach(function (k) { known.add(k); });
+        var k = keys.find(function (k) { return r[k] != null && r[k] !== ''; });
+        return k === undefined ? undefined : r[k];
+      }
+      var name = get('Name', 'name'), key = importName(name);
+      if (!key) { out.skippedRows++; skip('name'); return; }
+      var occurrence = (uses.get(key) || 0) + 1;
+      uses.set(key, occurrence);
+      var set = { name: name.trim() }, status = get('State', 'Active', 'inactive');
+      var flag = importName(String(status));
+      set.status = ['disabled', 'no', '1', 'true'].includes(flag) ? 'paused' : 'active';
+      if (status !== undefined && !['disabled', 'no', '1', 'true', 'enabled', 'yes', '0', 'false'].includes(flag)) {
+        set.status = 'unknown'; skip('inactive');
+      }
+      var renewal = get('Renewal', 'auto_renew'), auto = importName(String(renewal));
+      if (['automatic', '1', 'true'].includes(auto)) set.autoRenew = true;
+      else if (['manual', '0', 'false'].includes(auto)) set.autoRenew = false;
+      else if (renewal !== undefined) skip('auto_renew');
+      var cycle = wallosCycle(get('Payment Cycle', 'cycle'), get('frequency'));
+      if (cycle) Object.assign(set, cycle); else skip('cycle');
+      var date = get('Next Payment', 'next_payment');
+      if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && parseT(date) != null) set.nextRenewalAt = date;
+      else if (date !== undefined) skip('next_payment');
+      var price = wallosPrice(get('Price', 'price'), get('Currency', 'currency', 'currency_code'));
+      if (price.price) set.price = price.price; else skip(price.field);
+      var category = get('Category', 'category'), cat = importName(category);
+      if (Object.hasOwn(WALLOS_CATEGORIES, cat)) cat = WALLOS_CATEGORIES[cat];
+      if (cat && SPEC.subscriptions.enums.category.includes(cat)) set.category = cat;
+      else if (category !== undefined) skip('category');
+      var card = get('Payment Method', 'payment_method', 'paymentMethod'), paymentId = cards.get(importName(card));
+      if (paymentId) set.paymentMethodId = paymentId;
+      else if (card !== undefined) skip('payment_method');
+      var notes = get('Notes', 'notes'), url = get('URL', 'url');
+      if (typeof notes === 'string') set.notes = notes;
+      else if (notes !== undefined) skip('notes');
+      var link = safeUrl(url);
+      if (link && /^https?:\/\//i.test(link)) set.billingUrl = link;
+      else if (url !== undefined) skip('url');
+      Object.keys(r).filter(function (k) { return !known.has(k) && r[k] != null && r[k] !== ''; }).forEach(skip);
+      if (occurrence <= (existing.get(key) || 0)) { out.alreadyHere++; importPlanRow(out, set, 'existing'); return; }
+      if (price.field === 'currency') out.needsRate++;
+      if (!providers.has(key)) {
+        var providerId = nextId('prov', key);
+        providers.set(key, providerId);
+        out.ops.push({ op: 'upsert', c: 'providers', id: providerId, set: { name: set.name, kind: 'other' } });
+      }
+      set.providerId = providers.get(key);
+      out.ops.push({ op: 'upsert', c: 'subscriptions', id: nextId('sub', key), set: set });
+      plans.push(set);
+      out.newPlans++;
+      importPlanRow(out, set, 'new');
+    });
+    out.needsRate += importMissingRates(db, plans, out.ops);
+    out.records = out.ops.length;
+    return out;
+  }
+  // Keep Wallos requests below the server limit. Providers precede the plans that reference them.
+  function wallosBatches(ops) {
+    var encoder = new TextEncoder(), parts = [], batch = [], bytes = 0;
+    ops.forEach(function (op) {
+      var size = encoder.encode(JSON.stringify(op)).length + 1;
+      if (size > 4 * 1024 * 1024) importProblem('import_size');
+      if (batch.length && (bytes + size > 1000000 || batch.length >= 2000)) { parts.push(batch); batch = []; bytes = 0; }
+      batch.push(op); bytes += size;
+    });
+    if (batch.length) parts.push(batch);
+    return parts;
+  }
 
   // ---------- CSV export columns (one copy: the UI export and `stacktally export`) ----------
   // t(key) turns a header or label key (csv.*, l.<group>.<code>) into text in the caller's language; the core holds codes only.
@@ -1159,6 +1422,12 @@ var core = (function () {
     out.push(cur);
     return out.join('\r\n');
   }
+  // FNV-1a over UTF-8 gives the same opaque calendar identifier in Node and the browser.
+  function calendarUid(id) {
+    var value = 0xcbf29ce484222325n;
+    for (var byte of new TextEncoder().encode(id)) value = BigInt.asUintN(64, (value ^ BigInt(byte)) * 0x100000001b3n);
+    return value.toString(16).padStart(16, '0') + '@stacktally';
+  }
   function toICS(db, opts) {
     opts = opts || {};
     var ix = index(db), rc = reportCurrencyOf(db), nowMs = opts.nowMs == null ? Date.now() : opts.nowMs, T = typeof opts.t === 'function' ? opts.t : null;
@@ -1166,7 +1435,7 @@ var core = (function () {
     function z(n) { return (n < 10 ? '0' : '') + n; }
     function ymd(ms) { return dayKey(ms).replace(/-/g, ''); }
     function nextDay(ms) { var p = vn(ms); return ymd(fromVN(p.y, p.m, p.d + 1)); }
-    function clean(s) { return String(s == null ? '' : s).replace(/\S+@\S+\.\S+/g, '').replace(/[ \t]+/g, ' ').trim(); }
+    function clean(s) { return String(s == null ? '' : s).replace(/\S+@\S+\.\S+/g, '').replace(/(?:\bcard[\s:#-]*|[•*x]+[\s-]*)\d{3,4}(?!\d)/gi, '…').replace(/[ \t]+/g, ' ').trim(); }
     var u = new Date(nowMs), stamp = u.getUTCFullYear() + z(u.getUTCMonth() + 1) + z(u.getUTCDate()) + 'T' + z(u.getUTCHours()) + z(u.getUTCMinutes()) + z(u.getUTCSeconds()) + 'Z';
     var days = (db.settings && Array.isArray(db.settings.alertDays) ? db.settings.alertDays : [7, 14, 30]).filter(function (x) { return typeof x === 'number' && x > 0 && Math.floor(x) === x; });
     var out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//VINCLAIR//stacktally ' + (opts.version || '') + '//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:stacktally'];
@@ -1175,8 +1444,9 @@ var core = (function () {
       return (varies ? '~' : '') + formatMoney(m.amount, m.currency || rc, { locale: opts.locale || 'en-US' });
     }
     // RRULE for a cycle, from the first date. Days 29-31 follow addCycle: the last day of a shorter month.
-    function rrule(cycle, startMs, untilMs) {
+    function rrule(cycle, startMs, untilMs, anchorDay) {
       var p = vn(startMs), r;
+      if (anchorDay) p.d = anchorDay;
       if (cycle === 'weekly') r = 'FREQ=WEEKLY';
       else if (cycle === 'monthly' || cycle === 'quarterly') {
         r = 'FREQ=MONTHLY' + (cycle === 'quarterly' ? ';INTERVAL=3' : '');
@@ -1185,13 +1455,13 @@ var core = (function () {
         r = 'FREQ=YEARLY';
         if (p.m === 2 && p.d === 29) r += ';BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1';
       } else return '';
-      if (untilMs != null) { var lastDay = untilMs - DAY; if (lastDay >= startMs) r += ';UNTIL=' + ymd(lastDay); }
+      if (untilMs != null) { var lastDay = untilMs - DAY; r += ';UNTIL=' + ymd(lastDay); }
       return 'RRULE:' + r;
     }
     function event(id, startMs, summary, descr, rule, alarmDays, alarmText, weekly) {
       var ds = alarmDays.filter(function (n) { return !weekly || n < 7; });
       if (weekly && !ds.length && alarmDays.length) ds = [1];
-      out.push('BEGIN:VEVENT', 'UID:' + id + '@stacktally', 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + ymd(startMs), 'DTEND;VALUE=DATE:' + nextDay(startMs));
+      out.push('BEGIN:VEVENT', 'UID:' + calendarUid(id), 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + ymd(startMs), 'DTEND;VALUE=DATE:' + nextDay(startMs));
       if (rule) out.push(rule);
       out.push('SUMMARY:' + icsEscape(summary));
       if (descr) out.push('DESCRIPTION:' + icsEscape(descr));
@@ -1219,8 +1489,8 @@ var core = (function () {
         event(s.id, parseT(s.trialEndsAt), ttl, descr, '', days, ttl, false);
         return;
       }
-      if (next == null) return;
-      var weekly = s.cycle === 'weekly', rule = s.cycle === 'term' ? '' : rrule(s.cycle, next, stop);
+      if (next == null || (stop != null && dayKey(next) >= dayKey(stop))) return;
+      var weekly = s.cycle === 'weekly', rule = s.cycle === 'term' ? '' : rrule(s.cycle, next, stop, billingDay(s));
       var title = say(s.status === 'trial' ? 'ics.trial_ends' : 'ics.renews', name) + (amt ? ' · ' + amt : '');
       event(s.id, next, title, descr, rule, days, title, weekly);
     });
@@ -1505,8 +1775,9 @@ var core = (function () {
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
-    matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
-    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, priceHistory: priceHistory, priceRises: priceRises, priceRiseSeenOps: priceRiseSeenOps, chargedAfterCancel: chargedAfterCancel, recurringSuspects: recurringSuspects, notSubscriptionOps: notSubscriptionOps, PRICE_RISE_DAYS: PRICE_RISE_DAYS, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
+    matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, canUndo: canUndo, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
+    detectImportFormat: detectImportFormat, wallosToOps: wallosToOps, wallosBatches: wallosBatches, mergeOps: mergeOps,
+    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, calendarUid: calendarUid, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, priceHistory: priceHistory, priceRises: priceRises, priceRiseSeenOps: priceRiseSeenOps, chargedAfterCancel: chargedAfterCancel, recurringSuspects: recurringSuspects, notSubscriptionOps: notSubscriptionOps, PRICE_RISE_DAYS: PRICE_RISE_DAYS, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();
 
 export { core };
