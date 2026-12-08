@@ -63,6 +63,14 @@ async function probe({ user, dir, entries, wide, port, htmlHash, healthProof }) 
   return 0;
 }
 
+// Windows PowerShell 5.1 must load its own modules: a PSModulePath inherited from pwsh (as on CI) hides
+// Microsoft.PowerShell.Security, so ConvertTo-SecureString is not found.
+function windowsPowerShellEnv() {
+  const env = { ...process.env, PROBE_NODE: process.execPath };
+  for (const key of Object.keys(env)) if (key.toLowerCase() === 'psmodulepath') delete env[key];
+  return env;
+}
+
 async function asOther(scratch, args) {
   const script = 'probe.cjs';
   fs.writeFileSync(path.join(scratch, script),
@@ -81,7 +89,7 @@ async function asOther(scratch, args) {
         'exit $child.ExitCode',
       ].join('\n');
       await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command],
-        { cwd: scratch, windowsHide: true, env: { ...process.env, PROBE_NODE: process.execPath } });
+        { cwd: scratch, windowsHide: true, env: windowsPowerShellEnv() });
     } else {
       await run('sudo', ['-n', '-u', user, '--', process.execPath, script], { cwd: scratch });
     }
