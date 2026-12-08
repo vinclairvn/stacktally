@@ -37,8 +37,9 @@ export function vSubs() {
   var on = groupsOn(), grp = on.indexOf(S.subsGroup) >= 0 ? S.subsGroup : '';
   var decs = core.renewalDecisions(S.db, t).pending;
   decs.forEach(function (x) { if (x.c === 'subscriptions') dec[x.rec.id] = 1; });
+  var showCanc = !!(S.showCanc && S.showCanc.subs), nCanc = st.status === 'live' ? S.db.subscriptions.filter(function (s) { return s.status === 'canceled' && (!grp || core.groupOfPlan(s) === grp) && (!st.cat || s.category === st.cat) && (!st.pm || s.paymentMethodId === st.pm); }).length : 0;
   var base = S.db.subscriptions.filter(function (s) {
-    if (st.status === 'live' && ['active', 'trial', 'canceling', 'paused', 'unknown'].indexOf(s.status) < 0) return false;
+    if (st.status === 'live' && ['active', 'trial', 'canceling', 'paused', 'unknown'].indexOf(s.status) < 0 && !(showCanc && s.status === 'canceled')) return false;
     if (st.status && st.status !== 'live' && s.status !== st.status) return false;
     if (grp && core.groupOfPlan(s) !== grp) return false;
     if (st.cat && s.category !== st.cat) return false; if (st.pm && s.paymentMethodId !== st.pm) return false; return true;
@@ -70,6 +71,6 @@ export function vSubs() {
   var save = sectionHead('trend', tr('today.savings'), hints.length || null, hints.length ? 'amber' : '', nNoWeb ? '<button class="linkbtn" data-act="hintsall">' + (S.hintsAll ? tr('today.collapse') : tn('subs.more_domains', nNoWeb)) + '</button>' : '', null, 'save') +
     (hs.length ? hs.map(function (x) { var c = x.sub ? 'subscriptions' : 'domains', r = x.sub || x.domain; return lrow(logoOf(c, r), h(r.name), h(hintText(x)), x.monthly ? '≈ ' + fmtShort(x.monthly) + '<small>' + tr('today.per_month') + '</small>' : '', c + ':' + r.id); }).join('') : okLine(tr('today.no_savings')));
   B.push({ id: 'decide', w: 2, html: blk(2, decide, 'hero') }, { id: 'savings', w: 1, html: blk(1, save) });
-  B.push({ id: 'all', w: 3, html: blk(3, sectionHead(grp ? groupIcon(grp) : 'subs', grp ? groupName(grp) : tr('subs.all'), rows.length, '') + toolbar('subs', CH, 'tb.u.plan', gchips + sel('status', tr('subs.any_status'), [['live', tr('subs.live')]].concat(Object.keys(L.sub).map(function (k) { return [k, L.sub[k]]; }))) + sel('cat', tr('subs.any_cat'), Object.keys(L.cat).map(function (k) { return [k, L.cat[k]]; })) + sel('pm', tr('subs.any_card'), pmOpts())) + table, 'flat') });
+  B.push({ id: 'all', w: 3, html: blk(3, sectionHead(grp ? groupIcon(grp) : 'subs', grp ? groupName(grp) : tr('subs.all'), rows.length, '', nCanc ? '<button class="linkbtn" data-act="showcanc" data-v="subs">' + h(showCanc ? tr('cancel.hide') : tr('cancel.show', { n: nCanc })) + '</button>' : '') + toolbar('subs', CH, 'tb.u.plan', gchips + sel('status', tr('subs.any_status'), [['live', tr('subs.live')]].concat(Object.keys(L.sub).map(function (k) { return [k, L.sub[k]]; }))) + sel('cat', tr('subs.any_cat'), Object.keys(L.cat).map(function (k) { return [k, L.cat[k]]; })) + sel('pm', tr('subs.any_card'), pmOpts())) + table, 'flat') });
   return html + arrange('subs', B);
 }

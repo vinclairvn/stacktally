@@ -77,7 +77,7 @@ With the npx form, put the command after the package: `npx github:vinclairvn/sta
 
 ## Data and privacy
 
-- One folder holds everything: `data/stacktally.json`, `backups/` (the last 30 versions, copied on every save) and `imports/` (invoices and statements you drop in).
+- One folder holds everything: `data/stacktally.json`, `backups/` (a copy on every save; the last 30, plus one per day for 14 days and one per week for 8 weeks, are kept) and `imports/` (invoices and statements you drop in).
 - The server listens on `127.0.0.1` only and checks every request.
 - It refuses to store passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV and PIN. Cards keep only the last 4 digits and the expiry month.
 - Only `stacktally logo add`, which you run by hand, uses the network.
@@ -86,7 +86,7 @@ More in [SECURITY](.github/SECURITY.md) and [docs/architecture.md](docs/architec
 
 ## Logos
 
-Brand icons in `assets/logos/` come from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) and, for Ideogram, from [theSVG](https://github.com/glincker/thesvg) (MIT, as declared on its icon page). Versions and sources are in `assets/logos/sources.json`. Logos are trademarks of their owners and are used only to identify the services. A provider with no logo shows a tile with its first letters.
+Brand icons in `assets/logos/` come from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) and from [theSVG](https://github.com/glincker/thesvg) (Ideogram, Canva, Adobe, Slack, Disney+, Microsoft and a few others). The licence of a drawing covers only the file; the marks themselves stay with their owners. Versions and sources are in `assets/logos/sources.json`. Logos are trademarks of their owners and are used only to identify the services. A provider with no logo shows a tile with its first letters.
 
 To add a logo we do not ship: `stacktally logo add "Provider name"` downloads it once from Simple Icons (or theSVG with `--from thesvg`) into `<workspace>/logos/` and links it to the provider. See [docs/cli.md](docs/cli.md#logos).
 

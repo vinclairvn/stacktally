@@ -1,23 +1,24 @@
 import { arrange } from '../arrange.js';
 import { currencyList } from '../editor.js';
 import { render } from '../render.js';
-import { commit } from '../lib/api.js';
-import { blk, h, ic, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
-import { fmtD, fmtDT, fmtMoney, fmtRate, now, reportCurrency, slug } from '../lib/format.js';
-import { getLang, t as tr } from '../lib/i18n.js';
+import { api, commit, loadFromServer, save } from '../lib/api.js';
+import { blk, h, ic, lrow, okLine, pageHead, sectionHead, toast } from '../lib/dom.js';
+import { dayDiff, fmtD, fmtDT, fmtMoney, fmtRate, now, reportCurrency, slug } from '../lib/format.js';
+import { getLang, locale, t as tr, tn } from '../lib/i18n.js';
 import { budgetName, riskRows } from '../lib/records.js';
 import { CUSTOM_IC, GROUP_IC, tracking } from '../lib/tracking.js';
-import { COMMON_CURRENCIES } from '../lib/setup.js';
+import { COMMON_CURRENCIES, otherCurrencies } from '../lib/setup.js';
 import { COLL_NAME, L, S } from '../state.js';
 
 export function vSettings() {
   var st = S.db.settings, fx = (st.fx || []).slice().sort(function (a, b) { return core.parseT(b.date) - core.parseT(a.date); });
   var aud = S.db.audit.slice(-80).reverse(), theme = document.documentElement.dataset.theme;
   var html = pageHead(tr('nav.settings'), null);
-  var data = sectionHead('folder', tr('set.data'), null, '') + '<ul class="mini"><li class="dir"><span>' + tr('set.data_dir') + '</span>' + dirBlock() + '<small>' + tr('set.revision', { n: S.baseRev }) + '</small></li><li><span>' + tr('set.backup_each') + ' <code>backups/</code>. ' + tr('set.keep30') + '</span></li><li>' + tr('set.same_drive') + '</li></ul><div class="row" style="margin-top:12px"><button class="btn sm" data-act="export">' + ic('download') + tr('set.export') + '</button><button class="btn sm" data-act="setup-again">' + ic('refresh') + tr('set.run_setup') + '</button></div>';
-  var rates = sectionHead('wallet', tr('set.rates'), null, '', '<button class="btn sm" data-act="fx-add" aria-expanded="' + !!S.fxForm + '">' + ic('plus') + tr('set.add') + '</button>') + fxFormHtml() + (fx.length ? fx.slice(0, 5).map(function (f) { return lrow('<span class="tile" style="background:var(--teal-soft);color:var(--teal)">' + ic('wallet') + '</span>', Object.keys(f).filter(function (k) { return /^[A-Z]{3}_[A-Z]{3}$/.test(k); }).map(function (k) { return h(fmtRate(k, f[k])); }).join(' · '), '<span title="' + h(f.source || '') + '">' + h(fmtD(f.date) + (f.source ? ' · ' + f.source : '')) + '</span>', '', null, 'wrapsub'); }).join('') : okLine(tr('set.no_rates'))) + '<label class="setcur">' + tr('set.report_cur') + ' <select data-setting-cur="reportCurrency">' + curOptions() + '</select></label>';
+  bkSync();
+  var data = sectionHead('folder', tr('set.data'), null, '') + '<ul class="mini"><li class="dir"><span>' + tr('set.data_dir') + '</span>' + dirBlock() + '<small>' + tr('set.revision', { n: S.baseRev }) + '</small></li><li><span>' + tr('set.backup_each') + ' <code>backups/</code>. ' + tr('set.keep30', keepParams()) + '</span></li><li>' + tr('set.same_drive') + '</li></ul><div class="row" style="margin-top:12px"><button class="btn sm" data-act="export">' + ic('download') + tr('set.export') + '</button><button class="btn sm" data-act="setup-again">' + ic('refresh') + tr('set.run_setup') + '</button></div>';
+  var rates = sectionHead('wallet', tr('set.rates'), null, '', '<button class="btn sm" data-act="fx-add" aria-expanded="' + !!S.fxForm + '">' + ic('plus') + tr('set.add') + '</button>') + fxFormHtml() + fxUseHtml() + (fx.length ? fx.slice(0, 5).map(function (f) { return lrow('<span class="tile" style="background:var(--teal-soft);color:var(--teal)">' + ic('wallet') + '</span>', Object.keys(f).filter(function (k) { return /^[A-Z]{3}_[A-Z]{3}$/.test(k); }).map(function (k) { return h(fmtRate(k, f[k])); }).join(' · '), '<span title="' + h(f.source || '') + '">' + h(fmtD(f.date) + ' · ' + rateAge(f.date) + (f.source ? ' · ' + f.source : '')) + '</span>', '', null, 'wrapsub'); }).join('') : okLine(tr('set.no_rates'))) + '<label class="setcur">' + tr('set.report_cur') + ' <select data-setting-cur="reportCurrency">' + curOptions() + '</select></label>';
   var look = sectionHead('sun', tr('set.look'), null, '') + '<div class="viewsw"><button data-act="theme" data-v="light" class="' + (theme !== 'dark' ? 'on' : '') + '">' + tr('theme.light') + '</button><button data-act="theme" data-v="dark" class="' + (theme === 'dark' ? 'on' : '') + '">' + tr('theme.dark') + '</button></div><p class="muted" style="font-weight:700;margin:12px 0 6px">' + tr('set.language') + '</p><div class="viewsw">' + ['en', 'vi'].map(function (l) { return '<button data-act="lang" data-v="' + l + '" class="' + (getLang() === l ? 'on' : '') + '">' + tr('lang.' + l) + '</button>'; }).join('') + '</div><p class="muted" style="font-weight:700;margin:12px 0 0">' + tr('set.font') + '</p>';
-  var B = [{ id: 'track', w: 3, html: blk(3, trackBlock()) }, { id: 'data', w: 1, html: blk(1, data) }, { id: 'rates', w: 1, html: blk(1, rates) }, { id: 'look', w: 1, html: blk(1, look) }];
+  var B = [{ id: 'track', w: 3, html: blk(3, trackBlock()) }, { id: 'data', w: 1, html: blk(1, data) }, { id: 'rates', w: 1, html: blk(1, rates) }, { id: 'look', w: 1, html: blk(1, look) }, { id: 'backups', w: 2, html: blk(2, backupsBlock()) }, { id: 'wipe', w: 1, html: blk(1, wipeBlock(), 'red') }];
   var bud = sectionHead('trend', tr('set.budgets'), (st.budgets || []).length || null, '', '<button class="btn sm" data-act="budget-add">' + ic('plus') + tr('set.add') + '</button>') + ((st.budgets || []).length ? st.budgets.map(function (b, i) { return lrow('<span class="tile" style="background:var(--teal-soft);color:var(--teal)">' + ic('wallet') + '</span>', h(budgetName(b)), h(tr('set.by_' + b.scope)), h(fmtMoney({ amount: b.monthly != null ? b.monthly : b.monthlyVND, currency: b.monthly != null ? b.currency || reportCurrency() : 'VND' })) + '<small><button class="btn sm ghost danger" data-act="budget-del" data-v="' + i + '">' + tr('tb.delete') + '</button></small>', null); }).join('') : okLine(tr('set.no_budgets')));
   var about = sectionHead('check', tr('set.about'), null, '', null, null, 'data') + '<div class="about"><div class="lock"><img src="assets/brand/stacktally.svg" alt=""><b>stack<em>tally</em></b></div><p class="muted" style="margin:0;font-weight:700">' + tr('set.about_text') + '</p><div class="by"><img src="assets/brand/vinclair.png" alt=""><span>' + tr('brand.by') + ' <b>VINCLAIR</b></span></div><small class="muted" style="font-weight:700">' + tr('set.license', { v: S.db.meta.schemaVersion }) + '</small></div>';
   B.push({ id: 'budgets', w: 2, html: blk(2, bud) }, { id: 'about', w: 1, html: blk(1, about) });
@@ -28,7 +29,7 @@ export function vSettings() {
   var rk = riskRows();
   B.push({ id: 'risks', w: 3, html: blk(3, sectionHead('alert', tr('todo.g.risk'), rk.length || null, rk.length ? 'amber' : 'green', null, null, 'todo') + '<p class="muted" style="margin:0 0 8px;font-weight:700">' + tr('set.risk_text') + '</p>' + (rk.length ? rk.join('') : okLine(tr('set.no_risks'))), rk.length ? 'amber' : '') });
   B.push({ id: 'audit', w: 3, html: '<details class="blk s3 flat"><summary>' + sectionHead('doc', tr('set.audit'), S.db.audit.length, '') + '</summary><div class="tbl-wrap" style="max-height:520px;overflow:auto"><table class="t audit"><tbody>' + aud.map(function (a) {
-    var what = a.op === 'setting' ? tr('set.a_setting', { ref: a.ref }) : tr(a.op === 'create' ? 'set.a_create' : a.op === 'delete' ? 'set.a_delete' : 'set.a_edit', { what: COLL_NAME[a.entity] || a.entity, ref: a.ref });
+    var what = a.op === 'restore' || a.op === 'wipe' ? tr('set.a_' + a.op) : a.op === 'setting' ? tr('set.a_setting', { ref: a.ref }) : tr(a.op === 'create' ? 'set.a_create' : a.op === 'delete' ? 'set.a_delete' : 'set.a_edit', { what: COLL_NAME[a.entity] || a.entity, ref: a.ref });
     var flds = a.after && typeof a.after === 'object' ? Object.keys(a.after).join(', ') : '';
     return '<tr><td class="num" style="white-space:nowrap">' + fmtDT(core.parseT(a.at)) + '</td><td><span class="chip ' + (a.by === 'ui' ? 'teal' : '') + '">' + h(a.by === 'ui' ? tr('dr.by_ui') : a.by) + '</span></td><td>' + h(what) + (a.op === 'update' && flds ? '<small>' + h(flds) + '</small>' : '') + (a.note ? '<small>' + h(a.note) + '</small>' : '') + '</td></tr>';
   }).join('') + '</tbody></table></div></details>' });
@@ -40,29 +41,139 @@ function dirBlock() {
   return '<code class="dirpath">' + h(dir) + '</code><button type="button" class="btn sm" data-act="copy" data-v="' + h(dir) + '" aria-label="' + h(tr('dom.copy_x', { text: dir })) + '">' + ic('copy') + tr('dom.copy') + '</button>';
 }
 // ---------- add an exchange rate: "1 [USD] = [rate] [VND]", a small form in the card; replaces the two browser prompts ----------
-export function fxOpen() { var cur = reportCurrency(); S.fxForm = { from: cur === 'USD' ? 'EUR' : 'USD', to: cur, rate: '', err: null }; }
+export function fxOpen(from, extra) {
+  var cur = reportCurrency(), need = missingRates(cur);
+  S.fxForm = Object.assign({ from: from || need[0] || (cur === 'USD' ? 'EUR' : 'USD'), to: cur, rate: '', date: today(), err: null }, extra || {});
+}
+function today() { return core.isoVN(now()).slice(0, 10); }
 function fxFormHtml() {
   var f = S.fxForm; if (!f) return '';
   var opts = function (sel) { return currencyList(sel).map(function (c) { return '<option' + (c === sel ? ' selected' : '') + '>' + c + '</option>'; }).join(''); };
   return '<form id="fxform" class="fxform" novalidate><div class="fxrow"><span class="fx1">1</span><select data-fx="from" aria-label="' + h(tr('set.fx_from')) + '">' + opts(f.from) + '</select><span>=</span>' +
     '<input id="fx-rate" data-fx="rate" inputmode="decimal" autocomplete="off" value="' + h(f.rate) + '" placeholder="' + h(tr('set.fx_ph')) + '" aria-label="' + h(tr('set.fx_rate')) + '" aria-required="true"' + (f.err ? ' aria-invalid="true" aria-describedby="fx-err"' : '') + '><select data-fx="to" aria-label="' + h(tr('set.fx_to')) + '">' + opts(f.to) + '</select></div>' +
-    (f.err ? '<small class="ferr" id="fx-err" role="alert">' + h(f.err) + '</small>' : '') + '<small class="muted fxhint">' + h(tr('set.fx_hint')) + '</small>' +
-    '<div class="row" style="gap:8px"><button class="btn sm">' + tr('set.fx_save') + '</button><button type="button" class="btn sm ghost" data-act="fx-cancel">' + tr('ed.cancel') + '</button></div></form>';
+    (f.err ? '<small class="ferr" id="fx-err" role="alert">' + h(f.err) + '</small>' : '') + '<label class="fxdate"><small class="muted">' + h(tr('fx.date')) + '</small><input type="date" id="fx-date" data-fx="date" value="' + h(f.date) + '" aria-label="' + h(tr('fx.date')) + '"></label>' +
+    (f.switchTo ? '<small class="fxwarn" role="alert">' + h(tr('fx.switch_warn', { cur: f.from, to: f.switchTo })) + '</small>' : '') + '<small class="muted fxhint">' + h(tr('set.fx_hint')) + '</small>' +
+    '<div class="row" style="gap:8px"><button class="btn sm">' + (f.switchTo ? tr('fx.switch_save', { to: f.switchTo }) : tr('set.fx_save')) + '</button>' + (f.switchTo ? '<button type="button" class="btn sm ghost" data-act="fx-skip">' + tr('fx.switch_skip') + '</button>' : '') + '<button type="button" class="btn sm ghost" data-act="fx-cancel">' + tr('ed.cancel') + '</button></div></form>';
 }
-// typing in the form only updates the draft: no re-render, so the cursor stays
+// typing in the form only updates the draft: no re-render, so the cursor stays. This hook also takes the backup input and the report-currency select
+// (events.js calls it first for every input and change event).
 export function fxField(e) {
-  var el = e.target, k = el.dataset && el.dataset.fx; if (!k || !S.fxForm) return false;
-  S.fxForm[k] = el.value; if (k === 'rate' && S.fxForm.err) { S.fxForm.err = null; el.removeAttribute('aria-invalid'); var er = document.getElementById('fx-err'); if (er) er.remove(); }
+  var el = e.target; if (!el || !el.dataset) return false;
+  if (el.dataset.bk) return bkField(el);
+  if (e.type === 'change' && el.dataset.settingCur) return curChange(el);
+  var k = el.dataset.fx; if (!k || !S.fxForm) return false;
+  S.fxForm[k] = el.value; if ((k === 'rate' || k === 'date') && S.fxForm.err) { S.fxForm.err = null; el.removeAttribute('aria-invalid'); var er = document.getElementById('fx-err'); if (er) er.remove(); }
   return true;
 }
 export function fxSubmit() {
   var f = S.fxForm; if (!f) return;
   var rate = core.parseRate(f.rate, getLang());
-  if (f.from === f.to) f.err = tr('set.fx_err_same'); else if (!rate) f.err = tr('set.fx_err_rate'); else f.err = null;
-  if (f.err) { render(); var r = document.getElementById('fx-rate'); if (r) r.focus(); return; }
-  var pair = f.from + '_' + f.to, fxe = { date: core.isoVN(now()).slice(0, 10), source: tr('ev.fx_source') }; fxe[pair] = rate;
-  if (commit([{ op: 'setting', key: 'fx', value: (S.db.settings.fx || []).concat([fxe]) }], tr('ev.fx_added', { pair: f.from + '→' + f.to }), { quiet: true })) { S.fxForm = null; render(); }
+  if (f.from === f.to) f.err = tr('set.fx_err_same'); else if (!rate) f.err = tr('set.fx_err_rate'); else if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date || '') || core.parseT(f.date) == null) f.err = tr('fx.err_date'); else f.err = null;
+  if (f.err) { render(); var r = document.getElementById(f.err === tr('fx.err_date') ? 'fx-date' : 'fx-rate'); if (r) r.focus(); return; }
+  var pair = f.from + '_' + f.to, fxe = { date: f.date, source: tr('ev.fx_source') }; fxe[pair] = rate;
+  var fxOp = { op: 'setting', key: 'fx', value: (S.db.settings.fx || []).concat([fxe]) }, msg = tr('ev.fx_added', { pair: f.from + '→' + f.to });
+  var ok;
+  if (f.switchTo) {
+    // switching the report currency: another currency may still lack a rate; ask for it next, and switch only when none is missing
+    var rest = missingRates(f.switchTo, core.applyOps(S.db, [fxOp], 'ui').db);
+    if (rest.length) { ok = commit([fxOp], msg, { quiet: true }); if (ok) { S.fxForm = Object.assign({}, f, { from: rest[0], rate: '', err: null }); render(); return; } }
+    else ok = commit([fxOp, { op: 'setting', key: 'reportCurrency', value: f.switchTo }], tr('ev.cur_saved', { cur: f.switchTo }), { quiet: true });
+  } else ok = commit([fxOp], msg, { quiet: true });
+  if (ok) { S.fxForm = null; render(); }
   else { f.err = tr('api.cannot_save'); render(); }
+}
+// the currencies a plan or domain is priced in that have no rate to `to` yet (db defaults to the current data)
+function missingRates(to, db) { db = db || S.db; return otherCurrencies(db, to).filter(function (c) { return core.fxRate(db, c, to) == null; }); }
+// the report currency was changed in the select: when a price is in a currency with no rate to the new one, ask for that rate first
+function curChange(el) {
+  var to = el.value; if (!/^[A-Z]{3}$/.test(to) || to === reportCurrency()) return false;
+  var need = missingRates(to); if (!need.length) return false;
+  fxOpen(need[0], { to: to, switchTo: to }); render();
+  var r = document.getElementById('fx-rate'); if (r) r.focus();
+  return true;
+}
+// "rate from 63 days ago", worked out from the date of the rate
+function rateAge(date) { var n = -dayDiff(core.parseT(date)); return n <= 0 ? tr('set.fx_age_today') : tn('set.fx_age', n); }
+// the rates the prices use: one line per currency other than the report currency, with the age of the rate; a cross rate shows the older of its two rates
+function fxUseHtml() {
+  var rc = reportCurrency(), cs = otherCurrencies(S.db, rc); if (!cs.length) return '';
+  var tile = '<span class="tile" style="background:var(--teal-soft);color:var(--teal)">' + ic('wallet') + '</span>';
+  return '<div class="fxuse"><p class="muted" style="margin:0 0 4px;font-weight:700">' + tr('fx.in_use') + '</p>' + cs.map(function (c) {
+    var i = core.fxInfo(S.db, c, rc);
+    if (!i) return lrow(tile, h(c + ' → ' + rc), h(tr('fx.none_for')), '<button type="button" class="btn sm" data-act="fx-add-for" data-v="' + h(c) + '">' + tr('set.add') + '</button>', null, 'wrapsub');
+    var d = i.dates ? (core.parseT(i.dates[0]) <= core.parseT(i.dates[1]) ? i.dates[0] : i.dates[1]) : i.date;
+    return lrow(tile, h(fmtRate(c + '_' + rc, i.rate)), h(rateAge(d) + (i.via ? ' · ' + tr('fx.via', { cur: i.via }) : '')), '', null, 'wrapsub');
+  }).join('') + '</div>';
+}
+// ---------- backups: the list, Restore with a confirm line, Delete all data ----------
+// The server owns the files (GET /api/backups, POST /api/restore, POST /api/wipe). The list reloads whenever the revision changes, which the 5-second poll
+// already notices, so an open tab shows the copies another tab or the CLI made. Restore and wipe save the current file first (server side).
+function bk() { return S.bk || (S.bk = { list: null, keep: null, rev: null, loading: false, fail: false, confirm: null, err: null, wipe: '', busy: false }); }
+function bkSync() { var b = bk(); if ((S.mode === 'rw' || S.mode === 'ro') && !b.loading && b.rev !== S.baseRev) bkLoad(); }
+function bkLoad() {
+  var b = bk(); b.loading = true; b.rev = S.baseRev;
+  api('/api/backups').then(function (j) { b.loading = false; b.fail = j._status !== 200; if (!b.fail) { b.list = j.backups || []; b.keep = j.keep || null; } render(); }).catch(function () { b.loading = false; b.fail = true; render(); });
+}
+function keepParams() { var k = bk().keep || {}; return { n: k.backups || 30, days: k.days || 14, weeks: k.weeks || 8 }; }
+// the time in the name of a backup is the local time of this computer, which is also the browser's
+function bkWhen(ms) { try { return new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return new Date(ms).toISOString(); } }
+function bkSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toLocaleString(locale(), { maximumFractionDigits: 1 }) + ' KB' : (n / 1048576).toLocaleString(locale(), { maximumFractionDigits: 1 }) + ' MB'; }
+function wipeWord() { return tr('bk.wipe_word'); }
+// "xoa" and the accented word count the same
+function plain(x) { return String(x || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0111/g, 'd'); }
+function wipeOk() { return plain(bk().wipe) === plain(wipeWord()); }
+function backupsBlock() {
+  var b = bk(), body;
+  if (b.fail) body = '<p class="muted" style="font-weight:700;margin:0">' + tr('bk.offline') + '</p>';
+  else if (!b.list) body = '<p class="muted" style="font-weight:700;margin:0">…</p>';
+  else if (!b.list.length) body = okLine(tr('bk.none'));
+  else body = '<div class="bklist">' + b.list.map(function (x) {
+    var ask = b.confirm === x.file;
+    return '<div class="bkrow"><div class="tw"><b>' + h(bkWhen(x.at)) + '</b><small>' + h(tr('bk.rev', { n: x.revision }) + ' · ' + bkSize(x.bytes)) + '</small></div>' +
+      (ask ? '' : '<button type="button" class="btn sm" data-act="bk-restore" data-v="' + h(x.file) + '"' + (b.busy ? ' disabled' : '') + '>' + ic('refresh') + tr('bk.restore') + '</button>') +
+      (ask ? '<div class="bkask" role="alert"><p>' + h(tr('bk.confirm', { date: bkWhen(x.at) })) + '</p><div class="row" style="gap:8px"><button type="button" class="btn sm" data-act="bk-do" data-v="' + h(x.file) + '"' + (b.busy ? ' disabled' : '') + '>' + tr('bk.confirm_yes') + '</button><button type="button" class="btn sm ghost" data-act="bk-cancel">' + tr('ed.cancel') + '</button></div></div>' : '') + '</div>';
+  }).join('') + '</div>';
+  return sectionHead('folder', tr('bk.title'), b.list ? b.list.length : null, '') + '<p class="bkrule muted">' + h(tr('bk.lede')) + '</p>' + body + (b.err && b.errIn === 'restore' ? '<small class="ferr" role="alert">' + h(b.err) + '</small>' : '');
+}
+function wipeBlock() {
+  var b = bk();
+  return sectionHead('alert', tr('bk.wipe_title'), null, 'red') + '<p class="muted" style="margin:0;font-weight:700">' + tr('bk.wipe_text') + '</p><div class="bkwipe"><label><span>' + h(tr('bk.wipe_ask', { word: wipeWord() })) + '</span><input id="bk-wipe-in" data-bk="wipe" autocomplete="off" value="' + h(b.wipe) + '"></label>' +
+    '<button type="button" class="btn danger" id="bk-wipe-btn" data-act="bk-wipe"' + (wipeOk() && !b.busy ? '' : ' disabled') + '>' + tr('bk.wipe_btn') + '</button>' + (b.err && b.errIn === 'wipe' ? '<small class="ferr" role="alert">' + h(b.err) + '</small>' : '') + '</div>';
+}
+// typing the confirm word only updates the draft and the button: no re-render, so the cursor stays
+function bkField(el) {
+  if (el.dataset.bk !== 'wipe') return false;
+  bk().wipe = el.value; var btn = document.getElementById('bk-wipe-btn'); if (btn) btn.disabled = !wipeOk() || bk().busy;
+  return true;
+}
+// the edits not saved yet go to the file first; if they cannot be saved, nothing is restored or deleted
+function flushed() { return Promise.resolve(S.pending.length ? save() : null).then(function () { return !S.pending.length; }); }
+function bkCall(route, body, done) {
+  var b = bk(); if (b.busy) return; b.busy = true; b.err = null; b.errIn = route === '/api/wipe' ? 'wipe' : 'restore'; render();
+  flushed().then(function (ok) {
+    if (!ok) { b.busy = false; b.err = tr('bk.pending'); render(); return; }
+    return api(route, { method: 'POST', body: body }).then(function (j) {
+      b.busy = false;
+      if (j._status !== 200) { b.err = tr('bk.err', { msg: j.error || j._status }); render(); return; }
+      b.confirm = null; b.wipe = ''; b.rev = null;
+      return loadFromServer().then(function () { toast(done); });
+    });
+  }).catch(function (e) { b.busy = false; b.err = tr('bk.err', { msg: e.message }); render(); });
+}
+// clicks of this page that events.js does not know: the backup buttons and the rate buttons (trackAct is the hook events.js calls for settings clicks)
+function settingsAct(act, a) {
+  var b = bk(), v = a && a.dataset && a.dataset.v;
+  if (act === 'bk-restore') { b.confirm = v; b.err = null; render(); return true; }
+  if (act === 'bk-cancel') { b.confirm = null; render(); return true; }
+  if (act === 'bk-do') { var x = (b.list || []).find(function (y) { return y.file === v; }); bkCall('/api/restore', { file: v }, tr('bk.restored', { date: x ? bkWhen(x.at) : v })); return true; }
+  if (act === 'bk-wipe') { if (wipeOk()) bkCall('/api/wipe', { confirm: 'delete' }, tr('bk.wiped')); return true; }
+  if (act === 'fx-add-for') { fxOpen(v); render(); var r = document.getElementById('fx-rate'); if (r) r.focus(); return true; }
+  if (act === 'fx-skip') {
+    var f = S.fxForm; if (!f || !f.switchTo) return true;
+    if (commit([{ op: 'setting', key: 'reportCurrency', value: f.switchTo }], tr('ev.cur_saved', { cur: f.switchTo }))) { S.fxForm = null; render(); }
+    return true;
+  }
+  return false;
 }
 // ---------- "What you track": one tile per group with an on/off switch, a tile to add a group of your own, and Save ----------
 // The tiles edit a draft (S.trk); Save writes settings.tracking through the normal commit path. Hidden groups keep every record.
@@ -79,6 +190,7 @@ function trackBlock() {
     '<div class="trk-foot"><div class="trk-notes"><p class="trk-note">' + ic('eye') + '<span>' + tr('trk.note') + '</span></p><p class="trk-note2">' + tr('trk.charges_note') + '</p></div><button class="btn' + (S.trk ? ' pri' : '') + '" data-act="trk-save"' + (S.trk ? '' : ' disabled') + '>' + tr('shell.save') + '</button></div>';
 }
 export function trackAct(act, a) {
+  if (settingsAct(act, a)) return true;
   if (act.indexOf('trk-') !== 0) return false;
   var d = draft(), v = a && a.dataset.v, i;
   if (act === 'trk-toggle') { i = d.groups.indexOf(v); if (i >= 0) d.groups.splice(i, 1); else d.groups.push(v); S.trk = d; }

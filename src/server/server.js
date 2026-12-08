@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { ensureWorkspace, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError } from './store.js';
+import { ensureWorkspace, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError, backupInfo, restoreBackup, wipeData, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from './store.js';
 import { core } from '../core/index.js';
 import { readLogo } from './logos.js';
 
@@ -92,6 +92,31 @@ export function createServer(dir, opts = {}) {
             if (e.code === 'conflict') return send(res, 409, { error: e.message, text: e.text, rev: e.rev });
             if (e.code === 'locked') return send(res, 423, { error: e.message });
             if (e.code === 'invalid') return send(res, 422, { error: e.message, errors: e.errors });
+            throw e;
+          }
+        }
+        // Backups (Settings page): list them, put one back, delete all data. Restore and wipe save the current file to backups/ first.
+        if (p === '/api/backups' && req.method === 'GET') {
+          const list = backupInfo(dir).reverse().map((x) => ({ file: x.file, at: x.at, revision: x.revision, bytes: x.bytes }));
+          return send(res, 200, { backups: list, keep: { backups: KEEP_BACKUPS, days: KEEP_DAYS, weeks: KEEP_WEEKS } });
+        }
+        if ((p === '/api/restore' || p === '/api/wipe') && req.method === 'POST') {
+          let body;
+          try { body = JSON.parse(await readBody(req, t, 4096)); } catch (e) { return send(res, e instanceof StoreError ? 413 : 400, { error: e instanceof StoreError ? e.message : t('srvBadJson') }); }
+          try {
+            if (p === '/api/wipe') {
+              if (!body || body.confirm !== 'delete') return send(res, 400, { error: t('srvNeedConfirm') });
+              const out = wipeData(dir);
+              return send(res, 200, { rev: out.newRevision, saved: out.saved });
+            }
+            const name = body && body.file;
+            if (typeof name !== 'string' || !backupInfo(dir).some((x) => x.file === name)) return send(res, 404, { error: t('srvNoBackup') });
+            const out = restoreBackup(dir, name);
+            return send(res, 200, { rev: out.newRevision, saved: out.saved, from: out.revision });
+          } catch (e) {
+            if (e.code === 'locked') return send(res, 423, { error: e.message });
+            if (e.code === 'restore_invalid' || e.code === 'invalid') return send(res, 422, { error: e.message });
+            if (e.code === 'restore_missing') return send(res, 404, { error: e.message });
             throw e;
           }
         }

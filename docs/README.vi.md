@@ -77,7 +77,7 @@ Khi chạy bằng npx, đặt lệnh sau tên gói: `npx github:vinclairvn/stack
 
 ## Dữ liệu và riêng tư
 
-- Một thư mục giữ tất cả: `data/stacktally.json`, `backups/` (30 bản gần nhất, tự chép mỗi lần lưu) và `imports/` (hóa đơn, sao kê bạn thả vào).
+- Một thư mục giữ tất cả: `data/stacktally.json`, `backups/` (tự chép mỗi lần lưu; giữ 30 bản gần nhất, thêm mỗi ngày một bản trong 14 ngày và mỗi tuần một bản trong 8 tuần) và `imports/` (hóa đơn, sao kê bạn thả vào).
 - Server chỉ lắng nghe ở `127.0.0.1` và kiểm tra từng yêu cầu.
 - stacktally chặn lưu mật khẩu, API key, token, cookie, mã khôi phục, số thẻ đầy đủ, CVV và mã PIN. Chỉ giữ 4 số cuối và tháng hết hạn của thẻ.
 - Chỉ lệnh `stacktally logo add`, do bạn tự chạy, mới dùng mạng.
@@ -86,7 +86,7 @@ Khi chạy bằng npx, đặt lệnh sau tên gói: `npx github:vinclairvn/stack
 
 ## Logo
 
-Biểu tượng thương hiệu trong `assets/logos/` lấy từ [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0). Riêng Ideogram lấy từ [theSVG](https://github.com/glincker/thesvg) (MIT, theo trang icon của theSVG). Phiên bản và nguồn nằm trong `assets/logos/sources.json`. Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để nhận ra dịch vụ. Nhà cung cấp chưa có logo sẽ hiện ô chữ cái đầu tên.
+Biểu tượng thương hiệu trong `assets/logos/` lấy từ [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) và [theSVG](https://github.com/glincker/thesvg) (Ideogram, Canva, Adobe, Slack, Disney+, Microsoft và vài hãng khác). Giấy phép của file vẽ chỉ áp cho file đó; logo vẫn thuộc về hãng. Phiên bản và nguồn nằm trong `assets/logos/sources.json`. Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để nhận ra dịch vụ. Nhà cung cấp chưa có logo sẽ hiện ô chữ cái đầu tên.
 
 Muốn thêm logo mà stacktally chưa có: `stacktally logo add "Tên nhà cung cấp"` tải logo một lần từ Simple Icons (hoặc theSVG với `--from thesvg`) vào `<thư mục dữ liệu>/logos/` rồi gắn cho nhà cung cấp đó. Xem [cli.md](cli.md#logos).
 
