@@ -32,3 +32,15 @@ test('network logos: Visa and Amex are cropped to the wordmark; Mastercard is no
   assert.match(networkLogo('amex'), /class="wm"/);
   assert.ok(!/class="wm"/.test(networkLogo('mastercard')));
 });
+
+test('logoImg asks only for logo files the server listed; with no list it asks for every slug', async () => {
+  const { logoImg, setLogoSet } = await import('../ui/lib/logos.js');
+  setLogoSet(null);
+  assert.match(logoImg('openai'), /<img src="logos\/openai\.svg"/, 'no list yet: every slug is requested');
+  setLogoSet(['claude', 'mine']);
+  assert.match(logoImg('claude'), /<img src="logos\/claude\.svg"/);
+  assert.match(logoImg('mine'), /<img src="logos\/mine\.svg"/, 'a workspace logo in the list is requested');
+  const none = logoImg('openai', '', { letter: 'O', color: '#333333' });
+  assert.ok(!/<img/.test(none) && /mono/.test(none), 'not listed: the letter tile, no request');
+  setLogoSet(null);
+});

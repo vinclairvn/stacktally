@@ -2,6 +2,31 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-08
+
+### Added
+- "Paid" on each Today row for a plan's next bill: it adds a ledger entry for the plan's price and moves the renewal one cycle. Nothing moves on its own; an overdue plan moves one cycle per click. Each bill has a key (`transactions.cycleKey = <planId>@<due day>`, plus `markedPaid: true`), so "Paid" and a later bank match never move the same bill twice; confirming a bank line for a bill already marked paid replaces the Paid entry.
+- Calendar export: "Export to calendar (.ics)" on the Plans page and in Settings > Data, and `stacktally export ics [--out file]`. Each live plan and each domain is an all-day event that repeats with its cycle, with reminders at your alert days (default 7, 14 and 30 days before, at 09:00). An ending plan is one "ends" event. Only names, providers, amounts and dates go into the file, no emails or card digits. Export again after changes.
+- Bank CSV import in the page (Ledger > Import bank CSV), with no command line: choose or drop a file (UTF-8, UTF-8 with BOM or UTF-16), see the first 10 rows, match the columns (the page guesses them from the header words, in English or Vietnamese: separator, decimal mark, date order, date, description, amount or debit and credit, currency, card last 4), pick which sign is spending, and read "N new, M duplicates, K skipped" before anything is written. Import saves in batches of at most 2,000 rows (about 1 MB), so a big statement stays under the server's 5 MB request limit. "Save as profile" stores the choices in `settings.csvProfiles`, where `stacktally import-csv` reads them too; saved profiles are offered next time. A debit/credit file imports only the debit column unless you map the credit column (a credit is read as a refund).
+- Undo for Paid, Match and cancel actions: a toast with Undo for 9 seconds reverses every record the action changed.
+- Cancel renewal in the plan drawer: "Use until <date>" (status `canceling`, `cancelsAt` = next renewal) or "Stop today" (`canceled`). A plan that is ending can be resumed; a canceled plan can be turned back on. The AI and Plans tables have "Show N canceled plans".
+- The sidebar shows the app version next to VINCLAIR.
+- Settings > Backups lists every backup (date, revision, size) with Restore, and has "Delete all data", which needs a typed word. Both save the current file first. Server routes: `GET /api/backups`, `POST /api/restore`, `POST /api/wipe` (token required).
+- Exchange rates: each rate shows its age ("rate from 63 days ago"); a cross rate shows the older of its two dates. Switching the report currency when a rate is missing opens the rate form first. "Rates your prices use" lists every currency your prices need.
+- Each GitHub Release has a `SHA256SUMS` file, so a download can be checked with `sha256sum -c SHA256SUMS`.
+
+### Changed
+- Matching a bank line: the button names the plan ("Match to ChatGPT Plus"); candidates are ranked by the merchant words against the provider name, aliases and plan name, then card, amount and date. Confirming a match for a plan's next bill moves the renewal forward.
+
+### Fixed
+- Bank CSV import: a semicolon or decimal-comma file with dates like 01/12/2026 is read day first even on the English page, and the dialog says when a date reads two ways (1 Dec or 12 Jan). A file with a currency column no longer shows a second currency box; a Vietnamese-looking file with no currency column is read as VND. Rows that are money in (a credit column left unmapped) are counted as "money in (not a charge)", not as unreadable. The dialog fits a 360 px screen and scrolls to the top for a new file.
+- The page asks the server for a logo only when the server has that file (`/api/info` lists the slugs), so a bundled-set gap such as OpenAI no longer shows as a 404 in the console. Logos added with `stacktally logo add` still show.
+- Narrow screens: the table toolbar on Plans and Ledger wraps instead of overlapping, the plan drawer rows stay inside their card, and the cancel choice is as wide as the cards below it. The Plans table keeps space to the right of the Keep / Not yet / Drop control in Vietnamese. Backup times in Settings use the app's date style (DD/MM/YYYY in Vietnamese).
+- Ledger: an "Import bank CSV" button in the Paid items header.
+- A bank line dated on the plan's own next renewal day was treated as the following cycle and never matched.
+- README: backups are kept by time (the last 30, one per day for 14 days, one per week for 8 weeks), not only the last 30.
+- Logo notes no longer say the bundled logos are "MIT or CC0 only". The file licence covers only the drawing; every logo is a trademark of its owner, used only to name the service.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added
@@ -95,5 +120,6 @@ First public version.
 - Edits made while a save is in flight are kept and saved next.
 - A missing `xdg-open` or `open` no longer crashes the CLI; the address is printed instead.
 
+[0.2.1]: https://github.com/vinclairvn/stacktally/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/vinclairvn/stacktally/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/vinclairvn/stacktally/releases/tag/v0.1.0

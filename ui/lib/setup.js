@@ -223,8 +223,9 @@ export function setupTotal(d, ctx) {
 //  rate     - only when a plan or domain is priced in another currency than the reports: a rate to the report currency exists for each of them
 //  reminders- the browser may show notifications
 //  backup   - the person has looked at where the backups go (settings.ui.backupChecked)
-function otherCurrencies(db) {
-  var rc = core.reportCurrencyOf(db), seen = {};
+// rcOverride: the currency the totals would be in (the Settings page asks before switching); default is the current report currency
+export function otherCurrencies(db, rcOverride) {
+  var rc = rcOverride || core.reportCurrencyOf(db), seen = {};
   db.subscriptions.forEach(function (s) { var m = s.expectedRenewal || s.price; if (m && m.currency && m.currency !== rc) seen[m.currency] = 1; });
   db.domains.forEach(function (d) { if (d.renewalPrice && d.renewalPrice.currency && d.renewalPrice.currency !== rc) seen[d.renewalPrice.currency] = 1; });
   return Object.keys(seen).sort();

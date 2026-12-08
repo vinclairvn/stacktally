@@ -6,12 +6,15 @@ var PLAT = { pinterest: ['P', '#E60023'], tiktok: ['T', '#111111'], facebook: ['
 // Brand logo: the server answers /logos/<slug>.svg from <workspace>/logos/ first, then from assets/logos/.
 // No file, or one that fails to load: a white logo tile with the brand's letters in a muted colour taken from its name.
 var BADLOGO = {};
+// The slugs the server has a file for (from /api/info). Until it is known, or when there is no server, every slug is requested; a missing one then falls back on the error listener below.
+var HAVE = null;
+export function setLogoSet(list) { HAVE = Array.isArray(list) ? list.reduce(function (o, k) { o[k] = 1; return o; }, {}) : null; }
 function brandName(name) { var n = String(name || '').replace(/\s*\([^)]*\)/g, '').trim(); return n || String(name || ''); } // "OpenAI (ChatGPT)" -> "OpenAI"
 function monoLetters(name) { var w = brandName(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean); return w.length ? (w.length > 1 ? w[0].charAt(0) + w[1].charAt(0) : w[0].charAt(0)).toUpperCase() : '?'; }
 function monoTile(m, cls) { return '<span class="logo mono' + (m.letter.length > 1 ? ' m2 ' : ' ') + (cls || '') + '" style="color:' + h(m.color) + '">' + h(m.letter) + '</span>'; }
 export function logoImg(file, cls, m) {
   m = m || { letter: monoLetters(file), color: colorOf(file) };
-  if (BADLOGO[file] || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(file)) return monoTile(m, cls);
+  if (BADLOGO[file] || (HAVE && !HAVE[file]) || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(file)) return monoTile(m, cls);
   return '<span class="logo ' + (cls || '') + '"><img src="logos/' + h(file) + '.svg" alt="" data-logo="' + h(file) + '" data-letter="' + h(m.letter) + '" data-bg="' + h(m.color) + '"></span>';
 }
 // An <img> that fails to load is swapped for the letter tile in place (a listener, no inline handler: the CSP allows no inline script).

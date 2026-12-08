@@ -32,12 +32,15 @@ jobs:
           set -e
           mkdir -p "$RUNNER_TEMP/check" && unzip -q dist/stacktally-*.zip -d "$RUNNER_TEMP/check"
           node "$RUNNER_TEMP"/check/stacktally-*/bin/stacktally.js --help | grep -q "Usage: stacktally"
+      - name: Checksums
+        run: cd dist && sha256sum stacktally-*.zip > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: release
           path: |
             dist/stacktally-*.zip
             dist/release-notes.md
+            dist/SHA256SUMS
           if-no-files-found: error
 
   publish:
@@ -54,4 +57,4 @@ jobs:
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" dist/stacktally-*.zip --repo "$GITHUB_REPOSITORY" --title "stacktally $GITHUB_REF_NAME" --notes-file dist/release-notes.md --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/stacktally-*.zip dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "stacktally $GITHUB_REF_NAME" --notes-file dist/release-notes.md --verify-tag

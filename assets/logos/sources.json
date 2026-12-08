@@ -1,5 +1,5 @@
 {
-  "note": "Bundled brand icons. Simple Icons is CC0 (https://github.com/simple-icons/simple-icons). Logos are trademarks of their owners and are used only to identify the services. Colour rule: the brand colour, darkened (same hue and saturation) until it has at least 3:1 contrast on the white tile; white or grey brand colours use #14213D. Not bundled: openai (theSVG licence \"brand-use\"), link (Stripe Link; theSVG \"stripe-link\" is \"brand-use\"), distrokid (Simple Icons only has a thin wordmark that is unreadable at tile size). These show a letter tile.",
+  "note": "Bundled brand icons. Simple Icons is CC0 (https://github.com/simple-icons/simple-icons). Logos are trademarks of their owners and are used only to identify the services. A licence listed below (CC0, MIT) is what the source declares for its drawing file; it grants no right in the mark itself. Colour rule: the brand colour, darkened (same hue and saturation) until it has at least 3:1 contrast on the white tile; white or grey brand colours use #14213D. Not bundled: openai (theSVG licence \"brand-use\"), link (Stripe Link; theSVG \"stripe-link\" is \"brand-use\"), distrokid (Simple Icons only has a thin wordmark that is unreadable at tile size). These show a letter tile.",
   "files": {
     "anthropic.svg": {
       "source": "simple-icons",

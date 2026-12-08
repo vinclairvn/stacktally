@@ -1,0 +1,226 @@
+import { commit, save, uiEvidence } from './lib/api.js';
+import { batches, cardsInFile, dateAmbiguity, decodeBuffer, dryRun, fromProfile, guessMapping, mergeProfile, previewRows, profileId, toProfile } from './lib/csvmap.js';
+import { h, toast } from './lib/dom.js';
+import { currencyList } from './editor.js';
+import { fmtD, fmtMoney, now, reportCurrency, slug } from './lib/format.js';
+import { errText, getLang, t, tn } from './lib/i18n.js';
+import { render } from './render.js';
+import { $app, S } from './state.js';
+
+// ---------- J5: import a bank CSV in the page ----------
+// One dialog: pick or drop a file, see the first rows, match the columns, read "N new, M duplicates, K skipped", import.
+// The work is in ui/lib/csvmap.js (guessing, profile, counting) and the core (csvToOps); this file only draws and writes through commit().
+// State lives in S.csvi. A change repaints the dialog body and footer only, so a select keeps the keyboard focus.
+var PREVIEW_ROWS = 10, BATCH_BYTES = 1000000, BATCH_OPS = 2000; // the server refuses a request over 5 MB; save() sends every pending op at once, so each batch is saved before the next
+var MAX_BYTES = 40 * 1024 * 1024;
+
+export function openCsv() {
+  S.csvi = { name: '', text: '', rows: [], map: null, profileId: '', id: '', cardId: '', last4: '', save: false, profName: '', res: null, err: null, busy: false, progress: null };
+  S.modal = { kind: 'csv' }; render();
+}
+function closeCsv() { if (S.csvi && S.csvi.busy) return; S.modal = null; S.csvi = null; render(); }
+export function csvOpen() { return !!(S.modal && S.modal.kind === 'csv' && S.csvi); }
+
+// ---------- state ----------
+function profiles() { return S.db.settings.csvProfiles || []; }
+function setText(name, text) {
+  var c = S.csvi; c.name = name; c.text = text; c.err = null; c.profileId = ''; c.id = ''; c.last4 = '';
+  c.map = guessMapping(text, { dateFallback: getLang() === 'vi' ? 'DD/MM/YYYY' : 'MM/DD/YYYY' });
+  c.profName = ''; c.save = false; c.cardId = ''; defaultCurrency();
+  reparse(); guessCard(); recalc();
+}
+// no currency guessed and no currency column: the report currency, so a USD file is not read as VND (the core's own default)
+function defaultCurrency() { var m = S.csvi.map; if (!m.currency) m.currency = m.cols.currency == null ? reportCurrency() : 'VND'; }
+function reparse() { var c = S.csvi; c.rows = c.text ? previewRows(c.text, c.map.delimiter, 1e9) : []; }
+// the card column, when the file has one: the plan is to put a file with a single card on that card at once
+function guessCard() {
+  var c = S.csvi, cards = cardsInFile(c.rows, c.map.skipRows, c.map.cols.last4); c.last4 = '';
+  if (cards.length > 1) c.last4 = cards[0].last4;
+  if (cards.length) { var pm = S.db.paymentMethods.filter(function (p) { return String(p.last4 || '') === (c.last4 || cards[0].last4); }); if (pm.length === 1) c.cardId = pm[0].id; }
+}
+function currentId() { var c = S.csvi; return c.id || profileId(c.profName); }
+function profileNow() { var c = S.csvi; return toProfile(c.map, { id: currentId(), bank: c.profName.trim() || currentId(), paymentMethodId: c.cardId || null }); }
+function ready() { var c = S.csvi, m = c.map; return !!(m && m.cols.date != null && (m.mode === 'two' ? m.cols.debit != null || m.cols.credit != null : m.cols.amount != null)); }
+function evIdNow() { return 'ev_csv_' + slug(S.csvi.name) + '_' + core.isoVN(now()).slice(0, 10).replace(/-/g, ''); }
+function recalc() {
+  var c = S.csvi; c.res = null; c.cards = c.map ? cardsInFile(c.rows, c.map.skipRows, c.map.cols.last4) : [];
+  if (!c.text || !ready()) return;
+  try { c.res = dryRun(S.db, c.text, profileNow(), { last4: c.last4 || '', evId: evIdNow(), creditCol: c.map.mode === 'two' ? c.map.creditCol : null }); } catch (e) { c.err = e.message; }
+}
+
+// ---------- drawing ----------
+function opt(v, label, cur) { return '<option value="' + h(v) + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + h(label) + '</option>'; }
+function sel(key, label, options, cur, extra) { return '<label>' + h(label) + '<select id="csv-' + key + '" data-csv="' + key + '"' + (extra || '') + '>' + options + '</select></label>'; }
+function colOptions(i, withNone) {
+  var c = S.csvi, m = c.map, head = m.skipRows > 0 ? c.rows[m.skipRows - 1] || [] : [], first = c.rows[m.skipRows] || [], n = Math.max(head.length, first.length, 0), out = withNone ? opt('', t('j5.none'), i == null ? '' : i) : '';
+  if (i != null && i >= n) n = i + 1;
+  for (var k = 0; k < n; k++) { var name = String((m.skipRows > 0 ? head[k] : '') || '').trim() || String(first[k] || '').trim(); out += opt(k, t('j5.column', { n: k + 1 }) + (name ? ': ' + (name.length > 26 ? name.slice(0, 25) + '…' : name) : ''), i == null ? '' : i); }
+  return out;
+}
+function colSel(k, label, none) { return sel('col.' + k, label, colOptions(S.csvi.map.cols[k], none), S.csvi.map.cols[k] == null ? '' : S.csvi.map.cols[k]); }
+function previewTable() {
+  var c = S.csvi, m = c.map, rows = c.rows.slice(0, PREVIEW_ROWS), n = rows.reduce(function (a, r) { return Math.max(a, r.length); }, 0), hdr = '<th>#</th>';
+  for (var k = 0; k < n; k++) hdr += '<th>' + h(t('j5.column', { n: k + 1 })) + '</th>';
+  return '<div class="csv-pv"><table class="t"><thead><tr>' + hdr + '</tr></thead><tbody>' + rows.map(function (r, i) {
+    var tds = ''; for (var k2 = 0; k2 < n; k2++) tds += '<td>' + h(r[k2] == null ? '' : String(r[k2]).slice(0, 60)) + '</td>';
+    return '<tr' + (i < m.skipRows ? ' class="csv-hd"' : '') + '><td class="muted">' + (i + 1) + '</td>' + tds + '</tr>';
+  }).join('') + '</tbody></table></div><p class="muted csv-note">' + h(t('j5.preview_note', { n: Math.min(PREVIEW_ROWS, c.rows.length) })) + '</p>';
+}
+// "01/12/2026: 1 Dec or 12 Jan?" under Date format, while the file itself cannot tell day from month
+function dateNote() {
+  var c = S.csvi, m = c.map, ex = m.cols.date == null ? null : dateAmbiguity(c.rows.slice(m.skipRows).map(function (r) { return r[m.cols.date]; }));
+  if (!ex) return '';
+  var vi = getLang() === 'vi', f = new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', { month: vi ? 'long' : 'short', timeZone: 'UTC' }), day = function (mo, d) { return t('j5.day_md', { d: d, mon: (function (x) { return vi ? x.toLowerCase() : x; })(f.format(new Date(Date.UTC(2026, mo - 1, 1)))) }); };
+  return '<p class="csv-note csv-datenote">' + h(t('j5.date_ambig', { ex: ex.text, a: day(ex.b, ex.a), b: day(ex.a, ex.b) })) + '</p>';
+}
+function mappingForm() {
+  var c = S.csvi, m = c.map, cur = m.currency || '', cards = c.cards || [], saved = profiles();
+  var delims = [[',', t('j5.d_comma')], [';', t('j5.d_semi')], ['\t', t('j5.d_tab')], ['|', t('j5.d_pipe')]];
+  var cur2 = currencyList(cur);
+  var f = [];
+  if (saved.length) f.push(sel('profile', t('j5.saved'), opt('', t('j5.saved_auto'), c.profileId) + saved.map(function (p) { return opt(p.id, p.bank || p.id, c.profileId); }).join(''), c.profileId));
+  f.push('<label>' + h(t('j5.f_skip')) + '<input id="csv-skipRows" data-csv="skipRows" type="number" min="0" max="50" step="1" value="' + h(m.skipRows) + '"></label>');
+  f.push(sel('delimiter', t('j5.f_delim'), delims.map(function (d) { return opt(d[0], d[1], m.delimiter); }).join('')));
+  f.push(sel('decimal', t('j5.f_dec'), opt('.', t('j5.dec_dot'), m.decimal) + opt(',', t('j5.dec_comma'), m.decimal)));
+  f.push('<div class="csv-datefmt">' + sel('dateFormat', t('j5.f_datefmt'), opt('DD/MM/YYYY', t('j5.df_dmy'), m.dateFormat) + opt('MM/DD/YYYY', t('j5.df_mdy'), m.dateFormat)) + dateNote() + '</div>');
+  f.push(colSel('date', t('j5.f_date'), false));
+  f.push(colSel('merchant', t('j5.f_desc'), true));
+  f.push(sel('mode', t('j5.f_mode'), opt('one', t('j5.mode_one'), m.mode) + opt('two', t('j5.mode_two'), m.mode)));
+  if (m.mode === 'two') { f.push(colSel('debit', t('j5.f_debit'), true)); f.push(colSel('credit', t('j5.f_credit'), true)); }
+  else {
+    f.push(colSel('amount', t('j5.f_amount'), false));
+    f.push(sel('sign', t('j5.f_sign'), opt('auto', t('j5.sign_auto'), m.sign) + opt('debit-negative', t('j5.sign_neg'), m.sign) + opt('debit-positive', t('j5.sign_pos'), m.sign)));
+  }
+  f.push(colSel('currency', t('j5.f_curcol'), true));
+  if (m.cols.currency == null) f.push(sel('currency', t('j5.f_cur'), cur2.map(function (x) { return opt(x, x, cur); }).join('')));
+  f.push(colSel('ref', t('j5.f_ref'), true));
+  f.push(colSel('last4', t('j5.f_last4'), true));
+  if (cards.length > 1) f.push(sel('last4only', t('j5.f_only'), opt('', t('j5.all_rows'), c.last4) + cards.map(function (x) { return opt(x.last4, tn('j5.card_rows', x.n, { last4: x.last4 }), c.last4); }).join('')));
+  f.push(sel('card', t('j5.f_card'), opt('', t('j5.no_card'), c.cardId) + S.db.paymentMethods.map(function (p) { return opt(p.id, p.label || p.id, c.cardId); }).join('')));
+  return '<div class="csv-grid">' + f.join('') + '</div>' + (m.mode === 'two' ? '<p class="muted csv-note">' + h(t('j5.credit_hint')) + '</p>' : '');
+}
+function resultBlock() {
+  var c = S.csvi, r = c.res;
+  if (!ready()) return '<p class="muted">' + h(t('j5.need_cols')) + '</p>';
+  if (!r) return c.err ? '<p class="csv-err" role="alert">' + h(c.err) + '</p>' : '';
+  var chips = '<span class="chip green">' + h(t('j5.n_new', { n: r.nNew })) + '</span><span class="chip">' + h(tn('j5.dup', r.nDup)) + '</span><span class="chip' + (r.skipped + r.otherCard ? ' amber' : '') + '">' + h(t('j5.n_skipped', { n: r.skipped + r.otherCard })) + '</span>';
+  var why = [];
+  if (r.income) why.push(t('j5.r_income', { n: r.income }));
+  if (r.unreadable) why.push(t('j5.r_unreadable', { n: r.unreadable }));
+  if (r.otherCard) why.push(t('j5.r_card', { n: r.otherCard }));
+  var cards = c.cards || [], warn = [];
+  if (cards.length > 1 && !c.last4) warn.push(t('j5.warn_cards', { n: cards.length }));
+  if (r.sign && c.map.mode === 'one' && c.map.sign === 'auto') warn.push(t(r.sign === 'debit-negative' ? 'j5.read_neg' : 'j5.read_pos'));
+  if (r.skipped && r.unreadable === r.total) warn.push(t('j5.warn_all_unreadable'));
+  var sample = r.ops.slice(0, 3).map(function (o) { var s = o.set, neg = s.type === 'refund'; return '<tr><td class="num">' + h(fmtD(s.txnAt)) + '</td><td>' + h(s.merchant || '—') + '</td><td class="r num">' + (neg ? '−' : '') + h(fmtMoney(s.original)) + '</td></tr>'; }).join('');
+  return '<div class="csv-chips" aria-live="polite">' + chips + '</div>' + (why.length ? '<ul class="csv-why">' + why.map(function (x) { return '<li>' + h(x) + '</li>'; }).join('') + '</ul>' : '') +
+    (warn.length ? '<ul class="csv-why csv-warn">' + warn.map(function (x) { return '<li>' + h(x) + '</li>'; }).join('') + '</ul>' : '') +
+    (sample ? '<p class="csv-note muted">' + h(t('j5.sample')) + '</p><div class="csv-pv"><table class="t csv-sample"><tbody>' + sample + '</tbody></table></div>' : '');
+}
+function saveBlock() {
+  var c = S.csvi; if (!c.text) return '';
+  return '<div class="csv-save"><label class="chk"><input type="checkbox" id="csv-save" data-csv="save"' + (c.save ? ' checked' : '') + '><span>' + h(t('j5.save_prof')) + '<small>' + h(t('j5.save_hint')) + '</small></span></label>' +
+    '<label>' + h(t('j5.prof_name')) + '<input id="csv-profName" data-csv="profName" maxlength="40" autocomplete="off" placeholder="' + h(t('j5.prof_ph')) + '" value="' + h(c.profName) + '"></label></div>';
+}
+function bodyHtml() {
+  var c = S.csvi;
+  if (!c.text) {
+    return '<div class="csv-drop" id="csv-drop"><p><b>' + h(t('j5.drop')) + '</b></p><button type="button" class="btn" data-act="csv-pick">' + h(t('j5.choose')) + '</button><p class="muted">' + h(t('j5.drop_hint')) + '</p></div>' +
+      (c.err ? '<p class="csv-err" role="alert">' + h(c.err) + '</p>' : '');
+  }
+  return '<div class="csv-file"><span class="chip">' + h(tn('j5.file_rows', c.rows.length, { name: c.name })) + '</span><button type="button" class="btn sm ghost" data-act="csv-pick">' + h(t('j5.other_file')) + '</button></div>' +
+    '<h3 class="csv-h">' + h(t('j5.h_preview')) + '</h3>' + previewTable() + '<h3 class="csv-h">' + h(t('j5.h_map')) + '</h3>' + mappingForm() + '<h3 class="csv-h">' + h(t('j5.h_result')) + '</h3>' + resultBlock() + saveBlock();
+}
+function footHtml() {
+  var c = S.csvi, r = c.res, can = !!(r && r.nNew && !c.busy), left = c.busy && c.progress ? t('j5.progress', { done: c.progress.done, total: c.progress.total }) : c.err && !c.busy ? c.err : r && !r.nNew ? t('j5.nothing') : '';
+  return '<span class="muted csv-status" role="status">' + h(left) + '</span><span class="sp"></span><button type="button" class="btn ghost" data-act="csv-close"' + (c.busy ? ' disabled' : '') + '>' + h(t('ed.cancel')) + '</button><button type="button" class="btn pri" data-act="csv-go"' + (can ? '' : ' disabled') + '>' + h(r && r.nNew ? tn('j5.import_n', r.nNew) : t('j5.import')) + '</button>';
+}
+export function csvModal() {
+  if (!csvOpen()) return '';
+  return '<div class="scrim modal-scrim" data-act="csv-close"></div><form class="modal csvm" id="csvform" role="dialog" aria-modal="true" aria-labelledby="csv-h"><div class="drawer-h"><div><h2 id="csv-h">' + h(t('j5.title')) + '</h2><p class="muted" style="margin:4px 0 0">' + h(t('j5.sub')) + '</p></div><button type="button" class="x" data-act="csv-close" aria-label="' + h(t('shell.close')) + '">×</button></div>' +
+    '<div class="form csv-body" id="csv-body">' + bodyHtml() + '</div><div class="modal-f" id="csv-foot">' + footHtml() + '</div><input type="file" id="csv-file" accept=".csv,.txt,text/csv,text/plain" hidden data-csv="file"></form>';
+}
+// repaint the body and the footer; keep the focus and the scroll
+function paint() {
+  var body = document.getElementById('csv-body'), foot = document.getElementById('csv-foot'); if (!body || !foot) { render(); return; }
+  var a = document.activeElement, id = a && a.id && body.contains(a) ? a.id : null, caret = id && a.selectionStart != null ? a.selectionStart : null, top = body.scrollTop;
+  body.innerHTML = bodyHtml(); foot.innerHTML = footHtml(); body.scrollTop = top;
+  if (id) { var el = document.getElementById(id); if (el) { el.focus(); if (caret != null) { try { el.setSelectionRange(caret, caret); } catch (e) { } } } }
+}
+
+// ---------- reading a file ----------
+function readFile(file) {
+  if (!file || !S.csvi) return;
+  if (file.size > MAX_BYTES) { S.csvi.err = t('j5.too_big'); S.csvi.text = ''; paint(); return; }
+  file.arrayBuffer().then(function (buf) {
+    if (!S.csvi) return;
+    var text = decodeBuffer(buf);
+    if (!text.trim() || core.parseCSV(text, ',').length === 0) { S.csvi.err = t('j5.empty_file'); S.csvi.text = ''; paint(); return; }
+    setText(file.name, text); paint(); var bd = document.getElementById('csv-body'); if (bd) bd.scrollTop = 0;
+  }).catch(function () { if (S.csvi) { S.csvi.err = t('j5.read_err'); S.csvi.text = ''; paint(); } });
+}
+
+// ---------- events ----------
+export function csvAct(act) {
+  if (act === 'csv-open') { openCsv(); return true; }
+  if (act === 'csv-close') { closeCsv(); return true; }
+  if (act === 'csv-pick') { var inp = document.getElementById('csv-file'); if (inp) { inp.value = ''; inp.click(); } return true; }
+  if (act === 'csv-go') { csvImport(); return true; }
+  return false;
+}
+function num(v) { return v === '' || v == null ? null : +v; }
+// a control of the dialog changed. Returns true when the event was ours.
+export function csvField(e) {
+  var el = e.target, k = el.dataset && el.dataset.csv; if (!k || !csvOpen()) return false;
+  var c = S.csvi, m = c.map;
+  if (k === 'file') { if (el.files && el.files[0]) readFile(el.files[0]); return true; }
+  if (!m) return true;
+  if (e.type === 'input' && k !== 'profName') return true; // selects and numbers act on "change"; the name box also follows typing
+  if (k === 'profName') { c.profName = el.value; return true; } // no repaint: this box loses focus when the Import button is pressed, and a new button would swallow the click. Import counts again.
+  if (k === 'save') c.save = el.checked;
+  else if (k === 'profile') {
+    var p = profiles().filter(function (x) { return x.id === el.value; })[0]; c.profileId = el.value;
+    if (p) { c.map = fromProfile(p); defaultCurrency(); c.id = p.id; c.profName = p.bank || p.id; c.cardId = p.paymentMethodId || ''; c.last4 = ''; reparse(); }
+    else { c.id = ''; c.profName = ''; c.cardId = ''; c.map = guessMapping(c.text, { dateFallback: getLang() === 'vi' ? 'DD/MM/YYYY' : 'MM/DD/YYYY' }); defaultCurrency(); reparse(); guessCard(); }
+  }
+  else if (k === 'delimiter') { c.map = guessMapping(c.text, { delimiter: el.value, dateFallback: m.dateFormat, dateKeep: true }); defaultCurrency(); reparse(); guessCard(); }
+  else if (k === 'skipRows') { m.skipRows = Math.max(0, Math.min(50, +el.value || 0)); }
+  else if (k === 'mode') { m.mode = el.value; }
+  else if (k === 'card') c.cardId = el.value;
+  else if (k === 'last4only') { c.last4 = el.value; var pm = el.value ? S.db.paymentMethods.filter(function (x) { return String(x.last4 || '') === el.value; }) : []; if (pm.length === 1) c.cardId = pm[0].id; }
+  else if (k === 'currency') m.currency = el.value;
+  else if (k.indexOf('col.') === 0) { m.cols[k.slice(4)] = num(el.value); if (k === 'col.last4') guessCard(); }
+  else m[k] = el.value; // decimal, dateFormat, sign
+  c.err = null; recalc(); paint(); return true;
+}
+// drag and drop: the whole dialog takes a file
+$app.addEventListener('dragover', function (e) { if (csvOpen() && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) { e.preventDefault(); var d = document.getElementById('csv-drop'); if (d) d.classList.add('on'); } });
+$app.addEventListener('dragleave', function () { var d = document.getElementById('csv-drop'); if (d) d.classList.remove('on'); });
+$app.addEventListener('drop', function (e) { if (!csvOpen() || !e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); var d = document.getElementById('csv-drop'); if (d) d.classList.remove('on'); readFile(e.dataTransfer.files[0]); });
+
+// ---------- importing ----------
+// The evidence record and the profile go in the first batch. Each batch is committed and saved before the next one, so a request stays small and a stop costs only the batches left.
+function csvImport() {
+  var c = S.csvi; if (!c || c.busy) return;
+  recalc(); var r = c.res; if (!r || !r.nNew) { paint(); return; } // the name box does not repaint, so the key may have changed since the last count
+  var prof = profileNow(), date = core.isoVN(now()).slice(0, 10), evId = evIdNow();
+  if (c.save && !c.profName.trim() && !c.id) { c.err = t('j5.err_name'); paint(); var nm = document.getElementById('csv-profName'); if (nm) nm.focus(); return; }
+  var first = uiEvidence().concat([{ op: 'upsert', c: 'evidence', id: evId, set: { type: 'csv', ref: 'imports/' + c.name, capturedAt: date, note: 'CSV ' + (prof.bank || prof.id) } }]);
+  if (c.save) first.push({ op: 'setting', key: 'csvProfiles', value: mergeProfile(profiles(), prof), note: t('j5.note_profile') });
+  var parts = batches(r.ops, BATCH_BYTES, BATCH_OPS), total = r.ops.length, done = 0, saveProfile = c.save;
+  c.busy = true; c.err = null; c.progress = { done: 0, total: total }; paint();
+  var step = function (i) {
+    if (!S.csvi) return;
+    var ops = (i === 0 ? first : []).concat(parts[i]);
+    if (!commit(ops, null, { quiet: true })) { fail(S.lastErrors && S.lastErrors[0] ? errText(S.lastErrors[0]) : t('j5.failed')); return; }
+    var next = function () {
+      if (S.mode === 'rw' && (S.err || S.pending.length)) { fail(t('j5.partial', { done: done, total: total })); return; } // the save did not go through; what was saved before stays, a second import skips it
+      done += parts[i].length; c.progress = { done: done, total: total };
+      if (i + 1 < parts.length) { paint(); step(i + 1); return; }
+      S.modal = null; S.csvi = null; render(); toast(tn('ev.csv_done', total) + (saveProfile ? ' · ' + t('j5.profile_saved', { name: prof.bank || prof.id }) : ''));
+    };
+    if (S.mode === 'rw') save().then(next); else next();
+  };
+  var fail = function (msg) { if (!S.csvi) return; c.busy = false; c.err = msg; recalc(); paint(); };
+  step(0);
+}

@@ -1,8 +1,9 @@
 import { arrangeAct } from './arrange.js';
+import { csvAct, csvField } from './csvimport.js';
 import { NEW_PROV, clearError, issueErrors, missingFields, missingProviderNames, newId, newProviders, readForm, showErrors } from './editor.js';
-import { commit, decideOps, exportFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
-import { copyText } from './lib/dom.js';
-import { now, reportCurrency, slug } from './lib/format.js';
+import { commit, decideOps, exportFile, icsFile, resolveConflicts, save, uiEvidence } from './lib/api.js';
+import { copyText, toast } from './lib/dom.js';
+import { fmtDate, now, reportCurrency, slug } from './lib/format.js';
 import { getLang, t, tn } from './lib/i18n.js';
 import { get, label, nextDateOf } from './lib/records.js';
 import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/table.js';
@@ -11,6 +12,35 @@ import { setupAct, setupField, setupKey } from './wizard.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
 import { budgetPrompt, fxField, fxOpen, fxSubmit, trackAct } from './views/settings.js';
 
+// ---------- paid, match and undo ----------
+// Writes ops through the normal path and offers "Undo" for a few seconds: the undo ops are worked out first, from the records as they are now.
+function undoable(ops, msg) {
+  var back = core.invertOps(S.db, ops).map(function (o) { o.note = t('j1.note_undo'); return o; });
+  if (!commit(uiEvidence().concat(ops), null)) return false;
+  var old = document.querySelector('.toast.undo'); if (old) old.remove();
+  var el = document.createElement('div'), b = document.createElement('button');
+  el.className = 'toast undo'; el.appendChild(document.createTextNode(msg + ' '));
+  b.type = 'button'; b.textContent = t('j1.undo'); b.style.cssText = 'margin-left:10px;background:none;border:0;padding:0;font:inherit;font-weight:800;color:var(--amber);text-decoration:underline;cursor:pointer';
+  b.onclick = function () { el.remove(); commit(back, t('j1.undone')); };
+  el.appendChild(b); document.body.appendChild(el); setTimeout(function () { el.remove(); }, 9000);
+  return true;
+}
+function markPaid(subId) {
+  var r = core.payOps(S.db, subId, { nowMs: now(), ev: 'ev_ui_manual', note: t('j1.note_paid') });
+  if (!r.ok) { toast(t(r.error === 'already_paid' ? 'j1.already' : 'j1.cannot')); return; }
+  undoable(r.ops, t('j1.done', { name: get('subscriptions', subId).name, date: fmtDate(r.to) }));
+}
+// Cancel renewal ("end" = use it until the end of the period, "now" = stop today), and the way back. All of them can be undone from the toast.
+function cancelPlan(subId, mode) {
+  var r = core.cancelOps(S.db, subId, mode, { nowMs: now(), ev: 'ev_ui_manual', note: t(mode === 'end' ? 'cancel.note_end' : 'cancel.note_now') });
+  if (!r.ok) { render(); return; }
+  var name = get('subscriptions', subId).name;
+  undoable(r.ops, mode === 'end' ? t('cancel.done_end', { name: name, date: fmtDate(r.until) }) : t('cancel.done_now', { name: name }));
+}
+function resumePlan(subId) {
+  var s = get('subscriptions', subId), was = s && s.status, r = core.resumeOps(S.db, subId, { ev: 'ev_ui_manual', note: t(was === 'canceled' ? 'cancel.note_reactivate' : 'cancel.note_resume') });
+  if (r.ok) undoable(r.ops, t(was === 'canceled' ? 'cancel.reactivated' : 'cancel.resumed', { name: s.name }));
+}
 // ---------- events ----------
 $app.addEventListener('click', function (e) {
   var a = e.target.closest('[data-act],[data-open],[data-go]'); if (!a) return;
@@ -21,11 +51,13 @@ $app.addEventListener('click', function (e) {
   if (act === 'ext') { e.stopPropagation(); return; }
   if (act === 'copy') { e.preventDefault(); e.stopPropagation(); copyText(v); return; }
   if (setupAct(act, a)) return;
+  if (csvAct(act)) return;
   if (arrangeAct(act, a)) return;
   if (act === 'subgrp') { location.hash = '#/subs/' + v; return; }
   if (trackAct(act, a)) return;
   if (act === 'save') save();
   else if (act === 'export') exportFile();
+  else if (act === 'export-ics') icsFile();
   else if (act === 'dismiss-err') { S.err = null; render(); }
   else if (act === 'theme') { document.documentElement.dataset.theme = v; localStorage.setItem(LS.theme, v); render(); }
   else if (act === 'lang') { commit([{ op: 'setting', key: 'lang', value: v, note: t('ev.note_lang') }]); }
@@ -43,7 +75,14 @@ $app.addEventListener('click', function (e) {
   else if (act === 'verify-all') { var vops = uiEvidence(); a.dataset.refs.split(',').forEach(function (ref) { var p2 = ref.split(':'), r3 = get(p2[0], p2.slice(1).join(':')), f3 = {}; Object.keys((r3 && r3._meta && r3._meta.fields) || {}).forEach(function (f) { if (r3._meta.fields[f].status !== 'verified') f3[f] = 'verified'; }); vops.push({ op: 'upsert', c: p2[0], id: p2.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: f3, ev: 'ev_ui_manual', note: t('ev.note_all_ok') }); }); commit(vops, tn('ev.marked', vops.length - (vops[0].c === 'evidence' ? 1 : 0))); }
   else if (act === 'verify') { var pr = a.dataset.ref.split(':'); var vr = get(pr[0], pr.slice(1).join(':')), vfs = {}; Object.keys((vr && vr._meta && vr._meta.fields) || {}).forEach(function (f) { if (vr._meta.fields[f].status !== 'verified') vfs[f] = 'verified'; });
     commit(uiEvidence().concat([{ op: 'upsert', c: pr[0], id: pr.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: vfs, ev: 'ev_ui_manual', note: t('ev.note_ok') }]), t('ev.marked_one')); }
-  else if (act === 'match') { e.stopPropagation(); var tx = get('transactions', a.dataset.t), sb = get('subscriptions', a.dataset.s); if (confirm(t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }))) commit(uiEvidence().concat([{ op: 'upsert', c: 'transactions', id: tx.id, set: { subscriptionId: sb.id, recon: 'matched', paymentMethodId: tx.paymentMethodId || sb.paymentMethodId || null }, ev: 'ev_ui_manual', fieldStatus: { subscriptionId: 'verified' }, note: t('ev.note_match') }]), t('ev.matched')); }
+  else if (act === 'cancel-ask') { if (S.drawer) S.drawer.ask = true; render(); }
+  else if (act === 'cancel-no') { if (S.drawer) S.drawer.ask = false; render(); }
+  else if (act === 'cancel-go') { e.stopPropagation(); if (S.drawer) S.drawer.ask = false; cancelPlan(a.dataset.s, v); }
+  else if (act === 'resume') { e.stopPropagation(); resumePlan(a.dataset.s); }
+  else if (act === 'showcanc') { S.showCanc = S.showCanc || {}; S.showCanc[v] = !S.showCanc[v]; render(); }
+  else if (act === 'paid') { e.stopPropagation(); markPaid(a.dataset.s); }
+  else if (act === 'match') { e.stopPropagation(); var tx = get('transactions', a.dataset.t), sb = get('subscriptions', a.dataset.s), mo = core.matchOps(S.db, tx.id, sb.id, { ev: 'ev_ui_manual', note: t('ev.note_match') }), adv = mo.advance ? fmtDate(mo.advance.to) : '';
+    if (confirm(mo.advance ? t('j1.confirm_match_adv', { txn: label('transactions', tx), plan: sb.name, date: adv }) : t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }))) undoable(mo.ops, mo.advance ? t('j1.matched_adv', { name: sb.name, date: adv }) : t('ev.matched')); }
   else if (act === 'sort') { var ts = tbState(a.dataset.t); if (ts.sort === a.dataset.k) { if (ts.dir > 0) ts.dir = -1; else { ts.sort = null; ts.dir = 1; } } else { ts.sort = a.dataset.k; ts.dir = 1; } tbSave(); render(); }
   else if (act === 'chip') { var tc = tbState(a.dataset.t); tc.chips[a.dataset.k] = !tc.chips[a.dataset.k]; tbSave(); render(); }
   else if (act === 'pick') { e.stopPropagation(); var pk = S.picked[a.dataset.t] || (S.picked[a.dataset.t] = {}); if (pk[v]) delete pk[v]; else pk[v] = 1; render(); }
@@ -79,6 +118,7 @@ $app.addEventListener('click', function (e) {
 });
 $app.addEventListener('submit', function (e) {
   e.preventDefault();
+  if (e.target.id === 'csvform') return; // the dialog has its own buttons; Enter in a box must not import
   if (e.target.id === 'cfform') { var fd = new FormData(e.target), ch = S.modal.conflicts.map(function (_, i) { return fd.get('c' + i); }); resolveConflicts(ch); return; }
   if (e.target.id === 'fxform') { fxSubmit(); return; }
   var m = S.modal, c = m.c, old = m.id ? get(c, m.id) : null, set = readForm(e.target, c, old), fd0 = new FormData(e.target);
@@ -95,6 +135,7 @@ $app.addEventListener('submit', function (e) {
 });
 $app.addEventListener('input', function (e) {
   clearError(e.target);
+  if (csvField(e)) return;
   if (setupField(e)) return;
   if (fxField(e)) return;
   if (e.target.id === 'q') { S.q = e.target.value; S.qSel = 0; render(); }
@@ -102,6 +143,7 @@ $app.addEventListener('input', function (e) {
 });
 $app.addEventListener('change', function (e) {
   clearError(e.target);
+  if (csvField(e)) return;
   if (setupField(e)) return;
   if (fxField(e)) return;
   var el = e.target;
@@ -112,23 +154,11 @@ $app.addEventListener('change', function (e) {
   if (el.dataset.filt) { var p = el.dataset.filt.split('.'); S.filt[p[0]][p[1]] = el.value; render(); }
   if (el.dataset.settingCur) { if (/^[A-Z]{3}$/.test(el.value)) commit([{ op: 'setting', key: el.dataset.settingCur, value: el.value }], t('ev.cur_saved', { cur: el.value })); return; }
   if (el.dataset.setting) { var n = +el.value; if (n > 0) commit([{ op: 'setting', key: el.dataset.setting, value: n }], t('ev.threshold_saved')); }
-  if (el.id === 'csvfile' && el.files[0]) {
-    var prof = (S.db.settings.csvProfiles || []).find(function (p) { return p.id === document.getElementById('csvprof').value; });
-    el.files[0].text().then(function (text) {
-      var res = core.csvToOps(S.db, text.replace(/^\uFEFF/, ''), prof, null);
-      if (!res.ops.length) { alert(t('ev.csv_none') + (res.skipped.length ? ' ' + t('ev.csv_skipped', { rows: res.skipped.join(', ') }) : '')); return; }
-      if (confirm(tn('ev.csv_confirm', res.ops.length, { file: el.files[0].name }) + (res.skipped.length ? '\n' + t('ev.csv_skipped', { rows: res.skipped.join(', ') }) : ''))) {
-        var evId = 'ev_csv_' + slug(el.files[0].name) + '_' + core.isoVN(now()).slice(0, 10).replace(/-/g, '');
-        var ops = [{ op: 'upsert', c: 'evidence', id: evId, set: { type: 'csv', ref: 'imports/' + el.files[0].name, capturedAt: core.isoVN(now()).slice(0, 10), note: 'CSV ' + (prof.bank || prof.id) } }].concat(res.ops.map(function (o) { o.ev = [evId]; return o; }));
-        commit(ops, tn('ev.csv_done', res.ops.length));
-      }
-    });
-  }
 });
 document.addEventListener('keydown', function (e) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { var q = document.getElementById('q'); if (q) { e.preventDefault(); q.focus(); q.select(); } }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
-  if (e.key === 'Escape') { if (S.modal && S.modal.kind !== 'conflict') S.modal = null; else if (S.q) S.q = ''; else S.drawer = null; render(); }
+  if (e.key === 'Escape') { if (S.modal && S.modal.kind !== 'conflict') { if (S.csvi && S.csvi.busy) return; S.modal = null; } else if (S.q) S.q = ''; else S.drawer = null; render(); }
   if (e.target.id === 'q' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); var n = document.querySelectorAll('.results button').length; if (n) { S.qSel = ((S.qSel || 0) + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; render(); } }
   if (setupKey(e)) return;
   if (e.key === 'Enter' && e.target.id === 'trk-new') { e.preventDefault(); trackAct('trk-add'); return; }
