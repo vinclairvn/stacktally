@@ -1,0 +1,34 @@
+{
+  "assets/brand/apple-touch-icon.png": [
+    "af76cf36053b25aa68d00993336186db32b0f69fa43fcc796953b5a984e48ef3"
+  ],
+  "assets/brand/favicon-32.png": [
+    "feeb6e2b89677a2d48ff56659ab00a1da0a40457c65b4d3e26b910492953909f"
+  ],
+  "assets/brand/icon-512.png": [
+    "bd720d06a92dd2972f792c345a1b24a6f9d69d7860c366d8d5fe30a1fc299c56"
+  ],
+  "assets/brand/vinclair.png": [
+    "887112123bddf8f37fa8dd3d29942704127f480c18bc1bd3cdca32a6bada2e7b"
+  ],
+  "assets/fonts/Nunito_600SemiBold.ttf": [
+    "c7fd194467c320db02afd5ebf09262ff900ab6065c61fc2eaa300f0236a48a74"
+  ],
+  "assets/fonts/Nunito_700Bold.ttf": [
+    "ad443e47990c5fc4b263693b3018b7807868263b8c42ccb1115e030158931960"
+  ],
+  "assets/fonts/Nunito_800ExtraBold.ttf": [
+    "33834506fb216047a70654dce857e073412d78943678052024a9d1cf89cec724"
+  ],
+  "assets/fonts/Nunito_900Black.ttf": [
+    "8de64ddb7d985763dd8dde658a9a2bb011f7509edcca475c02b281f4fe819e42"
+  ],
+  "docs/images/today-dark.png": [
+    "3b091e0685bfcb100cc3d782ab2badf386a4109c00ccb278467f62eaf571e66c",
+    "989ea8b96ca0019c5f51dac7cd2345c2b2cb2129c9544d88452ab1922bcdf64d"
+  ],
+  "docs/images/today.png": [
+    "e415e464d3d8ddb41ab2e3f4f789d81630c47af2b0e48e2a311740b73c98a77b",
+    "f598d9e67c61b4c4ef18dc322bdfc4c3b538b48fd352dfc9f74c07aeccf3f98d"
+  ]
+}

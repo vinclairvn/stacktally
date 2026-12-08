@@ -1,8 +1,5 @@
 name: Release
 
-# Push a tag like v0.1.0 to publish a GitHub Release with stacktally-<version>.zip.
-# Nothing is published to npm. Only the built-in GITHUB_TOKEN is used.
-# Two jobs: `build` runs the project's code with read-only rights; `publish` has write rights and runs no project code.
 on:
   push:
     tags: ['v*']
@@ -11,50 +8,102 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Test and build the release
+  gate:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      checksum: ${{ steps.seal.outputs.checksum }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Test
         run: npm test
+      - name: Scan Git history
+        run: node scripts/check-clean.js --history --release
       - name: The tag matches package.json
         run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
-      - name: Build the zip and the release notes
-        run: node scripts/build-release.js --out dist --notes dist/release-notes.md
-      - name: The unzipped release runs
+      - name: Build release files and record their digests
+        id: seal
+        shell: bash
         run: |
-          set -e
-          mkdir -p "$RUNNER_TEMP/check" && unzip -q dist/stacktally-*.zip -d "$RUNNER_TEMP/check"
-          node "$RUNNER_TEMP"/check/stacktally-*/bin/stacktally.js --help | grep -q "Usage: stacktally"
-      - name: Checksums
-        run: cd dist && sha256sum stacktally-*.zip > SHA256SUMS && cat SHA256SUMS
-      - uses: actions/upload-artifact@v4
+          set -euo pipefail
+          node scripts/build-release.js --out dist --notes dist/release-notes.md
+          cd dist
+          zip="stacktally-${GITHUB_REF_NAME#v}.zip"
+          sha256sum "$zip" MANIFEST.json release-notes.md > SHA256SUMS
+          checksum=$(sha256sum SHA256SUMS)
+          printf 'zip=%s\n' "$zip" >> "$GITHUB_OUTPUT"
+          printf 'checksum=%s\n' "${checksum%% *}" >> "$GITHUB_OUTPUT"
+      - name: Scan and expand the sealed release
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/check-clean.js --release --artifact dist
+          unzip -q "dist/stacktally-${GITHUB_REF_NAME#v}.zip" -d "$RUNNER_TEMP/unpacked"
+      - name: Gitleaks history and release payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$(mktemp -d)"
+          curl --fail --location --silent --show-error -o "$tools/tool.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $tools/tool.tgz" | sha256sum -c -
+          tar -xzf "$tools/tool.tgz" -C "$tools" gitleaks
+          "$tools/gitleaks" git --redact=100 --log-opts="--all --full-history" .
+          "$tools/gitleaks" dir --redact=100 dist
+          "$tools/gitleaks" dir --redact=100 dist/release-notes.md
+          "$tools/gitleaks" dir --redact=100 "$RUNNER_TEMP/unpacked"
+      - name: Smoke test and recheck the sealed release
+        shell: bash
+        env:
+          EXPECTED_CHECKSUM: ${{ steps.seal.outputs.checksum }}
+        run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP"/unpacked/stacktally-*/bin/stacktally.js --help | grep "Usage: stacktally"
+          cd dist
+          printf '%s  SHA256SUMS\n' "$EXPECTED_CHECKSUM" | sha256sum --strict -c -
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release
           path: |
-            dist/stacktally-*.zip
+            dist/${{ steps.seal.outputs.zip }}
             dist/release-notes.md
+            dist/MANIFEST.json
             dist/SHA256SUMS
           if-no-files-found: error
 
   publish:
-    name: Publish the GitHub Release
-    needs: build
+    needs: gate
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release
           path: dist
-      - name: Create the GitHub Release
+      - name: Verify and publish the scanned files
+        shell: bash
+        working-directory: dist
         env:
+          EXPECTED_CHECKSUM: ${{ needs.gate.outputs.checksum }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" dist/stacktally-*.zip dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "stacktally $GITHUB_REF_NAME" --notes-file dist/release-notes.md --verify-tag
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          zip="stacktally-${GITHUB_REF_NAME#v}.zip"
+          shopt -s dotglob nullglob
+          files=(*)
+          [[ ${#files[@]} -eq 4 && "$EXPECTED_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          for file in "$zip" MANIFEST.json release-notes.md SHA256SUMS; do
+            [[ -f "$file" && ! -L "$file" ]]
+          done
+          printf '%s  SHA256SUMS\n' "$EXPECTED_CHECKSUM" | sha256sum --strict -c -
+          sha256sum --strict -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "$zip" MANIFEST.json SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "stacktally $GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
