@@ -9,20 +9,33 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'check-clean.js');
 const git = (cwd, ...args) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
-const guard = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, STACKTALLY_LANG: '', STACKTALLY_PRIVATE_DATA: '' } });
+function guard(...args) {
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, STACKTALLY_LANG: '', STACKTALLY_PRIVATE_DATA: '' } });
+  // Keep assertion diagnostics safe even if the guard itself regresses.
+  const output = r.stdout + r.stderr;
+  const leaked = /someone\.private|leaky-value-123|x{10}/.test(output) || args.includes('--private') && output.includes('9876');
+  assert.ok(!leaked, 'fixture identifier exposed');
+  return r;
+}
 // built at run time so this file does not look like a leaked key itself
 const FAKE_KEY = 'sk-' + 'ant-' + 'x'.repeat(30);
 
-function repo() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-cc-'));
+function temp(t, prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function repo(t) {
+  const dir = temp(t, 'stacktally-cc-');
   git(dir, 'init', '-q');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'fine\n');
   git(dir, 'add', '.'); git(dir, 'commit', '-q', '-m', 'first');
   return dir;
 }
 
-test('a secret that was committed and later deleted: clean tree, but --history finds it by location only', () => {
-  const dir = repo();
+test('a secret that was committed and later deleted: clean tree, but --history finds it by location only', (t) => {
+  const dir = repo(t);
   fs.writeFileSync(path.join(dir, 'config.txt'), 'ok\nkey=' + FAKE_KEY + '\n');
   git(dir, 'add', '.'); git(dir, 'commit', '-q', '-m', 'oops');
   const bad = git(dir, 'rev-parse', '--short=10', 'HEAD').trim();
@@ -35,8 +48,8 @@ test('a secret that was committed and later deleted: clean tree, but --history f
   assert.match(r.stdout, /3 commits/);
 });
 
-test('--history on a clean repository exits 0; a bad commit message is found', () => {
-  const dir = repo();
+test('--history on a clean repository exits 0; a bad commit message is found', (t) => {
+  const dir = repo(t);
   assert.equal(guard('--repo', dir, '--history').status, 0);
   git(dir, 'commit', '-q', '--allow-empty', '-m', 'token ' + FAKE_KEY);
   const r = guard('--repo', dir, '--history');
@@ -44,8 +57,8 @@ test('--history on a clean repository exits 0; a bad commit message is found', (
   assert.doesNotMatch(r.stdout, /x{10}/);
 });
 
-test('--private reads identifiers from stacktally.json (or the old acc.json) and --history applies them to old versions', () => {
-  const dir = repo(), data = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-cc-data-'));
+test('--private reads identifiers from stacktally.json (or the old acc.json) and --history applies them to old versions', (t) => {
+  const dir = repo(t), data = temp(t, 'stacktally-cc-data-');
   fs.mkdirSync(path.join(data, 'data'));
   fs.writeFileSync(path.join(data, 'data', 'acc.json'), JSON.stringify({ emails: [{ address: 'someone.private@example.org' }], paymentMethods: [{ last4: '9876' }] }));
   fs.writeFileSync(path.join(dir, 'notes.txt'), 'mail someone.private@example.org\ncard ending 9876\n');
@@ -61,20 +74,20 @@ test('--private reads identifiers from stacktally.json (or the old acc.json) and
   assert.equal(guard('--repo', dir, '--private', path.join(data, 'missing')).status, 2);
 });
 
-test('a private word in a file name is redacted in the normal and the --history report', () => {
-  const dir = repo(), data = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-cc-data-'));
+test('a private word in a file name is redacted in the normal and the --history report', (t) => {
+  const dir = repo(t), data = temp(t, 'stacktally-cc-data-');
   fs.mkdirSync(path.join(data, 'data'));
   fs.writeFileSync(path.join(data, 'data', 'stacktally.json'), JSON.stringify({ emails: [{ address: 'someone.private@example.org' }] }));
   fs.writeFileSync(path.join(dir, 'someone.private-notes.txt'), 'mail someone.private@example.org\n');
   git(dir, 'add', '.'); git(dir, 'commit', '-q', '-m', 'notes');
   let r = guard('--repo', dir, '--private', data);
-  assert.equal(r.status, 1); assert.match(r.stdout, /\*\*\*-notes\.txt:1/); assert.doesNotMatch(r.stdout + r.stderr, /someone\.private/);
+  assert.equal(r.status, 1); assert.match(r.stdout, /\[redacted\]-notes\.txt:1/); assert.doesNotMatch(r.stdout + r.stderr, /someone\.private/);
   r = guard('--repo', dir, '--private', data, '--history');
-  assert.equal(r.status, 1); assert.match(r.stdout, /:\*\*\*-notes\.txt:1/); assert.doesNotMatch(r.stdout + r.stderr, /someone\.private/);
+  assert.equal(r.status, 1); assert.match(r.stdout, /:\[redacted\]-notes\.txt:1/); assert.doesNotMatch(r.stdout + r.stderr, /someone\.private/);
 });
 
-test('a private data file that is not valid JSON gives a fixed message that does not echo its content', () => {
-  const dir = repo(), data = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-cc-data-'));
+test('a private data file that is not valid JSON gives a fixed message that does not echo its content', (t) => {
+  const dir = repo(t), data = temp(t, 'stacktally-cc-data-');
   fs.mkdirSync(path.join(data, 'data'));
   fs.writeFileSync(path.join(data, 'data', 'stacktally.json'), '{ "emails": [ "leaky-value-123" oops');
   const r = guard('--repo', dir, '--private', data);

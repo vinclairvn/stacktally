@@ -4,35 +4,56 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { listEntries, makeZip, checkArchiveName } from '../scripts/build-release.js';
 
-function tree() {
+function temp(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-rel-'));
-  for (const d of ['bin', 'src', 'ui', 'assets', 'scripts/launch']) fs.mkdirSync(path.join(root, d), { recursive: true });
-  for (const f of ['bin/stacktally.js', 'src/a.js', 'ui/index.html', 'assets/x.svg', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', 'scripts/launch/start.cmd', 'scripts/launch/stop.cmd', 'scripts/launch/start.sh', 'scripts/launch/stop.sh']) fs.writeFileSync(path.join(root, f), 'x');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
 
-test('listEntries takes every regular file of a clean tree', () => {
-  const entries = listEntries(tree());
+function tree(t) {
+  const root = temp(t);
+  for (const d of ['bin', 'src', 'ui', 'assets', 'scripts/launch']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  for (const f of ['bin/stacktally.js', 'src/a.js', 'ui/index.html', 'assets/x.svg', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', 'scripts/launch/start.cmd', 'scripts/launch/stop.cmd', 'scripts/launch/start.sh', 'scripts/launch/stop.sh']) fs.writeFileSync(path.join(root, f), 'x');
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  fs.writeFileSync(path.join(root, '.gitignore'), '*.log\n');
+  execFileSync('git', ['-c', 'core.autocrlf=false', 'add', '.'], { cwd: root });
+  fs.writeFileSync(path.join(root, 'assets', 'ignored.log'), 'synthetic');
+  return root;
+}
+
+test('listEntries takes only tracked release files, omitting ignored files', (t) => {
+  const entries = listEntries(tree(t));
   assert.equal(entries.length, 12);
   assert.ok(entries.every((e) => /^stacktally-[^/]+\/[^/]/.test(e.name)));
   assert.ok(makeZip(entries).length > 100);
 });
 
 test('a symlink inside an included folder stops the build with a clear error', (t) => {
-  const root = tree(), outside = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-rel-outside-')); fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret');
+  const root = tree(t), outside = temp(t); fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret');
+  // Replace a tracked file, or its tracked parent directory on Windows.
+  fs.unlinkSync(path.join(root, 'src', 'a.js'));
   let made = false;
-  try { fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(root, 'src', 'link.js'), 'file'); made = true; } catch { }
-  if (!made) { try { fs.symlinkSync(outside, path.join(root, 'src', 'linkdir'), 'junction'); made = true; } catch { } }
+  try { fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(root, 'src', 'a.js'), 'file'); made = true; } catch { }
+  if (!made) { try { fs.rmdirSync(path.join(root, 'src')); fs.symlinkSync(outside, path.join(root, 'src'), 'junction'); made = true; } catch { } }
   if (!made) { t.skip('symlinks are not permitted here'); return; }
   assert.throws(() => listEntries(root), /refuses a symlink/);
 });
 
 test('a symlinked top-level file stops the build too', (t) => {
-  const root = tree(), outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-rel-outside-')), 'license.txt'); fs.writeFileSync(outside, 'x');
+  const root = tree(t), outside = path.join(temp(t), 'license.txt'); fs.writeFileSync(outside, 'x');
   fs.rmSync(path.join(root, 'LICENSE'));
-  try { fs.symlinkSync(outside, path.join(root, 'LICENSE'), 'file'); } catch { t.skip('symlinks are not permitted here'); return; }
+  try { fs.symlinkSync(outside, path.join(root, 'LICENSE'), 'file'); }
+  catch (error) {
+    if (!['EPERM', 'EACCES'].includes(error.code)) throw error;
+    // A Windows checkout with core.symlinks=false materializes an indexed link as a text file.
+    const target = path.relative(root, outside).split(path.sep).join('/');
+    fs.writeFileSync(path.join(root, 'LICENSE'), target);
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: root, input: target, encoding: 'utf8' }).trim();
+    execFileSync('git', ['update-index', '--cacheinfo', '120000,' + blob + ',LICENSE'], { cwd: root });
+  }
   assert.throws(() => listEntries(root), /refuses a symlink/);
 });
 

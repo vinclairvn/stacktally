@@ -29,11 +29,38 @@ Runs `node --test "test/*.test.js"`. Add a test for every behaviour you change: 
 
 ## Before you push
 
+Run `npm run check:clean` for a basic pattern check of tracked and nonignored working files and their names. For a local privacy check, use either or both private inputs. Keep the list outside the repository. Each nonblank line is a literal identifier.
+
 ```sh
-npm run check:clean -- --private <your data dir> --history
+node scripts/check-clean.js --private "<workspace>" --private-list "<local list>" --require-private --history --release
 ```
 
-This scans every file git would commit, and with `--history` every file version and commit message in git history, for secrets and for the emails, domains, handles and card digits of your real workspace (read at run time, never written anywhere). It prints locations only. Without a real workspace, run `npm run check:clean` for the generic key and token rules.
+`--private` also accepts the directory from `STACKTALLY_PRIVATE_DATA`. The scanner reads email addresses, handles, domains, websites and card endings at run time. Findings identify the location and redact matches. Without private input the summary says `private identifiers: not checked`. `--require-private` requires at least one usable term.
+
+`--history` scans the checked-out commit and commits reachable from local branches and tags. It checks every distinct path and blob pairing, raw author and committer identities, commit messages, annotated taggers and tag messages. It also checks local branch, tag and remote-tracking ref names. Narrow the scan with `--refs refs/heads/main,refs/tags/v0.2.2`. `--repo DIR` selects another repository. The counts identify the scope of each run.
+
+`--release` requires a full clone and fails on missing or unreadable input. Each binary exclusion (known extension, embedded NUL, or size over 4 MiB) must match its path and a reviewed SHA-256 in [the binary allowlist](../scripts/binary-allowlist.json). Review new binary content before adding its digest. Earlier versions stay listed so historical scans can verify them.
+
+`--artifact FILE` scans a release ZIP or npm tarball, including names and expanded contents. Give it a directory to check loose release files and archives together. Unsupported formats, links, unsafe paths and ignored entries fail the check. CI runs the basic check plus pinned Gitleaks on history and the release payload. Private inputs stay local.
+
+### Install the optional pre-push hook for this repo
+
+With Git's default hook directory, use `git rev-parse --git-path hooks/pre-push` to locate this repository's hook. If an existing hook is present, rename it to `pre-push.previous` in that directory, preserving its executable bit. If that name is already taken, choose an unused name and adjust the wrapper below. If you use a shared hooks directory, install the wrapper in a repository-specific hooks directory and set `core.hooksPath` with `git config --local`.
+
+Save this wrapper as `pre-push` and mark it executable with `chmod +x`. Both hooks receive the original ref updates on stdin.
+
+```sh
+#!/bin/sh
+set -eu
+updates=$(mktemp)
+trap 'rm -f "$updates"' EXIT
+cat > "$updates"
+previous="$(dirname "$0")/pre-push.previous"
+if test -x "$previous"; then "$previous" "$@" < "$updates"; fi
+node "$(git rev-parse --show-toplevel)/scripts/pre-push.js" "$@" < "$updates"
+```
+
+The hook checks the effective Git author and committer (including environment overrides) with `--identity`. For every outgoing update it checks `--range old..new`, or the full ancestry of a newly created ref. Both addresses must end in `@users.noreply.github.com`. Commit messages with co-author trailers or “Generated with” lines fail. The hook scans the outgoing history, the proposed name (`--push-ref`) and the working files. Set `STACKTALLY_PRIVATE_DIR` locally to add workspace identifiers to these checks.
 
 ## Pull requests
 
@@ -61,7 +88,7 @@ This scans every file git would commit, and with `--history` every file version 
 
 ## Releasing (maintainer)
 
-Update `CHANGELOG.md`, push a tag `vX.Y.Z`. The release workflow runs the tests, builds `stacktally-X.Y.Z.zip` and creates the GitHub Release. Nothing is published to npm.
+Update the changelog and push the matching version tag. The read-only gate tests the project, builds the ZIP, manifest and notes once, records checksums and scans that payload. The publish job downloads those files, verifies the expected file set and their digests against the gate's checksum, then creates the GitHub Release with the scanned notes.
 
 ## Using an AI coding tool
 

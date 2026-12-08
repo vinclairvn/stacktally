@@ -17,34 +17,61 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Test
         run: npm test
-      - name: Release guard (no private data, no secrets)
-        run: npm run check:clean
+      - name: Scan Git history
+        run: node scripts/check-clean.js --history --release
+      - name: Build and scan the ZIP, npm tarball and release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/build-release.js --out dist --notes dist/release-notes.md
+          npm pack --silent --pack-destination dist
+          node scripts/check-clean.js --release --artifact dist/stacktally-*.zip
+          node scripts/check-clean.js --release --artifact dist/stacktally-*.tgz
+          node scripts/check-clean.js --release --artifact dist
       - name: Smoke test the packed package
         shell: bash
         run: |
-          set -e
-          npm pack --silent
-          tarball="$(ls stacktally-*.tgz | head -n 1)"
+          set -euo pipefail
           work="$(mktemp -d)"
-          cp "$tarball" "$work/"
+          cp dist/stacktally-*.tgz "$work/"
           cd "$work"
           npm init -y > /dev/null
-          npm install --silent "./$tarball"
+          npm install --silent ./stacktally-*.tgz
           npx --no-install stacktally --help | tee help.txt
           grep -q "Usage: stacktally" help.txt
-      - name: Release zip builds and runs once unzipped
+      - name: Smoke test the unzipped release
         shell: bash
         run: |
-          set -e
-          node scripts/build-release.js --out "$RUNNER_TEMP/zip" --notes "$RUNNER_TEMP/zip/notes.md"
-          cd "$RUNNER_TEMP/zip"
-          if command -v unzip > /dev/null; then unzip -q stacktally-*.zip; else tar -xf stacktally-*.zip; fi
-          cd stacktally-*/
-          node bin/stacktally.js --help | tee help.txt
-          grep -q "Usage: stacktally" help.txt
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/unpacked"
+          if command -v unzip > /dev/null; then
+            unzip -q dist/stacktally-*.zip -d "$RUNNER_TEMP/unpacked"
+          else
+            tar -xf dist/stacktally-*.zip -C "$RUNNER_TEMP/unpacked"
+          fi
+          node "$RUNNER_TEMP"/unpacked/stacktally-*/bin/stacktally.js --help | tee "$RUNNER_TEMP/help.txt"
+          grep -q "Usage: stacktally" "$RUNNER_TEMP/help.txt"
+      - name: Gitleaks history and release payloads
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked/npm"
+          tar -xzf dist/stacktally-*.tgz -C "$RUNNER_TEMP/unpacked/npm"
+          set -euo pipefail
+          tools="$(mktemp -d)"
+          curl --fail --location --silent --show-error -o "$tools/tool.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $tools/tool.tgz" | sha256sum -c -
+          tar -xzf "$tools/tool.tgz" -C "$tools" gitleaks
+          "$tools/gitleaks" git --redact=100 --log-opts="--all --full-history" .
+          "$tools/gitleaks" dir --redact=100 dist
+          "$tools/gitleaks" dir --redact=100 dist/release-notes.md
+          "$tools/gitleaks" dir --redact=100 "$RUNNER_TEMP/unpacked"
