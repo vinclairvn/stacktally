@@ -124,6 +124,67 @@ test('Delete all data: the button waits for the word; the request carries the co
   setLang('en');
 });
 
+async function chooseImport(data) {
+  const file = { name: 'sample.json', text: async () => JSON.stringify(data) };
+  ST.importField({ target: { dataset: { jsonImport: 'file' }, files: [file] } });
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+test('import preview opens a dialog and shows only nonzero counts with five fields visible', async () => {
+  load(5);
+  const plan = { name: 'Sample', price: 2, currency: 'USD', cycle: 3, Active: false };
+  await chooseImport([{ ...plan, first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6 }]);
+  let html = ST.vSettings();
+  assert.match(html, /role="dialog" aria-modal="true"/);
+  assert.match(html, /1 plan to add/);
+  assert.match(html, /6 fields not imported/);
+  assert.match(html, /Paused/);
+  assert.doesNotMatch(html, /already here|needs a currency/i);
+  assert.match(html, /Row 1[^<]+fifth/);
+  assert.doesNotMatch(html, /Row 1[^<]+sixth/);
+  assert.match(html, /Show all/);
+  ST.trackAct('import-show-fields');
+  assert.match(ST.vSettings(), /Row 1[^<]+sixth/);
+  ST.trackAct('import-cancel');
+  assert.doesNotMatch(ST.vSettings(), /role="dialog"/);
+});
+
+test('import preview shows duplicate and currency counts without zero summary lines', async () => {
+  load(5);
+  await chooseImport([{ name: 'Sample', price: 2, currency: 'USD', cycle: 3 }]);
+  S.db = S.base = core.applyOps(S.base, S.jsonImport.plan.ops, 'test').db;
+  S.baseRev = S.base.meta.revision;
+  await chooseImport([
+    { name: 'Sample', price: 2, currency: 'USD', cycle: 3 },
+    { name: 'New Sample', price: '$2', cycle: 3 },
+  ]);
+  const html = ST.vSettings();
+  assert.match(html, /1 already here — skipped/);
+  assert.match(html, /1 needs a currency/);
+  assert.match(html, /1 field not imported/);
+  ST.trackAct('import-cancel');
+});
+
+test('replace preview counts current and incoming collections and requires Replace everything', async () => {
+  load(5);
+  const incoming = core.applyOps(core.emptyDb(), [
+    { op: 'upsert', c: 'providers', id: 'prov_new', set: { name: 'Sample', kind: 'other' } },
+    { op: 'upsert', c: 'subscriptions', id: 'sub_new1', set: { name: 'Sample 1', providerId: 'prov_new', status: 'active' } },
+    { op: 'upsert', c: 'subscriptions', id: 'sub_new2', set: { name: 'Sample 2', providerId: 'prov_new', status: 'active' } },
+  ], 'test').db;
+  await chooseImport(incoming);
+  ST.importField({ target: { dataset: { jsonImport: 'mode' }, value: 'replace' } });
+  const html = ST.vSettings();
+  assert.ok(html.includes(`Replaces your 1 plan, 1 provider, 1 source, ${S.base.audit.length} audit entries with 2 plans, 1 provider, ${incoming.audit.length} audit entries.`));
+  assert.match(html, /class="bkask"[^>]*>[^<]*safety copy/i);
+  assert.match(html, /data-act="import-confirm"[^>]*>Replace everything/);
+  assert.doesNotMatch(html, /plans? to add/);
+  setLang('vi');
+  assert.match(ST.vSettings(), /Thay 1 gói.*đang có bằng 2 gói.*trong file/);
+  setLang('en');
+  ST.trackAct('import-cancel');
+});
+
 test('restore and wipe keep the revision at confirmation and reload on conflict', async () => {
   const real = globalThis.fetch;
   try {
