@@ -1590,5 +1590,14 @@ export default {
   'rem.saved': 'Đã lưu cài đặt thông báo.',
   'rem.reset': 'Mức sử dụng Claude hằng tuần có thể đã được đặt lại',
   'rem.browser': 'Trình duyệt hiển thị lời nhắc khi có tab đang mở. Khi bạn bật một kênh bên dưới, máy chủ sẽ gửi lời nhắc.',
-  'rem.local': 'Dữ liệu của bạn được lưu trên máy tính này.'
+  'rem.local': 'Dữ liệu của bạn được lưu trên máy tính này.',
+  // calendar-past
+  'cal.paid_month': 'Đã trả {month}',
+  'cal.paid_so_far': 'Đã trả trong tháng này',
+  'cal.n_paid.one': '{n} khoản đã trả',
+  'cal.n_paid.other': '{n} khoản đã trả',
+  'cal.paid_on': 'Các khoản đã trả vào {date}',
+  'cal.activity_on': 'Các khoản trong ngày {date}',
+  'cal.empty_day': 'Không có khoản nào vào {date}.',
+  'cal.next_charge_day': 'Không có khoản nào vào {date}. Ngày thu tiếp theo: {next}'
 };

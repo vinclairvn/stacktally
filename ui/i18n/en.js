@@ -1590,5 +1590,14 @@ export default {
   'rem.saved': 'Notification settings saved.',
   'rem.reset': 'Claude weekly usage may have reset',
   'rem.browser': 'The browser shows reminders while a tab is open. Enabling a server channel moves delivery to the server.',
-  'rem.local': 'Your workspace is stored on this computer.'
+  'rem.local': 'Your workspace is stored on this computer.',
+  // calendar-past
+  'cal.paid_month': 'Paid in {month}',
+  'cal.paid_so_far': 'Paid so far',
+  'cal.n_paid.one': '{n} payment',
+  'cal.n_paid.other': '{n} payments',
+  'cal.paid_on': 'Payments on {date}',
+  'cal.activity_on': 'Activity on {date}',
+  'cal.empty_day': 'Nothing on {date}.',
+  'cal.next_charge_day': 'Nothing on {date}. Next: {next}'
 };
