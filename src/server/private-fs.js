@@ -175,7 +175,13 @@ function inspectPath(p) {
 
 function strictStat(p) {
   const st = inspectPath(p);
-  if (windows && st && path.relative(path.resolve(p), checked(() => fs.realpathSync.native(p))) !== '') throw fail({ unsafeEntry: path.resolve(p) });
+  // Compare with the parent's real path plus this name: an alias higher up (8.3 short names such as RUNNER~1,
+  // a subst drive) is fine; this entry itself being a junction or other reparse point is not.
+  if (windows && st) {
+    const full = path.resolve(p), parent = path.dirname(full);
+    const expected = parent === full ? full : path.join(checked(() => fs.realpathSync.native(parent)), path.basename(full));
+    if (path.relative(expected, checked(() => fs.realpathSync.native(full))) !== '') throw fail({ unsafeEntry: full });
+  }
   return st;
 }
 
