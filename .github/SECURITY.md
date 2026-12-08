@@ -6,6 +6,22 @@
 - **No secrets in the data.** `validate` rejects field names and values that look like passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV or PIN. Cards keep only the last 4 digits and expiry month.
 - **One writer.** Only the server (or the CLI holding the file lock when the server is off) writes `data/stacktally.json`. Each write re-checks the revision, validates, copies the old file to `backups/` and swaps in a temp file, so a crash never leaves half a file.
 
+## What leaves your machine
+
+This list is the contract. Code that reaches the network anywhere else fails the test `test/network-boundary.test.js`; a new network feature must be added here and to that test.
+
+Everything below is off until you turn it on in Settings or run the command yourself. The browser and the server talk over `127.0.0.1` only.
+
+| Feature | Turned on by | Sends | To |
+|---|---|---|---|
+| Desktop notification | Settings → reminders | Nothing over the network. The title and body go to your OS notification tool. | Your computer |
+| ntfy reminder | Settings → reminders, with an HTTPS URL you enter | Plain text: reminder title and body (plan or domain name, due date, amount) | The ntfy URL you entered |
+| Webhook reminder | Settings → reminders, with an HTTPS URL you enter | JSON with `title`, `body`, `at`, `kind` only | The webhook URL you entered |
+| Update check | Settings → enable update checks | A GET with User-Agent `stacktally/<version>`. No workspace data. | `api.github.com` (stacktally releases) |
+| Logo download | You run `stacktally logo add` | A GET for the logo you name | `cdn.jsdelivr.net` or `thesvg.org` only |
+
+Reminder titles leave out account emails and card numbers. The saved ntfy and webhook URLs can contain a secret token: Settings shows them masked, and failed deliveries never print the URL. Request details are in [docs/architecture.md](../docs/architecture.md#reminders-and-outbound-requests).
+
 ## Data piled in one place
 
 A tracker like this is, by design, a map of your accounts: which email logs into what, which card pays what, which registrar holds which domains. Keep that map away from the keys:

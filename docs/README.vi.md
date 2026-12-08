@@ -80,10 +80,7 @@ Khi chạy bằng npx, đặt lệnh sau tên gói: `npx github:vinclairvn/stack
 - Một thư mục giữ tất cả: `data/stacktally.json`, `backups/` (tự chép mỗi lần lưu; giữ 30 bản gần nhất, thêm mỗi ngày một bản trong 14 ngày và mỗi tuần một bản trong 8 tuần) và `imports/` (hóa đơn, sao kê bạn thả vào).
 - Server chỉ lắng nghe ở `127.0.0.1` và kiểm tra từng yêu cầu.
 - stacktally chặn lưu mật khẩu, API key, token, cookie, mã khôi phục, số thẻ đầy đủ, CVV và mã PIN. Chỉ giữ 4 số cuối và tháng hết hạn của thẻ.
-- Mặc định stacktally không dùng mạng. Chỉ ba việc sau mới gửi đi, và chỉ khi bạn tự bật hoặc tự chạy:
-  - Lệnh `stacktally logo add` tải logo bạn chọn.
-  - Nhắc qua ntfy hoặc webhook gửi từng lời nhắc (tên gói, số tiền, ngày trừ) tới địa chỉ bạn nhập.
-  - Kiểm bản mới hỏi GitHub số phiên bản mới nhất. Lệnh này không gửi dữ liệu nào của bạn.
+- Mặc định stacktally không dùng mạng. Chỉ nhắc qua ntfy, nhắc qua webhook, kiểm bản mới và lệnh `stacktally logo add` mới gửi đi, và chỉ khi bạn tự bật hoặc tự chạy. Mỗi việc gửi gì, gửi tới đâu: xem [What leaves your machine](../.github/SECURITY.md#what-leaves-your-machine) (tiếng Anh).
 
 Đọc thêm ở [SECURITY](../.github/SECURITY.md) và [architecture.md](architecture.md) (tiếng Anh).
 

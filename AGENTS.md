@@ -90,6 +90,15 @@ Before a pull request:
 3. If you touched a UI page, open it on the demo workspace in the light and the dark theme and look at it.
 4. If you changed the package contents, run `npm pack --dry-run` and check the list: no data, no `tmp/`, no `scripts/`, no `docs/`.
 
+What else to check depends on what the change touches. Machine checks (tests, CI, the release gate) cover what code can decide; a human or AI review is for design and threat model, and only when a boundary moves.
+
+| Change touches | Also do |
+|---|---|
+| UI only | The page on the demo workspace, light and dark, EN and VI. |
+| Core or data (schema, money, migration) | Tests for the new and the migrated shape; totals before and after must match on the demo workspace. |
+| Network, filesystem, auth, import/export, notifications, credentials | Before coding: what data goes where, who can read it, default off. Tests for the misuse cases, not only the happy path. Add any network use to `.github/SECURITY.md` "What leaves your machine" (the network boundary test fails until you do). Ask for a review. |
+| Release (workflows, `scripts/`) | Tests for the failure cases: the gate must fail closed and publish only what it scanned. Keep every `uses:` pinned to a commit SHA. |
+
 Add a test for every behaviour you change. Core tests in `test/core.test.js`, risk checks in `test/risks.test.js`, server behaviour in `test/server.test.js`. Server tests start a real server on a temporary folder; clean up what you start.
 
 ## 8. Naming, commits and pull requests

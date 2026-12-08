@@ -80,10 +80,7 @@ With the npx form, put the command after the package: `npx github:vinclairvn/sta
 - One folder holds everything: `data/stacktally.json`, `backups/` (a copy on every save; the last 30, plus one per day for 14 days and one per week for 8 weeks, are kept) and `imports/` (invoices and statements you drop in).
 - The server listens on `127.0.0.1` only and checks every request.
 - It refuses to store passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV and PIN. Cards keep only the last 4 digits and the expiry month.
-- Network use is off by default. Only these reach the network, and only after you turn them on or run them:
-  - `stacktally logo add` downloads the logo you name.
-  - Reminders by ntfy or webhook send each reminder (plan name, amount, due date) to the address you enter.
-  - The update check asks GitHub for the latest version number. It sends nothing from your data.
+- Network use is off by default. Only ntfy and webhook reminders, the update check and `stacktally logo add` reach the network, and only after you turn them on or run them. What each one sends and where: [What leaves your machine](.github/SECURITY.md#what-leaves-your-machine).
 
 More in [SECURITY](.github/SECURITY.md) and [docs/architecture.md](docs/architecture.md).
 
