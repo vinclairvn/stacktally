@@ -88,8 +88,11 @@ async function asOther(scratch, args) {
   } catch (error) {
     const cases = { 10: 'OS identity', 11: 'public fixture', 12: 'public HTML', 13: 'public health',
       14: '/api/db', 15: '/api/info', 16: 'logo endpoint', 17: 'pair creation', 99: 'probe I/O' };
+    // The launcher's own first error line helps diagnose a failed launch; it never holds the password (removed from env above).
+    const known = cases[error.code] || args.entries[error.code - 20];
+    const why = known ? '' : ': ' + (String(error.stderr || error.message).split(String.fromCharCode(10)).map(l => l.trim()).find(Boolean) || '');
     assert.fail('Second-account check failed at ' + (cases[error.code] || args.entries[error.code - 20] || 'process launch') +
-      ' (exit ' + error.code + ')');
+      ' (exit ' + error.code + ')' + (why || ''));
   }
 }
 

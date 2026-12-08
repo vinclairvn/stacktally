@@ -65,6 +65,9 @@ jobs:
         run: |
           $password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)) + 'Aa1!'
           Write-Output "::add-mask::$password"
+          # Start-Process -Credential needs the Secondary Logon service, which hosted runners leave stopped.
+          Set-Service seclogon -StartupType Manual
+          Start-Service seclogon
           net.exe user $env:STACKTALLY_OTHER_USER $password /add /y
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           'created=true' >> $env:GITHUB_OUTPUT
