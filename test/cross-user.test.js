@@ -123,7 +123,7 @@ function grantUsersRead(dir) {
 for (const kind of ['new', 'upgraded']) {
   test('second OS account cannot access workspace (' + kind + ')', { skip }, async t => {
     assert.notEqual(os.userInfo().username.toLowerCase(), user.toLowerCase());
-    const scratch = fs.mkdtempSync(path.join(windows ? (process.env.PUBLIC || 'C:\Users\Public') : '/tmp', 'stacktally-cross-user-'));
+    const scratch = fs.mkdtempSync(path.join(windows ? (process.env.PUBLIC || 'C:/Users/Public') : '/tmp', 'stacktally-cross-user-'));
     t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
     if (windows) grantUsersRead(scratch);
     else fs.chmodSync(scratch, 0o755);
