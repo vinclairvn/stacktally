@@ -1348,6 +1348,7 @@ export default {
   'j5.dup.other': '{n} duplicates',
   'j5.n_skipped': '{n} skipped',
   'j5.r_income': 'Money in (not a charge): {n}',
+  'j5.day_md': '{d} {mon}',
   'j5.date_ambig': '{ex} can be {a} or {b}. Check the date format.',
   'j5.r_unreadable': 'No readable date or amount: {n}',
   'j5.r_card': 'Rows of another card: {n}',

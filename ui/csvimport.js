@@ -70,7 +70,7 @@ function previewTable() {
 function dateNote() {
   var c = S.csvi, m = c.map, ex = m.cols.date == null ? null : dateAmbiguity(c.rows.slice(m.skipRows).map(function (r) { return r[m.cols.date]; }));
   if (!ex) return '';
-  var f = new Intl.DateTimeFormat(getLang() === 'vi' ? 'vi-VN' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), day = function (mo, d) { return f.format(new Date(Date.UTC(2026, mo - 1, d))); };
+  var vi = getLang() === 'vi', f = new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', { month: vi ? 'long' : 'short', timeZone: 'UTC' }), day = function (mo, d) { return t('j5.day_md', { d: d, mon: (function (x) { return vi ? x.toLowerCase() : x; })(f.format(new Date(Date.UTC(2026, mo - 1, 1)))) }); };
   return '<p class="csv-note csv-datenote">' + h(t('j5.date_ambig', { ex: ex.text, a: day(ex.b, ex.a), b: day(ex.a, ex.b) })) + '</p>';
 }
 function mappingForm() {
