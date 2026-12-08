@@ -17,7 +17,7 @@ export function vToday() {
   var t = now(), p = core.vn(t), fm = core.forecastMonth(S.db, p.y, p.m, t), rec = core.recurring(S.db);
   var mr = core.monthRange(p.y, p.m), sp = core.spend(S.db, mr.from, t + 1), lm = p.m === 1 ? core.monthRange(p.y - 1, 12) : core.monthRange(p.y, p.m - 1), spl = core.spend(S.db, lm.from, lm.to);
   var c = counts();
-  var ev = core.renewals(S.db, t, t + S.upDays * core.DAY).filter(function (e) { return e.kind !== 'cancels' && !(e.money && e.money.amount === 0); });
+  var ev = core.renewals(S.db, t, t + S.upDays * core.DAY).filter(function (e) { return e.kind !== 'cancels' && e.kind !== 'trial_ends' && !(e.money && e.money.amount === 0); });
   var over = ev.filter(function (e) { return e.kind === 'overdue'; }), future = ev.filter(function (e) { return e.kind !== 'overdue'; }), nx = future[0];
   var groups = todoGroups(), nTodo = groups.reduce(function (s, g) { return s + g.items.length; }, 0), red = groups.some(function (g) { return g.tone === 'red' && g.items.length; });
   var vq = c.vq, tasks = nTodo + (vq.length ? 1 : 0) + (c.unmatched ? 1 : 0);
@@ -30,7 +30,7 @@ export function vToday() {
   if (future.length) hero += upcomingStrip(future, col);
   var rows = over.concat(future), shown = S.upAll ? rows : rows.slice(0, LIMIT), allShown = S.upAll || rows.length <= LIMIT;
   // The charges after the chosen window (muted, up to 8; ui/lib/rail.js drops the last ones until the hero is as tall as the column beside it) fill the hero's lower part with real data; the total sits at the bottom.
-  var winEnd = t + S.upDays * core.DAY, later = core.renewals(S.db, t, t + 400 * core.DAY).filter(function (e) { return e.at >= winEnd && e.kind !== 'overdue' && e.kind !== 'cancels' && !(e.money && e.money.amount === 0); }).slice(0, 8);
+  var winEnd = t + S.upDays * core.DAY, later = core.renewals(S.db, t, t + 400 * core.DAY).filter(function (e) { return e.at >= winEnd && e.kind !== 'overdue' && e.kind !== 'cancels' && e.kind !== 'trial_ends' && !(e.money && e.money.amount === 0); }).slice(0, 8);
   var lcol = core.convertColumn(S.db, later.map(moneyOf), reportCurrency(), null);
   var COLS = '<colgroup><col><col style="width:96px"><col style="width:98px"><col style="width:78px"><col style="width:94px"><col style="width:98px"></colgroup>';
   hero += '<div class="upt-body">' + (rows.length ? '<div class="tbl-wrap"><table class="t upt-t">' + COLS + '<thead><tr><th></th><th>' + tr('col.date') + '</th><th></th><th class="r">' + tr('col.original') + '</th><th class="r">' + h(tr('col.in_report', { cur: reportCurrency() })) + '</th><th>' + tr('col.card') + '</th></tr></thead><tbody>' +

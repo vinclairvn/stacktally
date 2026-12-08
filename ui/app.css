@@ -1135,3 +1135,12 @@ body:has(.modal) .toast{bottom:auto;top:16px}
   .tb2>.tb-r{grid-column:1;grid-row:2;margin-left:0;white-space:normal;justify-content:space-between}
   .tb2 .tb-chips{grid-row:3}
 }
+
+/* fix-022a: disabled primary button, CSV dialog title row, top bar on a phone */
+.btn.pri[disabled],.btn.pri[disabled]:hover{opacity:1;color:var(--text-2);background:var(--well);border-color:var(--line-2);box-shadow:none}
+.csvm .drawer-h{flex-wrap:nowrap}
+.csvm .drawer-h>div{flex:1 1 auto;min-width:0}
+@media (max-width:560px){
+  .top{flex-wrap:wrap;row-gap:8px}
+  .search{flex:1 1 96px;min-width:0}
+}

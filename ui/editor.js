@@ -40,7 +40,7 @@ function inputOf(c, f, r) {
   var k = f[0], v = r[k], ty = f[1], full = ty === 'textarea' || ty === 'refs' || ty === 'list' ? ' full' : '', inp;
   var req = isReq(c, k), ra = req ? ' aria-required="true"' : '', star = req ? '<span class="req" aria-hidden="true"> *</span>' : '', lab = req ? '<span>' + h(flabel(c, k)) + star + '</span>' : h(flabel(c, k));
   if (ty === 'enum' && c === 'paymentMethods' && k === 'network') return '<div class="fld"><span class="fl" id="ed-net-l">' + h(flabel(c, k)) + '</span><div class="netpick" role="radiogroup" aria-labelledby="ed-net-l">' + lcodes('net').map(function (x) { return '<label><input type="radio" name="' + k + '" value="' + h(x) + '"' + (String(v) === x ? ' checked' : '') + '>' + networkLogo(x) + '<span>' + h(L.net[x]) + '</span></label>'; }).join('') + '</div></div>';
-  if (ty === 'enum') inp = '<select name="' + k + '"' + ra + '><option value="">—</option>' + lcodes(f[2]).map(function (x) { return '<option value="' + h(x) + '"' + (String(v) === x ? ' selected' : '') + '>' + h(L[f[2]][x]) + '</option>'; }).join('') + '</select>';
+  if (ty === 'enum') inp = '<select name="' + k + '"' + ra + (c === 'subscriptions' && k === 'status' ? ' data-trialsel="1"' : '') + '><option value="">—</option>' + lcodes(f[2]).map(function (x) { return '<option value="' + h(x) + '"' + (String(v) === x ? ' selected' : '') + '>' + h(L[f[2]][x]) + '</option>'; }).join('') + '</select>';
   else if (ty === 'ref') {
     var isProv = f[2] === 'providers', list = isProv ? providerChoices(c, k, v) : S.db[f[2]], noProv = isProv && !v && !list.length, dkind = c === 'domains' && k === 'registrarId' ? 'registrar' : 'other';
     inp = '<select name="' + k + '"' + (isProv ? ' data-newprov="1"' : '') + ra + '><option value="">—</option>' + list.map(function (x) { return '<option value="' + h(x.id) + '"' + (v === x.id ? ' selected' : '') + '>' + h(label(f[2], x)) + '</option>'; }).join('') + (isProv ? '<option value="' + NEW_PROV + '"' + (noProv ? ' selected' : '') + '>' + h(t('ed.new_provider')) + '</option>' : '') + '</select>';
@@ -56,6 +56,8 @@ function inputOf(c, f, r) {
   else if (ty === 'datetime') inp = '<input type="datetime-local" name="' + k + '"' + ra + ' value="' + h(v ? core.isoVN(core.parseT(v)).slice(0, 16) : '') + '">';
   else if (ty === 'list') inp = '<input name="' + k + '" value="' + h((v || []).join(', ')) + '">';
   else inp = '<input name="' + k + '" type="' + (ty === 'number' ? 'number' : 'text') + '"' + ra + (ty === 'number' ? ' step="any"' : '') + (c === 'subscriptions' && k === 'name' ? ' list="tpl-names" autocomplete="off"' : '') + ' value="' + h(v) + '">';
+  // C4: the trial end date is asked only while the plan is a trial (the status select shows and hides it, see ui/events.js)
+  if (c === 'subscriptions' && k === 'trialEndsAt') return '<label class="' + full + '" data-trial-box="1"' + (r.status === 'trial' ? '' : ' style="display:none"') + '>' + lab + inp + '</label>';
   return '<label class="' + full + '">' + lab + inp + '</label>';
 }
 export function editor() {

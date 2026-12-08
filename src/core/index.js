@@ -17,7 +17,9 @@ var core = (function () {
     subscriptions:  { prefix: 'sub', req: ['providerId', 'name', 'status'], refs: { providerId: 'providers', accountId: 'accounts', paymentMethodId: 'paymentMethods' }, arrays: { projectIds: 'projects' },
                       enums: { status: ['active', 'trial', 'canceling', 'canceled', 'paused', 'expired', 'unknown'], cycle: ['monthly', 'quarterly', 'yearly', 'weekly', 'term', 'one-time', 'usage', 'lifetime', null], scope: ['business', 'personal', null], category: ['ai', 'domain', 'hosting', 'wp-license', 'saas', 'social', 'email', 'bill', 'insurance', 'membership', 'loan', 'other', null] } },
     transactions:   { prefix: 'txn', req: ['type'], refs: { paymentMethodId: 'paymentMethods', subscriptionId: 'subscriptions', invoiceId: 'invoices', refundOf: 'transactions', providerId: 'providers', domainId: 'domains' },
-                      enums: { type: ['charge', 'refund', 'fee'], recon: ['matched', 'unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected', 'disputed', 'partially_refunded', 'refunded'], scope: ['business', 'personal', null] } },
+                      enums: { type: ['charge', 'refund', 'fee'], recon: ['matched', 'unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected', 'disputed', 'partially_refunded', 'refunded'], scope: ['business', 'personal', null] },
+                      patterns: { cycleKey: /^sub_[^@\s]+@\d{4}-\d{2}-\d{2}$/ }, // <plan id>@<due day>: which bill of which plan this transaction paid
+                      bools: ['markedPaid'] }, // true while a "Paid" entry stands in for a bank line
     invoices:       { prefix: 'inv', req: ['date'], refs: { providerId: 'providers', subscriptionId: 'subscriptions', transactionId: 'transactions', paymentMethodId: 'paymentMethods', domainId: 'domains' }, enums: { status: ['paid', 'due', 'failed', 'refunded', 'void', 'unknown'] } },
     domains:        { prefix: 'dom', req: ['name'], refs: { registrarAccountId: 'accounts', registrarId: 'providers', subscriptionId: 'subscriptions', paymentMethodId: 'paymentMethods', projectId: 'projects' }, enums: { status: ['active', 'expired', 'transferring', 'parked', 'closed', 'unknown'] } },
     websites:       { prefix: 'web', req: ['name'], refs: { domainId: 'domains', hostingId: 'hostings', projectId: 'projects' }, enums: { status: ['active', 'building', 'paused', 'closed', 'unknown'] } },
@@ -346,7 +348,7 @@ var core = (function () {
   var ERROR_CODES = ['meta_revision_missing', 'not_array', 'missing_id', 'duplicate_id', 'bad_id_prefix', 'missing_field', 'bad_enum', 'bad_pattern', 'dangling_ref', 'not_list',
     'bad_meta_status', 'missing_source', 'no_meta', 'bad_last4', 'bad_renew_decision', 'bad_date', 'bad_setting', 'secret_key', 'secret_value',
     'bad_tracking', 'bad_tracking_custom', 'duplicate_tracking_group', 'unknown_tracking_group', 'dangling_group', 'bad_price_varies',
-    'bad_currency', 'bad_day_of_month', 'bad_exp_month', 'bad_exp_year', 'bad_amount', 'bad_tz_offset'];
+    'bad_currency', 'bad_day_of_month', 'bad_exp_month', 'bad_exp_year', 'bad_amount', 'bad_tz_offset', 'bad_boolean', 'duplicate_cycle_key'];
   function issue(code, at, params) { return { code: code, at: at || null, params: params || {} }; }
   var SECRET_KEYS = /^(password|passwd|pass|pwd|cvv|cvc|pin|secret|token|accessToken|refreshToken|apiKey|api_key|cookie|sessionCookie|recoveryCode|recoveryCodes|privateKey|ssh|cardNumber|pan)$/i;
   // Other secret shapes are matched on the value alone. A card number is not (see cardIn): any 13-19 digits would also match bank references and phone numbers.
@@ -406,6 +408,7 @@ var core = (function () {
         (spec.req || []).forEach(function (f) { if (r[f] == null || r[f] === '') errors.push(issue('missing_field', at, { field: f })); });
         Object.keys(spec.enums || {}).forEach(function (f) { if (r[f] !== undefined && spec.enums[f].indexOf(r[f]) < 0) errors.push(issue('bad_enum', at, { field: f, value: JSON.stringify(r[f]) })); });
         Object.keys(spec.patterns || {}).forEach(function (f) { if (r[f] != null && !(typeof r[f] === 'string' && spec.patterns[f].test(r[f]))) errors.push(issue('bad_pattern', at, { field: f, value: JSON.stringify(r[f]) })); });
+        (spec.bools || []).forEach(function (f) { if (r[f] != null && typeof r[f] !== 'boolean') errors.push(issue('bad_boolean', at, { field: f })); });
         Object.keys(spec.refs || {}).forEach(function (f) { var v = r[f]; if (v != null && !ix[spec.refs[f]][v]) errors.push(issue('dangling_ref', at, { field: f, value: v })); });
         Object.keys(spec.arrays || {}).forEach(function (f) {
           var v = r[f]; if (v == null) return;
@@ -433,10 +436,16 @@ var core = (function () {
         });
         if (r.renewDecision != null && (c !== 'subscriptions' && c !== 'domains' || typeof r.renewDecision !== 'object' || ['keep', 'drop'].indexOf(r.renewDecision.value) < 0 || parseT(r.renewDecision.for) == null)) errors.push(issue('bad_renew_decision', at));
         if (c === 'transactions' && r.last4Snapshot != null && !/^\d{4}$/.test(String(r.last4Snapshot))) errors.push(issue('bad_last4', at, { field: 'last4Snapshot' }));
-        ['nextRenewalAt', 'cancelsAt', 'expiresAt', 'autoRenewAt', 'registeredAt', 'observedAt', 'postedAt', 'txnAt', 'date', 'at', 'capturedAt'].forEach(function (f) {
+        ['nextRenewalAt', 'cancelsAt', 'trialEndsAt', 'expiresAt', 'autoRenewAt', 'registeredAt', 'observedAt', 'postedAt', 'txnAt', 'date', 'at', 'capturedAt'].forEach(function (f) {
           if (r[f] != null && parseT(r[f]) == null) errors.push(issue('bad_date', at, { field: f }));
         });
       });
+    });
+    var cycleSeen = {};
+    (Array.isArray(db.transactions) ? db.transactions : []).forEach(function (r, i) {
+      if (!r || typeof r.cycleKey !== 'string' || r.type === 'refund') return;
+      if (cycleSeen[r.cycleKey]) errors.push(issue('duplicate_cycle_key', 'transactions[' + i + '] ' + r.id, { key: r.cycleKey, other: cycleSeen[r.cycleKey] }));
+      else cycleSeen[r.cycleKey] = r.id;
     });
     Object.keys(SETTINGS_SPEC).forEach(function (k) {
       var v = (db.settings || {})[k], sp = SETTINGS_SPEC[k]; if (v == null) return;
@@ -597,6 +606,7 @@ var core = (function () {
       if (e != null && e >= fromMs && e < toMs) out.push({ kind: 'domain_expires', domain: d, at: e, money: d.renewalPrice || null });
       if (a != null && a >= fromMs && a < toMs) out.push({ kind: 'domain_autorenew', domain: d, at: a, money: d.renewalPrice || null });
     });
+    trialEvents(db, fromMs, toMs, nowMs == null ? fromMs : nowMs).forEach(function (e) { out.push(e); });
     var cur = reportCurrencyOf(db);
     out.forEach(function (e) { if (e.money) { var v = convert(db, e.money, null, cur); e.amount = v.amount; e.estimated = v.estimated || e.varies === true; } });
     return out.sort(function (x, y) { return x.at - y.at; });
@@ -1267,6 +1277,92 @@ var core = (function () {
     return { pending: pending, todos: todos };
   }
 
+  // ---------- price history and price rises (C3) ----------
+  // The history of a plan's price is read from what is already stored, nothing new is kept: the audit log (every change of price or
+  // expectedRenewal, with the value before it), invoices linked to the plan, and bank charges linked to the plan. Points are
+  // { at (ms), amount, currency, source: 'audit' | 'invoice' | 'charge' | 'plan', ref }, oldest first; a point that repeats the price before it is dropped.
+  var PRICE_RISE_DAYS = 60;
+  function histMoney(m) { return m && typeof m === 'object' && typeof m.amount === 'number' && isFinite(m.amount) && m.amount > 0 && typeof m.currency === 'string' && CURRENCY_RE.test(m.currency) ? { amount: m.amount, currency: m.currency } : null; }
+  function priceHistory(db, subId) {
+    var s = (db.subscriptions || []).find(function (x) { return x.id === subId; }), pts = [], touched = [];
+    if (!s) return [];
+    function add(at, m, source, ref) { if (at != null && m) pts.push({ at: at, amount: m.amount, currency: m.currency, source: source, ref: ref || null, n: pts.length }); }
+    var PF = ['price', 'expectedRenewal'];
+    (db.audit || []).forEach(function (e) {
+      if (e.entity !== 'subscriptions' || e.ref !== subId || (e.op !== 'create' && e.op !== 'update') || parseT(e.at) == null) return;
+      var a = e.after && typeof e.after === 'object' ? e.after : {};
+      if (PF.some(function (f) { return f in a; })) touched.push(e);
+    });
+    // An entry stores only the fields it changed, so the state after each change is found by walking back from the plan as it is now.
+    var cur = { price: s.price, expectedRenewal: s.expectedRenewal }, after = [], before = [];
+    for (var i = touched.length - 1; i >= 0; i--) {
+      var bf = touched[i].before && typeof touched[i].before === 'object' ? touched[i].before : {};
+      after[i] = { price: cur.price, expectedRenewal: cur.expectedRenewal };
+      PF.forEach(function (f) { if (f in bf) cur[f] = bf[f]; else if (f in (touched[i].after || {})) cur[f] = null; });
+      before[i] = { price: cur.price, expectedRenewal: cur.expectedRenewal };
+    }
+    touched.forEach(function (e, k) {
+      var at = parseT(e.at);
+      if (k === 0) { // what stood before the first change is the oldest point we know (dated by when the record was first captured)
+        var cap = s._meta ? parseT(s._meta.capturedAt) : null;
+        add(cap != null && cap < at ? cap : at, histMoney(before[0].expectedRenewal || before[0].price), 'audit', e.id);
+      }
+      add(at, histMoney(after[k].expectedRenewal || after[k].price), 'audit', e.id);
+    });
+    var covered = {};
+    db.transactions.forEach(function (t) {
+      if (t.invoiceId) covered[t.invoiceId] = 1;
+      if (t.subscriptionId === subId && t.type === 'charge' && t.markedPaid !== true) add(txnTime(t), histMoney(t.original), 'charge', t.id);
+    });
+    db.invoices.forEach(function (iv) {
+      if (iv.subscriptionId !== subId || iv.transactionId || covered[iv.id] || ['failed', 'refunded', 'void'].indexOf(iv.status) >= 0) return;
+      add(parseT(iv.date), histMoney(iv.total), 'invoice', iv.id);
+    });
+    // no audit entry ever touched the price (data that came in another way): the price on the plan today is the newest point
+    if (!touched.length) {
+      var m = histMoney(s.expectedRenewal || s.price), f = s._meta && s._meta.fields && (s._meta.fields.expectedRenewal || s._meta.fields.price);
+      add(f && parseT(f.at) != null ? parseT(f.at) : s._meta ? (parseT(s._meta.verifiedAt) != null ? parseT(s._meta.verifiedAt) : parseT(s._meta.capturedAt)) : null, m, 'plan', s.id);
+    }
+    pts.sort(function (x, y) { return x.at - y.at || x.n - y.n; });
+    var out = [];
+    pts.forEach(function (p) {
+      var last = out[out.length - 1];
+      if (last && last.amount === p.amount && last.currency === p.currency) return;
+      out.push({ at: p.at, amount: p.amount, currency: p.currency, source: p.source, ref: p.ref });
+    });
+    return out;
+  }
+  // Live plans whose newest price is higher than the one before it, in the same currency (a change of currency is not a rise), dated within
+  // the last `days` days (default 60). Newest first: { sub, old, new, percent, at, source }.
+  function priceRises(db, nowMs, days) {
+    var out = [], from = (nowMs == null ? Date.now() : nowMs) - (days == null ? PRICE_RISE_DAYS : days) * DAY;
+    db.subscriptions.forEach(function (s) {
+      if (['active', 'trial'].indexOf(s.status) < 0) return;
+      var h = priceHistory(db, s.id), b = h[h.length - 1], a = h[h.length - 2];
+      if (!a || a.currency !== b.currency || !(b.amount > a.amount) || b.at < from) return;
+      out.push({ sub: s, old: { amount: a.amount, currency: a.currency }, new: { amount: b.amount, currency: b.currency }, percent: Math.round((b.amount / a.amount - 1) * 1000) / 10, at: b.at, source: b.source });
+    });
+    return out.sort(function (x, y) { return y.at - x.at; });
+  }
+
+  // ---------- trials (C4) ----------
+  // A plan with status `trial` and a `trialEndsAt` date has one event "trial_ends" on that day: { kind, sub, at, money: null, after, afterAmount, late, decision }.
+  // `after` is the price charged once the trial is over (expectedRenewal, else price) and stays null when nobody has said what it is or it is 0: never guessed.
+  // It has no `money`, so it is never added to a charge total (the plan's own charge event carries the money). late = the date has passed and the plan is still a trial.
+  // decision = 'keep' | 'drop' when renewDecision was set for that day, 'cancel' when cancelsAt is on or before it.
+  function trialEvents(db, fromMs, toMs, nowMs) {
+    var out = [], p0 = vn(nowMs), dayStart = fromVN(p0.y, p0.m, p0.d), cur = reportCurrencyOf(db);
+    db.subscriptions.forEach(function (s) {
+      if (s.status !== 'trial') return;
+      var at = parseT(s.trialEndsAt); if (at == null) return;
+      var late = at < dayStart; if (!late && at >= toMs) return;
+      var m = histMoney(s.expectedRenewal || s.price), v = m ? convert(db, m, null, cur) : null, stop = parseT(s.cancelsAt);
+      var dec = stop != null && stop <= at ? 'cancel' : s.renewDecision && s.renewDecision.for === dayKey(at) ? s.renewDecision.value : null;
+      out.push({ kind: 'trial_ends', sub: s, at: at, money: null, after: m, afterAmount: v ? v.amount : null, late: late, decision: dec });
+    });
+    return out;
+  }
+
   // ---------- cards that will fail a charge ----------
   // A card is valid through the end of its expiry month. Flag: cards already expired or expiring within 90 days (every live item on them),
   // and items whose next known charge date falls after the card expires. Grouped by provider: one fix per provider page.
@@ -1297,7 +1393,7 @@ var core = (function () {
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
-    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
+    ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, priceHistory: priceHistory, priceRises: priceRises, PRICE_RISE_DAYS: PRICE_RISE_DAYS, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };
 })();
 
 export { core };

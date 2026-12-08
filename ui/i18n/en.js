@@ -196,6 +196,8 @@ export default {
   'err.bad_exp_year': 'expYear must be a 4-digit year such as 2028 ({value})',
   'err.bad_amount': '{field}: the amount {value} must be a number',
   'err.bad_tz_offset': 'tzOffsetMin must be a whole number of minutes from -720 to 840 ({value})',
+  'err.bad_boolean': '{field} must be true or false',
+  'err.duplicate_cycle_key': 'transaction {other} already counts the bill {key}; this one counts it again',
   'err.bad_setting': '{value} is not valid ({allowed})',
   'err.secret_key': 'SECRET: this field name is not allowed',
   'err.secret_value': 'SECRET: {what}',
@@ -1375,5 +1377,23 @@ export default {
   'j5.empty_file': 'This file has no rows.',
   'j5.read_err': 'The file could not be read. Export it from your bank again as a CSV file.',
   // fix-021
-  'cancel.ends_on': 'Ends'
+  'cancel.ends_on': 'Ends',
+  // C3/C4
+  'todo.g.trials': 'Trials ending',
+  'todo.g.price_up': 'Price went up',
+  'todo.trial_ends': '{name}: trial ends',
+  'todo.trial_pays': 'then you pay {price}',
+  'todo.trial_no_price': 'price after the trial is not set',
+  'todo.trial_late': 'The trial ended {date} and the plan is still marked as a trial',
+  'todo.trial_drop': 'You chose to cancel before {date}',
+  'todo.price_up': '{old} → {new} (+{pct}%) since {date}',
+  'ph.title': 'Price history',
+  'ph.src.audit': 'Price on the plan',
+  'ph.src.plan': 'Price on the plan',
+  'ph.src.invoice': 'Invoice',
+  'ph.src.charge': 'Bank charge',
+  'f.trialEndsAt': 'Trial ends on',
+  'notify.trial_ends': '{name}: trial ends {date}',
+  'notify.trial_after': 'After the trial you pay {price}',
+  'notify.trial_no_price': 'The price after the trial is not set'
 };

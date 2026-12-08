@@ -196,6 +196,8 @@ export default {
   'err.bad_exp_year': 'expYear phải là năm 4 chữ số, ví dụ 2028 ({value})',
   'err.bad_amount': '{field}: số tiền {value} phải là một con số',
   'err.bad_tz_offset': 'tzOffsetMin phải là số phút nguyên từ -720 đến 840 ({value})',
+  'err.bad_boolean': '{field} phải là true hoặc false',
+  'err.duplicate_cycle_key': 'giao dịch {other} đã tính lần thanh toán {key}, giao dịch này tính lần nữa',
   'err.bad_setting': '{value} không hợp lệ ({allowed})',
   'err.secret_key': 'BÍ MẬT: tên trường bị cấm',
   'err.secret_value': 'BÍ MẬT: {what}',
@@ -1375,5 +1377,23 @@ export default {
   'j5.empty_file': 'File này không có dòng nào.',
   'j5.read_err': 'Không đọc được file. Hãy tải lại từ ngân hàng ở dạng CSV.',
   // fix-021
-  'cancel.ends_on': 'Hết hạn'
+  'cancel.ends_on': 'Hết hạn',
+  // C3/C4
+  'todo.g.trials': 'Sắp hết dùng thử',
+  'todo.g.price_up': 'Giá tăng',
+  'todo.trial_ends': '{name}: sắp hết dùng thử',
+  'todo.trial_pays': 'hết dùng thử bạn trả {price}',
+  'todo.trial_no_price': 'chưa ghi giá sau khi hết dùng thử',
+  'todo.trial_late': 'Đã hết dùng thử từ {date} mà gói vẫn ghi là dùng thử',
+  'todo.trial_drop': 'Bạn đã chọn hủy trước {date}',
+  'todo.price_up': '{old} → {new} (tăng {pct}%) từ {date}',
+  'ph.title': 'Lịch sử giá',
+  'ph.src.audit': 'Giá ghi trên gói',
+  'ph.src.plan': 'Giá ghi trên gói',
+  'ph.src.invoice': 'Hóa đơn',
+  'ph.src.charge': 'Lần bị trừ tiền',
+  'f.trialEndsAt': 'Hết dùng thử ngày',
+  'notify.trial_ends': '{name}: hết dùng thử ngày {date}',
+  'notify.trial_after': 'Hết dùng thử bạn sẽ bị trừ {price}',
+  'notify.trial_no_price': 'Chưa ghi giá sau khi hết dùng thử'
 };

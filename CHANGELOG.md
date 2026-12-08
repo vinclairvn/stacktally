@@ -2,6 +2,15 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Price history and "Price went up": a plan's price over time is read from what is already stored (the audit log of `price` and `expectedRenewal` changes, plus invoices and bank charges linked to the plan), so nothing new is saved. The plan drawer lists it ("Price history", newest first, with the percent change). A live plan whose newest price is higher than the one before it, in the same currency and within the last 60 days, appears on Today in the to-do list under "Price went up" (old → new), and in `stacktally summary` (`priceRises` in `--json`). A change of currency is not counted as a rise. Core: `priceHistory(db, subId)` and `priceRises(db, nowMs, days?)`.
+- Free trials: a plan with status `trial` can have `trialEndsAt` (a date). It gives one "trial ends" event with the price charged after it (`expectedRenewal`, else `price`; an unknown price stays unknown). Today lists it under "Trials ending" with Keep and Drop, and the browser reminds you on your alert days until you decide. A trial with `cancelsAt` on or before its end, or already marked keep, is not asked again. The plan editor shows the field only while the status is Trial. The event carries no money, so no total changes (`renewals()` kind `trial_ends`).
+
+### Fixed
+- `transactions.cycleKey` and `transactions.markedPaid` are now in the schema. Validation refuses a malformed `cycleKey`, a `markedPaid` that is not true or false, and two non-refund transactions with the same `cycleKey` (`duplicate_cycle_key`).
+
 ## [0.2.1] - 2026-12-08
 
 ### Added

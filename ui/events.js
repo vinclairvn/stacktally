@@ -148,6 +148,7 @@ $app.addEventListener('change', function (e) {
   if (fxField(e)) return;
   var el = e.target;
   if (el.dataset.newprov) { var nb = el.form && el.form.querySelector('[data-newprov-box="' + el.name + '"]'); if (nb) nb.style.display = el.value === NEW_PROV ? 'grid' : 'none'; return; }
+  if (el.dataset.trialsel) { var tbx = el.form && el.form.querySelector('[data-trial-box]'); if (tbx) tbx.style.display = el.value === 'trial' ? '' : 'none'; return; }
   if (el.dataset.lsel) { var lf0 = lfState(); lf0[el.dataset.lsel] = el.value; localStorage.setItem('stacktally:lf', JSON.stringify(lf0)); S.picked.ledger = {}; render(); }
   if (el.dataset.tsel) { var ps = el.dataset.tsel.split('.'); tbState(ps[0])[ps[1]] = el.value; tbSave(); render(); }
   if (el.dataset.bulk) { var pb = el.dataset.bulk.split('.'); if (el.value) bulkSet(pb[0], pb[1], el.value); el.value = ''; }

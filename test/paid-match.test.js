@@ -181,3 +181,20 @@ test('renew again and reactivate clear the end date and the drop decision; undo 
   const c = core.cancelOps(db, 'sub_plus', 'end', { nowMs: NOW }), undone = sub(apply(apply(db, c.ops), core.invertOps(db, c.ops)), 'sub_plus');
   assert.equal(undone.status, 'active'); assert.equal(undone.cancelsAt, undefined); assert.equal(undone.renewDecision, undefined); assert.equal(undone.autoRenew, undefined);
 });
+
+test('validate: cycleKey shape, markedPaid type, one transaction per bill', () => {
+  const db = seed();
+  const codes = (d) => core.validate(d).errors.map((e) => e.code);
+  const ok = bank(db, 'txn_a', { cycleKey: 'sub_plus@2026-12-17', markedPaid: true });
+  assert.deepEqual(codes(ok), []);
+  // two charges on one bill
+  const dup = bank(ok, 'txn_b', { cycleKey: 'sub_plus@2026-12-17' });
+  assert.deepEqual(codes(dup), ['duplicate_cycle_key']);
+  const e = core.validate(dup).errors[0];
+  assert.deepEqual(e.params, { key: 'sub_plus@2026-12-17', other: 'txn_a' });
+  // a refund on the same bill does not count
+  assert.deepEqual(codes(bank(ok, 'txn_r', { type: 'refund', cycleKey: 'sub_plus@2026-12-17' })), []);
+  // wrong shapes
+  assert.deepEqual(codes(bank(db, 'txn_c', { cycleKey: 'plus 2026-12-17' })), ['bad_pattern']);
+  assert.deepEqual(codes(bank(db, 'txn_d', { markedPaid: 'yes' })), ['bad_boolean']);
+});

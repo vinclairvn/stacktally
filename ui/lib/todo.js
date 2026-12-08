@@ -38,6 +38,23 @@ export function todoGroups() {
   var mine = [];
   S.db.subscriptions.forEach(function (s) { if (s.todo) mine.push(row(logoOf('subscriptions', s), h(s.name) + ': ' + h(s.todo), h(s.todoNote || tr('todo.own_default')), extBtn(subUrl(s), tr('todo.open_page')) + '<button class="btn sm" data-act="todo-done" data-ref="subscriptions:' + h(s.id) + '">' + tr('todo.done') + '</button>', 'subscriptions:' + s.id)); });
   core.renewals(S.db, t, t + core.DAY).forEach(function (e) { if (e.kind === 'overdue') mine.push(row(logoOf('subscriptions', e.sub), h(tr('todo.overdue', { name: e.sub.name })), fmtDate(e.at) + ' · ' + tr('todo.overdue.sub'), extBtn(subUrl(e.sub), tr('todo.open_page')), 'subscriptions:' + e.sub.id)); });
+  // C4: a trial that ends soon (or already ended and is still marked trial); C3: a plan whose price went up
+  var trials = [], trialRed = false;
+  core.renewals(S.db, t, t + 60 * core.DAY).forEach(function (e) {
+    if (e.kind !== 'trial_ends' || e.decision === 'cancel' || e.decision === 'keep') return;
+    if (dec.pending.some(function (x) { return x.rec.id === e.sub.id && x.when === core.dayKey(e.at); })) return; // already asked under Renewal decisions
+    var s = e.sub, price = e.after ? tr('todo.trial_pays', { price: fmtMoney(e.after) }) : tr('todo.trial_no_price'), day = core.dayKey(e.at);
+    if (e.late || e.at - t <= 2 * core.DAY) trialRed = true;
+    var what = h(tr('todo.trial_ends', { name: s.name })), open = extBtn(subUrl(s), tr('todo.open_page'));
+    if (e.decision === 'drop') trials.push(row(logoOf('subscriptions', s), what, tr('todo.trial_drop', { date: fmtDate(e.at) }) + ' · ' + dueChip(e.at), open, 'subscriptions:' + s.id));
+    else trials.push(row(logoOf('subscriptions', s), what, (e.late ? tr('todo.trial_late', { date: fmtDate(e.at) }) : fmtDate(e.at)) + ' · ' + h(price) + (e.late ? '' : ' · ' + dueChip(e.at)),
+      '<button class="btn sm keep" data-act="decide" data-ref="subscriptions:' + h(s.id) + '" data-v="keep" data-for="' + day + '">' + tr('seg.keep') + '</button><button class="btn sm dropb" data-act="decide" data-ref="subscriptions:' + h(s.id) + '" data-v="drop" data-for="' + day + '">' + tr('seg.drop') + '</button>' + open, 'subscriptions:' + s.id));
+  });
+  out.push({ k: 'trials', title: tr('todo.g.trials'), icon: 'cal', tone: trialRed ? 'red' : 'amber', items: trials });
+  var rises = core.priceRises(S.db, t).map(function (x) {
+    return row(logoOf('subscriptions', x.sub), h(x.sub.name), h(tr('todo.price_up', { old: fmtMoney(x.old), new: fmtMoney(x.new), pct: x.percent, date: fmtDate(x.at) })), extBtn(subUrl(x.sub), tr('todo.open_page')), 'subscriptions:' + x.sub.id);
+  });
+  out.push({ k: 'priceup', title: tr('todo.g.price_up'), icon: 'trend', tone: 'amber', items: rises });
   var risks = riskRows(true), riskRed = core.concentrationRisks(S.db, t, S.info || {}).some(function (r) { return r.level === 'red'; });
   out.push({ k: 'risk', title: tr('todo.g.risk'), icon: 'alert', tone: riskRed ? 'red' : 'amber', items: risks });
   out.push({ k: 'mine', title: tr('todo.g.mine'), icon: 'check', tone: 'amber', items: off.concat(mine) });
