@@ -5,9 +5,11 @@ import fs from 'node:fs';
 const root = new URL('../', import.meta.url);
 const review = 'Document the new network use in .github/SECURITY.md "What leaves your machine" and add it to the allowlist.';
 
+// A source-level guard, not a network sandbox: it catches known request APIs outside the reviewed call sites,
+// not every way to reach the network, and not where a reviewed site sends data.
 // Remove each reviewed site once. A second call in the same module still needs review.
 const sites = {
-  'src/server/logos.js': ['await fetch(url, { signal: AbortSignal.timeout(20000),'],
+  'src/server/logos.js': ['fetch: request = fetch } = {}'],
   'src/server/reminders.js': [
     'fetch: request = fetch, signal', 'fetch: request = fetch, notify',
     'fetch: request, signal: stop.signal',

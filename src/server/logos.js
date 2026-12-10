@@ -129,16 +129,37 @@ export function readLogo(dir, slug) {
 
 export const slugOf = (name) => String(name || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]/g, '');
 
-export async function defaultFetcher(url, { maxBytes = MAX_SVG_BYTES, lang } = {}) {
-  const t = tr(lang), u = new URL(url);
-  if (u.protocol !== 'https:' || !ALLOWED_HOSTS.includes(u.hostname)) throw new LogoError(t('logoHost', { url }));
-  const r = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'stacktally-logo-add' } });
-  if (new URL(r.url).protocol !== 'https:' || !ALLOWED_HOSTS.includes(new URL(r.url).hostname)) throw new LogoError(t('logoRedirect', { url: r.url }));
-  if (r.status === 404) return null;
-  if (!r.ok) throw new LogoError(t('logoFetch', { url, status: r.status }));
-  const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length > maxBytes) throw new LogoError(t('logoDlBig'));
-  return buf.toString('utf8');
+// Each address is checked before it is requested: redirects are followed by hand, at most 3, and only to the allowed hosts.
+// The size limit is enforced while reading, whatever Content-Length says.
+export async function defaultFetcher(url, { maxBytes = MAX_SVG_BYTES, lang, fetch: request = fetch } = {}) {
+  const t = tr(lang), allowed = (u) => u.protocol === 'https:' && ALLOWED_HOSTS.includes(u.hostname) && !u.username && !u.password;
+  let u = new URL(url);
+  if (!allowed(u)) throw new LogoError(t('logoHost', { url }));
+  const signal = AbortSignal.timeout(20000);
+  for (let hop = 0; ; hop++) {
+    const r = await request(u.href, { signal, redirect: 'manual', headers: { 'user-agent': 'stacktally-logo-add' } });
+    if (r.status >= 300 && r.status < 400) {
+      await r.body?.cancel();
+      let next = null;
+      const location = r.headers.get('location');
+      try { if (location) next = new URL(location, u); } catch { }
+      if (!next || !allowed(next) || hop >= 3) throw new LogoError(t('logoRedirect', { url: next ? next.href : u.href }));
+      u = next;
+      continue;
+    }
+    if (r.status === 404) { await r.body?.cancel(); return null; }
+    if (!r.ok) { await r.body?.cancel(); throw new LogoError(t('logoFetch', { url: u.href, status: r.status })); }
+    if (Number(r.headers.get('content-length')) > maxBytes) { await r.body?.cancel(); throw new LogoError(t('logoDlBig')); }
+    const chunks = [];
+    let size = 0;
+    // Leaving the loop early cancels the stream, so an oversized body stops downloading.
+    for await (const chunk of r.body || []) {
+      size += chunk.length;
+      if (size > maxBytes) throw new LogoError(t('logoDlBig'));
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  }
 }
 
 // Download or read one logo, check it, bake the colour and save it to <dir>/logos/<slug>.svg.

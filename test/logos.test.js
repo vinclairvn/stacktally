@@ -206,3 +206,42 @@ test('CLI: logo add refuses a hostile file, an unknown provider name still saves
   assert.equal(fs.existsSync(path.join(dir, 'logos', 'brandnew.svg')), true);
   assert.equal(fs.readFileSync(paths(dir).data, 'utf8'), before);
 });
+
+test('defaultFetcher checks every redirect before following it and stops reading at the size limit', async () => {
+  const { defaultFetcher } = await import('../src/server/logos.js');
+  const start = 'https://cdn.jsdelivr.net/npm/simple-icons@1/icons/acme.svg';
+  const run = async (responses, opts = {}) => {
+    const urls = [];
+    const fetch = async (url, init) => { urls.push(url); assert.equal(init.redirect, 'manual'); return responses[urls.length - 1](); };
+    try { return { urls, value: await defaultFetcher(start, { fetch, ...opts }) }; }
+    catch (error) { return { urls, error }; }
+  };
+  const moved = (location) => () => new Response(null, { status: 302, headers: location ? { location } : {} });
+  // Off the allowlist: refused before the second request.
+  let r = await run([moved('https://example.test/acme.svg')]);
+  assert.ok(r.error instanceof LogoError);
+  assert.deepEqual(r.urls, [start]);
+  r = await run([moved('http://thesvg.org/icons/acme/default.svg')]);
+  assert.ok(r.error instanceof LogoError);
+  assert.equal(r.urls.length, 1);
+  r = await run([moved(null)]);
+  assert.ok(r.error instanceof LogoError);
+  // On the allowlist: followed, at most three times.
+  r = await run([moved('/npm/simple-icons@1/icons/other.svg'), () => new Response(GOOD)]);
+  assert.equal(r.value, GOOD);
+  assert.deepEqual(r.urls, [start, 'https://cdn.jsdelivr.net/npm/simple-icons@1/icons/other.svg']);
+  r = await run([moved(start), moved(start), moved(start), moved(start), () => new Response(GOOD)]);
+  assert.ok(r.error instanceof LogoError);
+  assert.equal(r.urls.length, 4);
+  assert.equal((await run([() => new Response(null, { status: 404 })])).value, null);
+  // A declared size over the limit is refused without reading; an undeclared one stops once it passes the limit.
+  r = await run([() => new Response('x'.repeat(20), { headers: { 'content-length': '20' } })], { maxBytes: 10 });
+  assert.ok(r.error instanceof LogoError);
+  let pulled = 0, cancelled = false;
+  const endless = new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(4)); }, cancel() { cancelled = true; } });
+  r = await run([() => new Response(endless)], { maxBytes: 10 });
+  assert.ok(r.error instanceof LogoError);
+  assert.ok(pulled <= 5, 'read past the limit');
+  assert.equal(cancelled, true);
+  assert.equal((await run([() => new Response('x'.repeat(10))], { maxBytes: 10 })).value, 'x'.repeat(10));
+});
