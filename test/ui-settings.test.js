@@ -165,6 +165,22 @@ test('import preview shows duplicate and currency counts without zero summary li
   ST.trackAct('import-cancel');
 });
 
+test('add-missing preview with a taken id explains the clash and offers no import button', async () => {
+  load(5);
+  const incoming = core.applyOps(S.base, [
+    { op: 'upsert', c: 'providers', id: 'prov_a', set: { name: 'Other' } },
+    { op: 'upsert', c: 'subscriptions', id: 'sub_b', set: { name: 'Beta plan', providerId: 'prov_a', status: 'active' } },
+  ], 'test').db;
+  await chooseImport(incoming);
+  const html = ST.vSettings();
+  assert.match(html, /1 record uses an id that is taken here/);
+  assert.match(html, /prov_a is different here \(name\) · 2 records in the file point to it/);
+  assert.match(html, /role="alert"[^>]*>Nothing will be imported/);
+  assert.doesNotMatch(html, /data-act="import-confirm"/);
+  assert.doesNotMatch(html, /plans? to add/);
+  ST.trackAct('import-cancel');
+});
+
 test('replace preview counts current and incoming collections and requires Replace everything', async () => {
   load(5);
   const incoming = core.applyOps(core.emptyDb(), [

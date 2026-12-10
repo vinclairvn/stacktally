@@ -76,8 +76,12 @@ async function importJson(dir, file, flags, t, say) {
     if (!v.ok) throw new Error(fmtImportError(t, { errors: v.errors }));
   }
   const lines = [t('importSummary', preview), ...preview.rows.map((x) => '  ' + x.name + (x.date ? '  ' + x.date : '')),
-    ...preview.issues.map((x) => t('importRow', x)), ...preview.conflicts.map((x) => t('importConflict', x))];
-  const result = { ok: true, format, dry, replace, ...preview };
+    ...preview.issues.map((x) => t('importRow', x)), ...preview.conflicts.map((x) => t('importConflict', { ...x, fields: x.fields.join(', ') }))];
+  if (preview.blocked) {
+    lines.push(t('importBlocked'));
+    if (!dry) throw new Error(lines.join('\n'));
+  }
+  const result = { ok: !preview.blocked, format, dry, replace, ...preview };
   if (dry || !replace && !ops.length) return say(result, lines.join('\n'));
   ensureWorkspace(dir);
   let rev = db.meta.revision;

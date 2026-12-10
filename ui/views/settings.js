@@ -290,8 +290,9 @@ function importSummaryHtml(d) {
         h(tr(d.showFields ? 'import.show_less' : 'import.show_all')) + '</button>';
     }
   }
+  if (p.blocked) html += '<p class="ferr" role="alert">' + h(tr('import.blocked')) + '</p>';
   if (p.conflicts.length) html += '<ul class="mini">' + p.conflicts.map(function (x) {
-    return '<li>' + h(tr('import.conflict', { collection: COLL_NAME[x.collection], id: x.id })) + '</li>';
+    return '<li>' + h(tr('import.conflict', { collection: COLL_NAME[x.collection], id: x.id, fields: x.fields.join(', '), n: x.dependents })) + '</li>';
   }).join('') + '</ul>';
   return html;
 }

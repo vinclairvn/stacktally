@@ -1195,7 +1195,7 @@ var core = (function () {
         Object.hasOwn(r, 'name') && Object.hasOwn(r, 'price') && (Object.hasOwn(r, 'cycle') || Object.hasOwn(r, 'next_payment')));
     }) ? 'wallos' : null;
   }
-  function importResult() { return { ops: [], rows: [], newPlans: 0, alreadyHere: 0, needsRate: 0, skippedRows: 0, issues: [], conflicts: [] }; }
+  function importResult() { return { ops: [], rows: [], newPlans: 0, alreadyHere: 0, needsRate: 0, skippedRows: 0, issues: [], conflicts: [], blocked: false }; }
   function importProblem(code, errors) { var e = new Error(code); e.code = code; e.errors = errors; throw e; }
   function importName(x) { return typeof x === 'string' ? x.trim().toLowerCase() : ''; }
   function importPlanRow(result, rec, state) {
@@ -1239,17 +1239,18 @@ var core = (function () {
           return;
         }
         var set = Object.fromEntries(Object.entries(r).filter(function (kv) { return kv[0] !== 'id' && kv[0] !== '_meta'; }));
+        if (old) {
+          // Compare the record as it is in the file; the missing-group omission below applies to new records only.
+          var oldFields = Object.fromEntries(Object.entries(old).filter(function (kv) { return kv[0] !== 'id' && kv[0] !== '_meta'; }));
+          var fields = Array.from(new Set(Object.keys(set).concat(Object.keys(oldFields)))).filter(function (k) { return !same(set[k], oldFields[k]); }).sort();
+          if (r._meta && !same(r._meta, old._meta)) fields.push('_meta');
+          if (fields.length) out.conflicts.push({ collection: c, id: r.id, fields: fields, dependents: 0 });
+          if (c === 'subscriptions') { out.alreadyHere++; importPlanRow(out, r, 'existing'); }
+          return;
+        }
         if (c === 'subscriptions' && set.groupId != null && !groups.has(set.groupId)) {
           delete set.groupId;
           out.issues.push({ row: i + 1, field: 'groupId' });
-        }
-        if (old) {
-          var oldFields = Object.fromEntries(Object.entries(old).filter(function (kv) { return kv[0] !== 'id' && kv[0] !== '_meta'; }));
-          var keys = Object.keys(set);
-          if (keys.length !== Object.keys(oldFields).length || keys.some(function (k) { return !same(set[k], oldFields[k]); }) ||
-              r._meta && !same(r._meta, old._meta)) out.conflicts.push({ collection: c, id: r.id });
-          if (c === 'subscriptions') { out.alreadyHere++; importPlanRow(out, r, 'existing'); }
-          return;
         }
         out.ops.push({ op: 'upsert', c: c, id: r.id, set: set, importMeta: r._meta || null });
         if (c === 'subscriptions') {
@@ -1258,6 +1259,28 @@ var core = (function () {
         }
       });
     });
+    // An id that exists here with other content names a different thing. Adding records that point at it would
+    // attach them to the wrong provider, account, email or card, so add-missing writes nothing until the file is fixed.
+    // A record that differs only in its _meta (sources, capture date) is the same thing; it is reported and kept.
+    if (!replace && out.conflicts.length) {
+      // Count incoming records (not references) that point at each clashing id.
+      var clash = new Map(out.conflicts.map(function (x) { return [x.collection + '\u0000' + x.id, x]; }));
+      COLLECTIONS.forEach(function (c) {
+        if (c === 'audit') return;
+        src[c].forEach(function (r) {
+          var seen = new Set();
+          var hit = function (target, id) { var x = clash.get(target + '\u0000' + id); if (x && !seen.has(x)) { seen.add(x); x.dependents++; } };
+          Object.entries(SPEC[c].refs || {}).forEach(function (kv) { if (r[kv[0]] != null) hit(kv[1], r[kv[0]]); });
+          Object.entries(SPEC[c].arrays || {}).forEach(function (kv) { (Array.isArray(r[kv[0]]) ? r[kv[0]] : []).forEach(function (id) { hit(kv[1], id); }); });
+        });
+      });
+    }
+    if (!replace && out.conflicts.some(function (x) { return x.fields.some(function (k) { return k !== '_meta'; }); })) {
+      out.blocked = true;
+      out.ops = [];
+      out.newPlans = 0;
+      out.rows = out.rows.filter(function (row) { return row.state === 'existing'; });
+    }
     out.needsRate = replace ? importMissingRates(src, src.subscriptions) :
       importMissingRates(db, out.ops.filter(function (op) { return op.c === 'subscriptions'; }).map(function (op) { return op.set; }), out.ops);
     out.records = replace ? COLLECTIONS.filter(function (c) { return c !== 'audit'; }).reduce(function (n, c) { return n + src[c].length; }, 0) : out.ops.length;

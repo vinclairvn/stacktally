@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { core } from '../src/core/index.js';
 import { buildDemo } from '../src/demo.js';
-import { ensureWorkspace, readDb, wipeData } from '../src/server/store.js';
+import { applyAndWrite, ensureWorkspace, readDb, wipeData } from '../src/server/store.js';
 
 const cli = (dir, ...args) => JSON.parse(execFileSync(process.execPath,
   ['bin/stacktally.js', ...args, '--data', dir, '--json'], { encoding: 'utf8' }));
@@ -84,18 +84,103 @@ test('maps Wallos inactive, active and textual state flags to plan status', () =
   assert.deepEqual(preview.rows.map((p) => p.status), variants.map(([, status]) => status));
 });
 
-test('merges by id without overwriting and reports conflicts', () => {
-  const db = core.emptyDb(), source = core.emptyDb();
-  db.providers.push({ id: 'prov_sample', name: 'Existing', kind: 'other' });
-  source.providers.push({ id: 'prov_sample', name: 'Incoming', kind: 'saas' });
-  source.subscriptions.push({ id: 'sub_sample', providerId: 'prov_sample', name: 'Sample', status: 'active' });
+// Synthetic records shared by the collision tests. The destination and the file use the same ids.
+const base = [
+  { op: 'upsert', c: 'providers', id: 'prov_sample', set: { name: 'Existing Host', kind: 'hosting' } },
+  { op: 'upsert', c: 'emails', id: 'em_sample', set: { address: 'existing@example.test' } },
+  { op: 'upsert', c: 'accounts', id: 'acct_sample', set: { providerId: 'prov_sample', loginEmailId: 'em_sample' } },
+  { op: 'upsert', c: 'paymentMethods', id: 'pm_sample', set: { label: 'Existing card' } },
+];
+const dependents = [
+  { op: 'upsert', c: 'subscriptions', id: 'sub_incoming', set: { providerId: 'prov_sample', accountId: 'acct_sample',
+    paymentMethodId: 'pm_sample', name: 'Incoming plan', status: 'active' } },
+  { op: 'upsert', c: 'transactions', id: 'txn_incoming', set: { type: 'charge', paymentMethodId: 'pm_sample',
+    subscriptionId: 'sub_incoming', providerId: 'prov_sample' } },
+];
+// Each change touches one field. The file is built from the destination itself, so untouched records match exactly.
+const changed = {
+  providers: { name: 'Other Host' }, emails: { address: 'other@example.test' },
+  accounts: { handle: 'other' }, paymentMethods: { label: 'Other card' },
+};
+const exportOf = (db, c) => core.applyOps(db, (c ? [{ op: 'upsert', c, id: base.find((op) => op.c === c).id, set: changed[c] }] : []).concat(dependents), 'test').db;
+
+test('add-missing writes nothing while an incoming id belongs to a different record here', () => {
+  const db = core.applyOps(core.emptyDb(), base, 'test').db;
+  for (const c of Object.keys(changed)) {
+    const source = exportOf(db, c);
+    assert.equal(core.validate(source).ok, true, c);
+    const plan = core.mergeOps(db, source);
+    assert.equal(plan.blocked, true, c);
+    assert.deepEqual(plan.ops, [], c);
+    assert.equal(plan.newPlans, 0, c);
+    assert.equal(plan.records, 0, c);
+    assert.equal(plan.conflicts.length, 1, c);
+    const [x] = plan.conflicts;
+    assert.equal(x.collection, c);
+    assert.equal(x.id, base.find((op) => op.c === c).id);
+    assert.deepEqual(x.fields.filter((k) => k !== '_meta'), Object.keys(changed[c]), c);
+    assert.ok(x.dependents >= 1, c);
+  }
+  // The schema check alone accepts the wrong link, so it cannot be the guard.
+  assert.equal(core.validate(core.applyOps(db, dependents, 'test').db).ok, true);
+});
+
+test('identical records stay idempotent and their dependents are added', () => {
+  const db = core.applyOps(core.emptyDb(), base, 'test').db;
+  const source = exportOf(db);
   const plan = core.mergeOps(db, source);
-  assert.deepEqual(plan.conflicts, [{ collection: 'providers', id: 'prov_sample' }]);
-  assert.equal(plan.ops.length, 1);
+  assert.equal(plan.blocked, false);
+  assert.deepEqual(plan.conflicts, []);
+  assert.deepEqual(plan.ops.map((op) => op.id), ['sub_incoming', 'txn_incoming']);
   const out = core.applyOps(db, plan.ops, 'test').db;
-  assert.equal(out.providers[0].name, 'Existing');
   assert.equal(core.mergeOps(out, source).ops.length, 0);
   assert.equal(core.mergeOps(out, source).alreadyHere, 1);
+  // Only the provenance differs: reported, not blocking.
+  const noted = structuredClone(source);
+  noted.providers[0]._meta = { ...noted.providers[0]._meta, status: 'verified' };
+  const metaOnly = core.mergeOps(db, noted);
+  assert.equal(metaOnly.blocked, false);
+  // The subscription, the transaction and the account point to the provider: three records, each counted once.
+  assert.deepEqual(metaOnly.conflicts, [{ collection: 'providers', id: 'prov_sample', fields: ['_meta'], dependents: 3 }]);
+  assert.equal(metaOnly.ops.length, 2);
+});
+
+test('a plan whose only difference is a group missing here still blocks, and a record is counted once', () => {
+  const plan = { op: 'upsert', c: 'subscriptions', id: 'sub_sample', set: { providerId: 'prov_sample', name: 'Plan', status: 'active' } };
+  const db = core.applyOps(core.emptyDb(), base.concat(plan), 'test').db;
+  const source = core.applyOps(db, [
+    { op: 'setting', key: 'tracking', value: { groups: ['grp_sample'], custom: [{ id: 'grp_sample', name: 'Sample group' }] } },
+    { op: 'upsert', c: 'subscriptions', id: 'sub_sample', set: { groupId: 'grp_sample' } },
+    { op: 'upsert', c: 'transactions', id: 'txn_sample', set: { type: 'charge', subscriptionId: 'sub_sample' } },
+  ], 'test').db;
+  const out = core.mergeOps(db, source);
+  assert.equal(out.blocked, true);
+  assert.deepEqual(out.ops, []);
+  assert.deepEqual(out.conflicts.map(({ id, fields, dependents }) => [id, fields.filter((k) => k !== '_meta'), dependents]), [['sub_sample', ['groupId'], 1]]);
+  // An account using one email as login and recovery is one record pointing to it.
+  const twice = core.applyOps(db, [{ op: 'upsert', c: 'emails', id: 'em_sample', set: { address: 'other@example.test' } },
+    { op: 'upsert', c: 'accounts', id: 'acct_sample', set: { recoveryEmailId: 'em_sample' } }], 'test').db;
+  assert.equal(core.mergeOps(db, twice).conflicts.find((x) => x.id === 'em_sample').dependents, 1);
+});
+
+test('CLI add-missing stops on a conflicting id without writing; dry run explains it', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-test-import-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  ensureWorkspace(dir);
+  applyAndWrite(dir, base, 'cli', 0);
+  const before = readDb(dir).db, file = path.join(dir, 'example-export.json');
+  fs.writeFileSync(file, core.serialize(exportOf(before, 'paymentMethods')));
+  const dry = cli(dir, 'import', file, '--dry');
+  assert.equal(dry.blocked, true);
+  assert.equal(dry.ok, false);
+  assert.deepEqual(dry.conflicts.map(({ collection, id, dependents }) => [collection, id, dependents]), [['paymentMethods', 'pm_sample', 2]]);
+  const run = spawnSync(process.execPath, ['bin/stacktally.js', 'import', file, '--data', dir],
+    { encoding: 'utf8', env: { ...process.env, STACKTALLY_LANG: 'en' } });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /pm_sample already exists here with different label/);
+  assert.match(run.stderr, /2 records in the file point to it/);
+  assert.match(run.stderr, /Nothing was imported/);
+  assert.deepEqual(readDb(dir).db, before);
 });
 
 test('demo export survives wipe and CLI replace; CLI add-missing is repeatable', (t) => {
