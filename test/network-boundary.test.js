@@ -9,7 +9,7 @@ const review = 'Document the new network use in .github/SECURITY.md "What leaves
 // not every way to reach the network, and not where a reviewed site sends data.
 // Remove each reviewed site once. A second call in the same module still needs review.
 const sites = {
-  'src/server/logos.js': ['fetch: request = fetch } = {}'],
+  'src/server/logos.js': ['fetch: request = fetch } = {}', "await request(u.href, { signal, redirect: 'manual',"],
   'src/server/reminders.js': [
     'fetch: request = fetch, signal', 'fetch: request = fetch, notify',
     'fetch: request, signal: stop.signal',
@@ -50,7 +50,8 @@ test('outbound network sites are reviewed and UI fetches use local paths', () =>
       if (folder === 'ui/') {
         source = source.replace(/\bfetch\s*\(\s*(['"])(\/api\/(?:[a-z0-9-]+\/)*[a-z0-9-]+(?:\.svg)?)\1\s*(?=[,)])/g, '');
       }
-      const rules = name === 'src/server/reminders.js' ? [...networkReferences, /\brequest\s*\(/] : networkReferences;
+      // Modules that take fetch as an injected `request` also need their alias calls reviewed.
+      const rules = ['src/server/reminders.js', 'src/server/logos.js'].includes(name) ? [...networkReferences, /\brequest\s*\(/] : networkReferences;
       for (const rule of rules) {
         const match = rule.exec(source);
         if (match) assert.fail(name + ':' + source.slice(0, match.index).split('\n').length + ' ' + review);

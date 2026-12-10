@@ -4,7 +4,7 @@
   "description": "Know what renews. A local-first tracker for subscriptions, domains, cards and AI plans: what renews, what it costs, what to cut.",
   "type": "module",
   "bin": { "stacktally": "bin/stacktally.js" },
-  "files": ["bin/", "src/", "ui/", "assets/"],
+  "files": ["bin/", "src/", "ui/", "assets/", ".github/SECURITY.md"],
   "engines": { "node": ">=22" },
   "scripts": {
     "start": "node bin/stacktally.js",

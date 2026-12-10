@@ -20,7 +20,7 @@ Everything below is off until you turn it on in Settings or run the command your
 | Update check | Settings → enable update checks | A GET with User-Agent `stacktally/<version>`. No workspace data. | `api.github.com` (stacktally releases) |
 | Logo download | You run `stacktally logo add` | A GET for the logo you name | `cdn.jsdelivr.net` or `thesvg.org` only |
 
-Reminder titles leave out account emails and card numbers. The saved ntfy and webhook URLs can contain a secret token: Settings shows them masked, and failed deliveries never print the URL. Request details are in [docs/architecture.md](../docs/architecture.md#reminders-and-outbound-requests).
+Reminder titles leave out account emails and card numbers. The saved ntfy and webhook URLs can contain a secret token: Settings shows them masked, and failed deliveries never print the URL. Request details are in [docs/architecture.md](https://github.com/vinclairvn/stacktally/blob/main/docs/architecture.md#reminders-and-outbound-requests).
 
 ## Data piled in one place
 
