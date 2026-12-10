@@ -2,9 +2,14 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.3] - 2026-12-10
+
+### Security
+- Continuous integration now proves on Windows and Linux that a second account on the same computer cannot read a workspace or use its running server, for a new workspace and for one upgraded from an older version.
+- A release is published only from a tag on `main` whose commit passed every CI job (Windows, Linux, macOS) in its newest CI run.
 
 ### Fixed
+- Spending chart: the amount over the current month no longer covers a taller bar next to it.
 - **Import "Add what's missing" no longer attaches records to the wrong item.** When a record in the file has the id of a record here but different content (a provider, account, email, card or anything else), nothing is imported. Before, the existing record was kept and new plans or transactions that pointed to that id were still added, so they were linked to a different provider, account or card. A custom group that plans in the file use, defined differently here, blocks the same way. The preview and `stacktally import` now list each clash with the fields that differ and how many records in the file point to it; the CLI exits with an error. Identical records are still skipped, and a record that differs only in its verification metadata does not block.
 - Reminders: a channel that failed before the request left the machine, or got 408, 425, 429 or 5xx, is tried again on the next check, up to 3 attempts. A channel that succeeded is not sent again, and an attempt that may have arrived (timeout, shutdown) is not repeated. Each channel's result is kept in `data/reminders-sent.json`.
 - `stacktally logo add` checks each redirect before following it (at most 3, only to cdn.jsdelivr.net and thesvg.org) and stops reading a download once it passes the size limit.
@@ -174,6 +179,7 @@ First public version.
 - Edits made while a save is in flight are kept and saved next.
 - A missing `xdg-open` or `open` no longer crashes the CLI; the address is printed instead.
 
+[0.2.3]: https://github.com/vinclairvn/stacktally/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/vinclairvn/stacktally/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/vinclairvn/stacktally/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/vinclairvn/stacktally/compare/v0.1.0...v0.2.0
