@@ -13,6 +13,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      checks: read
     outputs:
       checksum: ${{ steps.seal.outputs.checksum }}
     steps:
@@ -23,6 +24,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      # Publish only a commit that is on main and passed CI on every OS, on this exact SHA.
+      - name: The tagged commit is on main and passed CI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse --verify "$GITHUB_SHA^{commit}")"
+          if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then echo "the tagged commit is not on main" >&2; exit 1; fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100&filter=all" \
+            --jq '.check_runs[] | {id, name, status, conclusion, app: .app.slug}' > "$RUNNER_TEMP/check-runs.jsonl"
+          node scripts/release-ci.js < "$RUNNER_TEMP/check-runs.jsonl"
       - name: Test
         run: npm test
       - name: Scan Git history
