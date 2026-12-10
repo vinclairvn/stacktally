@@ -14,6 +14,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read
     outputs:
       checksum: ${{ steps.seal.outputs.checksum }}
     steps:
@@ -33,9 +34,11 @@ jobs:
           set -euo pipefail
           sha="$(git rev-parse --verify "$GITHUB_SHA^{commit}")"
           if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then echo "the tagged commit is not on main" >&2; exit 1; fi
+          suites="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=100" \
+            --jq '.workflow_runs[].check_suite_id' | paste -sd, -)"
           gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100&filter=all" \
-            --jq '.check_runs[] | {id, name, status, conclusion, app: .app.slug}' > "$RUNNER_TEMP/check-runs.jsonl"
-          node scripts/release-ci.js < "$RUNNER_TEMP/check-runs.jsonl"
+            --jq '.check_runs[] | {id, name, status, conclusion, app: .app.slug, suite: .check_suite.id}' > "$RUNNER_TEMP/check-runs.jsonl"
+          node scripts/release-ci.js --suites "$suites" < "$RUNNER_TEMP/check-runs.jsonl"
       - name: Test
         run: npm test
       - name: Scan Git history
