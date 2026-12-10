@@ -1,5 +1,5 @@
 {
-  "name": "release-tags",
+  "name": "release-tag-creation",
   "target": "tag",
   "enforcement": "active",
   "bypass_actors": [
@@ -20,15 +20,6 @@
   "rules": [
     {
       "type": "creation"
-    },
-    {
-      "type": "deletion"
-    },
-    {
-      "type": "update"
-    },
-    {
-      "type": "non_fast_forward"
     }
   ]
 }
