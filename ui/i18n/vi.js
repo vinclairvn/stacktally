@@ -1469,6 +1469,7 @@ export default {
   'import.existing': 'Đã có',
   'import.field': 'Dòng {row} · bỏ qua trường {field}',
   'import.conflict': '{collection} · mục {id} ở đây khác ở {fields} · {n} mục trong tệp trỏ tới mục này',
+  'import.groups': 'Nhóm',
   'import.blocked': 'Sẽ không nhập gì cả. Một số mã (id) trong tệp đã thuộc về mục khác ở đây, nên các mục trỏ tới mã đó sẽ bị gắn nhầm. Hãy sửa hoặc xóa các mục đó trong tệp, hoặc chọn Thay toàn bộ dữ liệu.',
   'import.warning': 'StackTally s? sao l?u d? li?u v? c?i ??t c?a b?n tr??c khi thay.',
   'import.stale': 'Dữ liệu của bạn vừa thay đổi. Hãy cập nhật bản xem trước rồi mới nhập.',

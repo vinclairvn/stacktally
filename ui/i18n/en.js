@@ -1469,6 +1469,7 @@ export default {
   'import.existing': 'Already here',
   'import.field': 'Row {row} · {field} skipped',
   'import.conflict': '{collection} · {id} is different here ({fields}) · {n} records in the file point to it',
+  'import.groups': 'Group',
   'import.blocked': 'Nothing will be imported. Some ids in the file already belong to different records here, so records that point to them would be attached to the wrong one. Fix or remove those records in the file, or choose Replace everything.',
   'import.warning': 'This replaces all your data and settings. A safety copy will be saved first.',
   'import.stale': 'Your workspace changed. Refresh the preview before importing.',

@@ -292,7 +292,7 @@ function importSummaryHtml(d) {
   }
   if (p.blocked) html += '<p class="ferr" role="alert">' + h(tr('import.blocked')) + '</p>';
   if (p.conflicts.length) html += '<ul class="mini">' + p.conflicts.map(function (x) {
-    return '<li>' + h(tr('import.conflict', { collection: COLL_NAME[x.collection], id: x.id, fields: x.fields.join(', '), n: x.dependents })) + '</li>';
+    return '<li>' + h(tr('import.conflict', { collection: COLL_NAME[x.collection] || tr('import.groups'), id: x.id, fields: x.fields.join(', '), n: x.dependents })) + '</li>';
   }).join('') + '</ul>';
   return html;
 }

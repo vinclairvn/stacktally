@@ -1243,7 +1243,7 @@ var core = (function () {
           // Compare the record as it is in the file; the missing-group omission below applies to new records only.
           var oldFields = Object.fromEntries(Object.entries(old).filter(function (kv) { return kv[0] !== 'id' && kv[0] !== '_meta'; }));
           var fields = Array.from(new Set(Object.keys(set).concat(Object.keys(oldFields)))).filter(function (k) { return !same(set[k], oldFields[k]); }).sort();
-          if (r._meta && !same(r._meta, old._meta)) fields.push('_meta');
+          if (!same(r._meta, old._meta)) fields.push('_meta');
           if (fields.length) out.conflicts.push({ collection: c, id: r.id, fields: fields, dependents: 0 });
           if (c === 'subscriptions') { out.alreadyHere++; importPlanRow(out, r, 'existing'); }
           return;
@@ -1272,7 +1272,21 @@ var core = (function () {
           var hit = function (target, id) { var x = clash.get(target + '\u0000' + id); if (x && !seen.has(x)) { seen.add(x); x.dependents++; } };
           Object.entries(SPEC[c].refs || {}).forEach(function (kv) { if (r[kv[0]] != null) hit(kv[1], r[kv[0]]); });
           Object.entries(SPEC[c].arrays || {}).forEach(function (kv) { (Array.isArray(r[kv[0]]) ? r[kv[0]] : []).forEach(function (id) { hit(kv[1], id); }); });
+          (r._meta && Array.isArray(r._meta.sources) ? r._meta.sources : []).forEach(function (id) { hit('evidence', id); });
         });
+      });
+    }
+    // Custom groups live in settings, which add-missing keeps from here. A plan in the file that names a group id
+    // defined differently here would land in the wrong group, so a differing group that incoming plans use is a conflict.
+    if (!replace) {
+      var here = new Map(customGroupsOf(db).map(function (g) { return [g.id, g]; }));
+      customGroupsOf(src).forEach(function (g) {
+        var mine = here.get(g.id);
+        if (!mine || same(g, mine)) return;
+        var users = src.subscriptions.filter(function (r) { return r.groupId === g.id; }).length;
+        if (!users) return;
+        var keys = Array.from(new Set(Object.keys(g).concat(Object.keys(mine)))).filter(function (k) { return !same(g[k], mine[k]); }).sort();
+        out.conflicts.push({ collection: 'groups', id: g.id, fields: keys, dependents: users });
       });
     }
     if (!replace && out.conflicts.some(function (x) { return x.fields.some(function (k) { return k !== '_meta'; }); })) {

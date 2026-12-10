@@ -163,6 +163,35 @@ test('a plan whose only difference is a group missing here still blocks, and a r
   assert.equal(core.mergeOps(db, twice).conflicts.find((x) => x.id === 'em_sample').dependents, 1);
 });
 
+test('a custom group with the same id but a different definition blocks plans that use it', () => {
+  const groups = (name) => ({ op: 'setting', key: 'tracking', value: { groups: ['grp_shared'], custom: [{ id: 'grp_shared', name }] } });
+  const db = core.applyOps(core.emptyDb(), base.concat(groups('Personal')), 'test').db;
+  const source = core.applyOps(db, [groups('Business'),
+    { op: 'upsert', c: 'subscriptions', id: 'sub_grouped', set: { providerId: 'prov_sample', name: 'Grouped', status: 'active', groupId: 'grp_shared' } }], 'test').db;
+  const out = core.mergeOps(db, source);
+  assert.equal(out.blocked, true);
+  assert.deepEqual(out.ops, []);
+  assert.deepEqual(out.conflicts, [{ collection: 'groups', id: 'grp_shared', fields: ['name'], dependents: 1 }]);
+  // The same definition, or a differing group no incoming plan uses, does not block.
+  assert.equal(core.mergeOps(db, core.applyOps(db, [source.subscriptions.at(-1)].map((r) => ({ op: 'upsert', c: 'subscriptions', id: r.id, set: { ...r, id: undefined, _meta: undefined } })), 'test').db).blocked, false);
+  assert.equal(core.mergeOps(db, core.applyOps(db, [groups('Business')], 'test').db).blocked, false);
+});
+
+test('records citing a clashing evidence item count as dependents; missing metadata on either side is reported', () => {
+  const ev = { op: 'upsert', c: 'evidence', id: 'ev_sample', set: { type: 'manual', note: 'here' } };
+  const db = core.applyOps(core.emptyDb(), base.concat(ev), 'test').db;
+  const source = core.applyOps(db, [{ ...ev, set: { note: 'other' } }], 'test').db;
+  source.providers[0]._meta.sources = ['ev_sample'];
+  source.emails[0]._meta.sources = ['ev_sample'];
+  const x = core.mergeOps(db, source).conflicts.find((c) => c.id === 'ev_sample');
+  assert.equal(x.dependents, 2);
+  const bare = structuredClone(db);
+  delete bare.providers[0]._meta;
+  const out = core.mergeOps(db, bare);
+  assert.deepEqual(out.conflicts, [{ collection: 'providers', id: 'prov_sample', fields: ['_meta'], dependents: 1 }]);
+  assert.equal(out.blocked, false);
+});
+
 test('CLI add-missing stops on a conflicting id without writing; dry run explains it', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-test-import-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
