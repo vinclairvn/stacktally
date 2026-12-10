@@ -150,3 +150,99 @@ test('a full sent log keeps live claims and drops entries at the retention bound
   assert.equal(service.sent().length, 500);
   assert.equal(service.browserClaim(due.key), false);
 });
+
+test('a failed channel is retried a bounded number of times without repeating the channels that succeeded', async t => {
+  const { reminderService } = await import('../src/server/reminders.js');
+  const dir = workspace(t), calls = [], native = [];
+  let webhook = 'refused';
+  const deps = { now: () => now, notify: async msg => { native.push(msg); }, fetch: async url => {
+    calls.push(url.split('/').pop());
+    if (url.endsWith('/webhook') && webhook === 'refused') throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } });
+    if (url.endsWith('/webhook') && webhook === 'busy') return new Response(null, { status: 503 });
+    return new Response();
+  } };
+  applyAndWrite(dir, ops, 'cli', 0);
+  const n = prefs();
+  n.os = true;
+  for (const channel of ['webhook', 'ntfy']) n[channel] = { on: true, url: 'https://example.test/' + channel };
+  applyAndWrite(dir, [setting(n)], 'cli', 1);
+  const service = reminderService(dir, '1.0.0', deps);
+  await service.tick();
+  assert.deepEqual(calls.sort(), ['ntfy', 'webhook']);
+  assert.equal(native.length, 1);
+  // A restart keeps the retry: only the webhook is sent again.
+  webhook = 'busy';
+  await reminderService(dir, '1.0.0', deps).tick();
+  await service.tick();
+  await service.tick();
+  assert.deepEqual(calls.filter(c => c === 'webhook').length, 3);
+  assert.deepEqual(calls.filter(c => c === 'ntfy').length, 1);
+  assert.equal(native.length, 1);
+  const [row] = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'reminders-sent.json'), 'utf8'));
+  assert.deepEqual(row.ch, { os: { s: 'sent', n: 1 }, ntfy: { s: 'sent', n: 1 }, webhook: { s: 'failed', n: 3 } });
+  assert.equal(service.sent().length, 1);
+});
+
+test('a delivery that may have arrived, a refusal, a stopped run and an older log row are not sent again', async t => {
+  const { reminderService } = await import('../src/server/reminders.js');
+  const file = dir => path.join(dir, 'data', 'reminders-sent.json');
+  const cases = {
+    timeout: async () => { throw new DOMException('timed out', 'TimeoutError'); },
+    reset: async () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }); },
+    refused: async () => new Response(null, { status: 404 }),
+  };
+  for (const [name, fail] of Object.entries(cases)) {
+    const dir = workspace(t), calls = [];
+    applyAndWrite(dir, ops, 'cli', 0);
+    const n = prefs();
+    n.webhook = { on: true, url: 'https://example.test/webhook' };
+    applyAndWrite(dir, [setting(n)], 'cli', 1);
+    const service = reminderService(dir, '1.0.0', { now: () => now, fetch: async (...a) => { calls.push(a); return fail(); } });
+    await service.tick();
+    await service.tick();
+    assert.equal(calls.length, 1, name);
+    assert.equal(JSON.parse(fs.readFileSync(file(dir), 'utf8'))[0].ch.webhook.s, name === 'refused' ? 'failed' : 'unknown', name);
+  }
+  // A run that stopped mid-delivery left "pending"; an older version wrote rows without channel states.
+  const db = core.applyOps(core.emptyDb(), ops, 'test').db, [due] = core.dueReminders(db, now);
+  for (const row of [{ ch: { webhook: { s: 'pending', n: 1 } } }, {}]) {
+    const dir = workspace(t), calls = [];
+    applyAndWrite(dir, ops, 'cli', 0);
+    const n = prefs();
+    n.webhook = { on: true, url: 'https://example.test/webhook' };
+    applyAndWrite(dir, [setting(n)], 'cli', 1);
+    fs.writeFileSync(file(dir), JSON.stringify([{ key: due.key, time: now, until: now + core.DAY, ...row }]));
+    await reminderService(dir, '1.0.0', { now: () => now, fetch: async (...a) => { calls.push(a); return new Response(); } }).tick();
+    assert.equal(calls.length, 0);
+    if (row.ch) assert.equal(JSON.parse(fs.readFileSync(file(dir), 'utf8'))[0].ch.webhook.s, 'unknown');
+  }
+});
+
+test('a desktop notification killed by the timeout is not shown twice; a failed launch is retried', async t => {
+  const { reminderService } = await import('../src/server/reminders.js');
+  for (const [shown, state, calls] of [['maybe', 'unknown', 1], ['no', 'retry', 2]]) {
+    const dir = workspace(t);
+    let n = 0;
+    applyAndWrite(dir, ops, 'cli', 0);
+    const p = prefs();
+    p.os = true;
+    applyAndWrite(dir, [setting(p)], 'cli', 1);
+    const service = reminderService(dir, '1.0.0', { now: () => now, notify: async () => { n++; throw Object.assign(new Error(), { shown }); } });
+    await service.tick();
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'reminders-sent.json'), 'utf8'))[0].ch.os.s, state === 'retry' ? 'retry' : 'unknown');
+    await service.tick();
+    assert.equal(n, calls, shown);
+  }
+});
+
+test('every enabled tick drops log rows past the retention limit, even with nothing due', async t => {
+  const { reminderService } = await import('../src/server/reminders.js');
+  const dir = workspace(t), file = path.join(dir, 'data', 'reminders-sent.json');
+  const p = prefs();
+  p.os = true;
+  applyAndWrite(dir, [setting(p)], 'cli', 0);
+  fs.writeFileSync(file, JSON.stringify([{ key: 'sample-old', time: now - 121 * core.DAY, until: now - 100 * core.DAY },
+    { key: 'sample-new', time: now, until: now + core.DAY }]));
+  await reminderService(dir, '1.0.0', { now: () => now, notify: async () => {} }).tick();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).map((row) => row.key), ['sample-new']);
+});

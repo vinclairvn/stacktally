@@ -72,13 +72,21 @@ function nativeNotification(msg, signal) {
     if (!cmd) return reject();
     const child = spawn(cmd.file, cmd.args, { shell: false, windowsHide: true, timeout: 8000, signal, stdio: ['pipe', 'ignore', 'ignore'] });
     child.once('error', reject);
-    child.once('close', code => code === 0 ? resolve() : reject());
+    // Killed by the timeout after launch: the notification may already be on screen.
+    child.once('close', (code, sig) => code === 0 ? resolve() : reject(Object.assign(new Error(), { shown: sig ? 'maybe' : 'no' })));
     child.stdin.on('error', reject);
     child.stdin.end(cmd.input);
   });
 }
 
 const enabled = n => Boolean(n && (n.os || n.ntfy.on || n.webhook.on));
+const CHANNELS = ['os', 'ntfy', 'webhook'];
+const on = (n, c) => c === 'os' ? Boolean(n.os) : Boolean(n[c].on);
+const MAX_TRIES = 3;
+// 408 and 425 say the server did not process the request; 429 and 5xx ask to come back later.
+const RETRY_STATUS = new Set([408, 425, 429]);
+// Errors raised before any byte of the request left this machine.
+const NOT_SENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'UND_ERR_CONNECT_TIMEOUT']);
 
 export function reminderService(dir, version, { now = Date.now, fetch: request = fetch, notify = nativeNotification } = {}) {
   const log = paths(dir).sent;
@@ -88,26 +96,53 @@ export function reminderService(dir, version, { now = Date.now, fetch: request =
     if (!checking) checking = checkUpdate(dir, version, { now, fetch: request, signal: stop.signal }).finally(() => { checking = null; });
     return checking;
   }
+  // The sent log holds one row per reminder: { key, time, until, ch? }. ch has one entry per channel picked when the
+  // reminder was first claimed: { s: state, n: attempts }. States: pending (being sent), sent, retry (a transient
+  // failure; sent again on a later tick, MAX_TRIES attempts in all), failed (refused, or out of attempts) and unknown
+  // (the attempt may have arrived: a timeout, a shutdown, or a run that stopped mid-delivery; never sent again).
+  // A row without ch (browser claims, older versions) is finished. A channel that succeeded is never sent again.
   // Only evict active-window claims after their occurrence is past. A busy workspace
   // can fill the log; withholding a new claim then avoids re-sending the oldest event.
-  function ledger(event) {
+  function ledger(event, fresh) {
     const tm = now();
-    let sent, claimed = false;
+    let sent, row = null, claimed = false;
     changeSidecar(log, [], rows => {
       const keep = rows.filter(row => tm - row.time < 120 * core.DAY);
       sent = keep.map(row => row.key);
-      if (event && !sent.includes(event.key)) {
+      let changed = keep.length !== rows.length;
+      if (event) row = keep.find(r => r.key === event.key) || null;
+      if (event && !row) {
         if (keep.length >= 500) {
           const old = keep.findIndex(row => row.until < tm);
-          if (old < 0) return;
+          if (old < 0) return changed ? keep : undefined;
           keep.splice(old, 1);
         }
-        keep.push({ key: event.key, time: tm, until: event.kind === 'reset' ? tm + 120 * core.DAY : event.at + core.DAY });
-        claimed = true;
+        row = { key: event.key, time: tm, until: event.kind === 'reset' ? tm + 120 * core.DAY : event.at + core.DAY };
+        if (fresh) row.ch = Object.fromEntries(fresh.map(c => [c, { s: 'retry', n: 0 }]));
+        keep.push(row);
+        claimed = changed = true;
       }
-      if (claimed || keep.length !== rows.length) return keep;
+      if (row?.ch && fresh) {
+        for (const [c, st] of Object.entries(row.ch)) {
+          if (st.s === 'pending') { st.s = 'unknown'; changed = true; }
+          else if (st.s === 'retry' && fresh.includes(c)) { st.s = 'pending'; st.n++; changed = true; }
+        }
+      }
+      if (changed) return keep;
     });
-    return { sent, claimed };
+    const todo = row?.ch ? Object.keys(row.ch).filter(c => row.ch[c].s === 'pending') : [];
+    return { sent, claimed, todo };
+  }
+  function settle(key, outcome) {
+    changeSidecar(log, [], rows => {
+      const row = rows.find(r => r.key === key);
+      if (!row?.ch) return;
+      for (const [c, s] of Object.entries(outcome)) {
+        const st = row.ch[c];
+        if (st?.s === 'pending') st.s = s === 'retry' && st.n >= MAX_TRIES ? 'failed' : s;
+      }
+      return rows;
+    });
   }
   function browserClaim(key) {
     const { db, ok } = readDb(dir);
@@ -115,23 +150,30 @@ export function reminderService(dir, version, { now = Date.now, fetch: request =
     const event = core.dueReminders(db, now()).find(e => e.key === key);
     return event ? ledger(event).claimed : false;
   }
-  async function deliver(n, msg) {
-    const jobs = [];
-    if (n.os) jobs.push(Promise.resolve().then(() => notify(msg, stop.signal)));
-    for (const channel of ['ntfy', 'webhook']) {
-      if (!n[channel].on) continue;
+  // A network error before the request was sent, or a status that says "try later", is worth another try.
+  // A timeout or a shutdown after sending may have delivered, so it is not repeated.
+  function failure(err) {
+    if (stop.signal.aborted) return 'unknown';
+    return NOT_SENT.has(err?.cause?.code) || NOT_SENT.has(err?.code) ? 'retry' : 'unknown';
+  }
+  async function deliver(n, msg, only = CHANNELS.filter(c => on(n, c))) {
+    const jobs = only.map(async channel => {
+      if (channel === 'os') {
+        try { await notify(msg, stop.signal); return 'sent'; } catch (err) { return stop.signal.aborted || err?.shown === 'maybe' ? 'unknown' : 'retry'; }
+      }
       const json = channel === 'webhook';
-      jobs.push((async () => {
+      try {
         const res = await request(n[channel].url, { method: 'POST', redirect: 'error',
           signal: AbortSignal.any([stop.signal, AbortSignal.timeout(8000)]),
           headers: { 'Content-Type': json ? 'application/json' : 'text/plain; charset=utf-8' },
           body: json ? JSON.stringify(msg, null, 2) : core.reminderText(msg) });
         await res.body?.cancel();
-        if (!res.ok) throw new Error();
-      })());
-    }
-    const results = await Promise.allSettled(jobs);
-    return results.length > 0 && results.every(r => r.status === 'fulfilled');
+        if (res.ok) return 'sent';
+        return RETRY_STATUS.has(res.status) || res.status >= 500 ? 'retry' : 'failed';
+      } catch (err) { return failure(err); }
+    });
+    const results = await Promise.all(jobs);
+    return Object.fromEntries(only.map((c, i) => [c, results[i]]));
   }
   function example(db) {
     const lang = pickLang(db.settings.lang);
@@ -141,7 +183,8 @@ export function reminderService(dir, version, { now = Date.now, fetch: request =
     const { db, ok } = readDb(dir);
     if (db.meta.revision !== baseRev) return 'stale';
     if (!ok || !enabled(db.settings.notifications)) return false;
-    return deliver(db.settings.notifications, example(db));
+    const outcome = Object.values(await deliver(db.settings.notifications, example(db)));
+    return outcome.length > 0 && outcome.every(s => s === 'sent');
   }
   async function processDue() {
     const { db, ok } = readDb(dir), n = db.settings.notifications;
@@ -149,14 +192,26 @@ export function reminderService(dir, version, { now = Date.now, fetch: request =
       if (fs.existsSync(log)) ledger();
       return;
     }
-    const lang = pickLang(db.settings.lang), t = translator(lang);
-    const due = core.dueReminders(db, now()), sent = new Set(ledger().sent);
-    for (const e of due) {
-      if (sent.has(e.key)) continue;
+    const lang = pickLang(db.settings.lang), t = translator(lang), channels = CHANNELS.filter(c => on(n, c));
+    const rows = new Map(readSent().map(row => [row.key, row]));
+    for (const e of core.dueReminders(db, now())) {
+      const row = rows.get(e.key);
+      if (row && !(row.ch && Object.values(row.ch).some(st => st.s === 'retry' || st.s === 'pending'))) continue;
       // A user may disable a channel or replace their data during an earlier delivery.
       if (stop.signal.aborted || readDb(dir).db.meta.revision !== db.meta.revision) return;
-      if (ledger(e).claimed) await deliver(n, core.reminderPayload(e, t, lang));
+      const { todo } = ledger(e, channels);
+      if (todo.length) settle(e.key, await deliver(n, core.reminderPayload(e, t, lang), todo));
     }
+  }
+  // Applies the retention limit on every tick, even when nothing is due.
+  function readSent() {
+    const tm = now();
+    let rows = [];
+    changeSidecar(log, [], r => {
+      rows = r.filter(row => tm - row.time < 120 * core.DAY);
+      if (rows.length !== r.length) return rows;
+    });
+    return rows;
   }
   function tick() {
     if (!running && !stop.signal.aborted) running = Promise.allSettled([
