@@ -39,7 +39,7 @@ Always work against the demo workspace, never a real one.
 | Tests | `test/*.test.js` |
 | Release guard | `scripts/check-clean.js` |
 | Launchers (zip release) | `scripts/launch/` (`start.cmd`, `stop.cmd`, `start.sh`, `stop.sh`) |
-| Release and CI | `.github/workflows/ci.yml`, `.github/workflows/release.yml` |
+| Release and CI | `.github/workflows/ci.yml`, `.github/workflows/release.yml` (publishes only a tag on main whose commit passed every CI job: `scripts/release-ci.js`), `.github/rulesets/` (main and release-tag rulesets, applied by the maintainer) |
 | CLI and server text (en, vi) | `src/i18n/cli.js` |
 | Layers and the write path | `docs/architecture.md` |
 | Collections, fields, operations | `docs/data-model.md` |
@@ -96,7 +96,7 @@ What else to check depends on what the change touches. Machine checks (tests, CI
 |---|---|
 | UI only | The page on the demo workspace, light and dark, EN and VI. |
 | Core or data (schema, money, migration) | Tests for the new and the migrated shape; totals before and after must match on the demo workspace. |
-| Network, filesystem, auth, import/export, notifications, credentials | Before coding: what data goes where, who can read it, default off. Tests for the misuse cases, not only the happy path. Add any network use to `.github/SECURITY.md` "What leaves your machine" (the network boundary test fails until you do). Ask for a review. |
+| Network, filesystem, auth, import/export, notifications, credentials | Before coding: what data goes where, who can read it, default off. Tests for the misuse cases, not only the happy path. Add any network use to `.github/SECURITY.md` "What leaves your machine" and to the reviewed call sites in `test/network-boundary.test.js` (that test fails on a new call site until you do; it reads source code and is not a network sandbox). Ask for a review. |
 | Release (workflows, `scripts/`) | Tests for the failure cases: the gate must fail closed and publish only what it scanned. Keep every `uses:` pinned to a commit SHA. |
 
 Add a test for every behaviour you change. Core tests in `test/core.test.js`, risk checks in `test/risks.test.js`, server behaviour in `test/server.test.js`. Server tests start a real server on a temporary folder; clean up what you start.

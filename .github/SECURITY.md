@@ -3,12 +3,12 @@
 ## What stacktally protects
 
 - **Local browser pairing.** The server listens on `127.0.0.1` and checks Host and Origin. A CLI with access to the private workspace state file verifies the listener's HMAC proof and obtains a single-use code. The browser has 60 seconds to exchange that code. Its credential stays in local storage for that origin, including the port, and is sent only on explicit API requests. Workspace data and custom logos require authentication. Writes also require the CSRF header. Restarting invalidates the credentials and pending codes.
-- **No secrets in the data.** `validate` rejects field names and values that look like passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV or PIN. Cards keep only the last 4 digits and expiry month.
+- **No secrets in the data, with one exception.** `validate` rejects field names and values that look like passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV or PIN. Cards keep only the last 4 digits and expiry month. The exception is the ntfy and webhook URLs you enter for reminders: they may contain a secret token, and they are saved as you typed them in `data/stacktally.json`, so every copy in `backups/` holds them too. Settings shows them masked, JSON exports and the audit log leave them out, and restoring a backup or replacing the workspace from a file turns reminders off and drops the URLs, so an old destination never comes back by itself. To remove a URL, turn that channel off in Settings, clear the URL and save. That save copies the previous file, URL included, into `backups/` like every save does, so the URL stays in older backups until they rotate out or you delete them.
 - **One writer.** Only the server (or the CLI holding the file lock when the server is off) writes `data/stacktally.json`. Each write re-checks the revision, validates, copies the old file to `backups/` and swaps in a temp file, so a crash never leaves half a file.
 
 ## What leaves your machine
 
-This list is the contract. Code that reaches the network anywhere else fails the test `test/network-boundary.test.js`; a new network feature must be added here and to that test.
+This list is the contract; a new network feature must be added here and to the reviewed call sites in `test/network-boundary.test.js`. That test is a source-level guard, not a network sandbox: it fails when a known way of making a request (`fetch`, the `http`, `https`, `net`, `tls` and `dgram` modules, `WebSocket`, `undici`, `curl`, `wget`) appears outside a reviewed call site. It cannot catch every way code could reach the network, and it does not check where a reviewed call site sends data; code review does that.
 
 Everything below is off until you turn it on in Settings or run the command yourself. The browser and the server talk over `127.0.0.1` only.
 

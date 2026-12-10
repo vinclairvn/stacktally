@@ -1,6 +1,7 @@
 // Build the release zip: stacktally-<version>.zip with only what a user needs to run the app.
 //   node scripts/build-release.js [--out <folder>] [--notes <file>]
 // Contents (inside a folder named stacktally-<version>/): bin, src, ui, assets, package.json, README.md, LICENSE, CHANGELOG.md,
+// .github/SECURITY.md (the privacy contract README links to),
 // and the launchers from scripts/launch/ (start.cmd, stop.cmd, start.sh, stop.sh) at the top, next to bin/.
 // --notes writes the CHANGELOG section of this version (what the GitHub Release shows as its notes).
 // No dependencies: a small zip writer (deflate, unix file modes kept so start.sh stays executable).
@@ -19,7 +20,7 @@ const top = `stacktally-${version}`;
 
 export const INCLUDE_DIRS = ['bin', 'src', 'ui', 'assets'];
 // package.json is required: "type": "module" makes the .js files ES modules, and the CLI reads its version.
-export const INCLUDE_FILES = ['package.json', 'README.md', 'LICENSE', 'CHANGELOG.md'];
+export const INCLUDE_FILES = ['package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', '.github/SECURITY.md'];
 export const LAUNCHERS = ['start.cmd', 'stop.cmd', 'start.sh', 'stop.sh'];
 
 // Only plain files go into the zip. A symlink could pull in a file from outside the repo, so it stops the build.

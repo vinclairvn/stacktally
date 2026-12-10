@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { listEntries, makeZip, checkArchiveName } from '../scripts/build-release.js';
+import { listEntries, makeZip, checkArchiveName, INCLUDE_FILES } from '../scripts/build-release.js';
 
 function temp(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-rel-'));
@@ -15,8 +15,8 @@ function temp(t) {
 
 function tree(t) {
   const root = temp(t);
-  for (const d of ['bin', 'src', 'ui', 'assets', 'scripts/launch']) fs.mkdirSync(path.join(root, d), { recursive: true });
-  for (const f of ['bin/stacktally.js', 'src/a.js', 'ui/index.html', 'assets/x.svg', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', 'scripts/launch/start.cmd', 'scripts/launch/stop.cmd', 'scripts/launch/start.sh', 'scripts/launch/stop.sh']) fs.writeFileSync(path.join(root, f), 'x');
+  for (const d of ['bin', 'src', 'ui', 'assets', 'scripts/launch', '.github']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  for (const f of ['bin/stacktally.js', 'src/a.js', 'ui/index.html', 'assets/x.svg', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', '.github/SECURITY.md', 'scripts/launch/start.cmd', 'scripts/launch/stop.cmd', 'scripts/launch/start.sh', 'scripts/launch/stop.sh']) fs.writeFileSync(path.join(root, f), 'x');
   execFileSync('git', ['init', '-q'], { cwd: root });
   fs.writeFileSync(path.join(root, '.gitignore'), '*.log\n');
   execFileSync('git', ['-c', 'core.autocrlf=false', 'add', '.'], { cwd: root });
@@ -26,7 +26,7 @@ function tree(t) {
 
 test('listEntries takes only tracked release files, omitting ignored files', (t) => {
   const entries = listEntries(tree(t));
-  assert.equal(entries.length, 12);
+  assert.equal(entries.length, 13);
   assert.ok(entries.every((e) => /^stacktally-[^/]+\/[^/]/.test(e.name)));
   assert.ok(makeZip(entries).length > 100);
 });
@@ -63,3 +63,10 @@ test('archive names: relative, forward slashes, no .. segments', () => {
   assert.throws(() => makeZip([{ name: '../evil', file: __filename_for_test(), exec: false }]), /refuses the archive name/);
 });
 function __filename_for_test() { return new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1'); }
+
+test('every local file the README links to for privacy and licensing ships in the zip', () => {
+  const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const links = [...readme.matchAll(/\]\(([^)#\s]+\.md|LICENSE)(?:#[^)]*)?\)/g)].map((m) => m[1]).filter((l) => /SECURITY|LICENSE|CHANGELOG/.test(l));
+  assert.ok(links.includes('.github/SECURITY.md'));
+  for (const link of links) assert.ok(INCLUDE_FILES.includes(link), link + ' is linked from README but not packaged');
+});
