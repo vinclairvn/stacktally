@@ -167,7 +167,8 @@ export function reminderService(dir, version, { now = Date.now, fetch: request =
           signal: AbortSignal.any([stop.signal, AbortSignal.timeout(8000)]),
           headers: { 'Content-Type': json ? 'application/json' : 'text/plain; charset=utf-8' },
           body: json ? JSON.stringify(msg, null, 2) : core.reminderText(msg) });
-        await res.body?.cancel();
+        // The status decides; a body that fails to close is cleanup, not the outcome.
+        try { await res.body?.cancel(); } catch { }
         if (res.ok) return 'sent';
         return RETRY_STATUS.has(res.status) || res.status >= 500 ? 'retry' : 'failed';
       } catch (err) { return failure(err); }

@@ -246,3 +246,14 @@ test('every enabled tick drops log rows past the retention limit, even with noth
   await reminderService(dir, '1.0.0', { now: () => now, notify: async () => {} }).tick();
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).map((row) => row.key), ['sample-new']);
 });
+
+test('the HTTP status decides the outcome even when closing the response body fails', async t => {
+  const { reminderService } = await import('../src/server/reminders.js');
+  const dir = workspace(t), p = prefs();
+  applyAndWrite(dir, ops, 'cli', 0);
+  p.webhook = { on: true, url: 'https://example.test/webhook' };
+  applyAndWrite(dir, [setting(p)], 'cli', 1);
+  const broken = () => ({ ok: false, status: 503, body: { cancel: async () => { throw new Error('stream errored'); } } });
+  await reminderService(dir, '1.0.0', { now: () => now, fetch: async () => broken() }).tick();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'reminders-sent.json'), 'utf8'))[0].ch.webhook.s, 'retry');
+});
