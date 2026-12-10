@@ -24,6 +24,22 @@ for (const count of [6, 12, 15]) {
   }
 }
 
+test('a value label clears every bar it spans, including a taller neighbour', () => {
+  // The shape of a real year: a tall November next to a small current December, then a forecast peak.
+  const totals = [0.4, 2.5, 0.4, 3.7, null, null, 3.6, 4.4, 4.8, 3.8, 9.7, 1.2, 40.8, 10, 8.5];
+  const cols = totals.map((total, i) => ({ total: total || 0, hasData: total != null, future: i > 11, label: '≈ 99,9 tr' }));
+  for (const width of [480, 520]) {
+    const { labels, center, bw, y } = chartLabels(cols, width, { selected: 11, current: 11, avg: 6.4, avgLabel: 'Trung bình' });
+    assert.deepEqual(labels.map(label => label.index), [11, 12]);
+    for (const label of labels) {
+      cols.forEach((col, i) => {
+        if (!col.hasData || label.right <= center(i) - bw / 2 || label.left >= center(i) + bw / 2) return;
+        assert.ok(label.bottom <= Math.min(y(col.total), y(0) - 2), 'label ' + label.index + ' covers bar ' + i);
+      });
+    }
+  }
+});
+
 test('chart prints each eligible bar once and leaves missing values to the empty markers', () => {
   const cols = [{ total: 4, label: '4', hasData: true }, { total: 0, label: '0', hasData: false }];
   assert.deepEqual(chartLabels(cols, 360, { selected: 0, current: 1 }).labels.map(label => label.index), [0]);

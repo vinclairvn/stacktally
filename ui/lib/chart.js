@@ -35,6 +35,8 @@ export function chartLabels(cols, width, { selected, current, avg, avgLabel = ''
   });
   const labels = [];
   const center = i => x0 + (i + 0.5) * slot;
+  // A label is wider than its bar, so it can reach over a taller neighbour: it must clear every bar it spans.
+  const bw = Math.min(46, slot * 0.72), barTop = i => Math.min(y(cols[i].total), y(0) - 2);
   cols.forEach((col, index) => {
     if (!col.hasData || ![selected, current, peak].includes(index)) return;
     // Allow for the text outline and use a conservative width per character.
@@ -48,13 +50,19 @@ export function chartLabels(cols, width, { selected, current, avg, avgLabel = ''
         label.y = avgY - 8;
         continue;
       }
+      const bar = cols.findIndex((other, i) => other.hasData && label.left < center(i) + bw / 2 && label.right > center(i) - bw / 2 &&
+        label.bottom > barTop(i) - 2);
+      if (bar >= 0) {
+        label.y = barTop(bar) - 6;
+        continue;
+      }
       const collision = labels.find(other => label.left < other.right && label.right > other.left && label.top < other.bottom && label.bottom > other.top);
       if (!collision) break;
       label.y = collision.top - 5;
     }
     labels.push(label);
   });
-  return { labels, average, avgY, y, top, bottom, x0, right, slot, center, step, floor, ceil };
+  return { labels, average, avgY, y, top, bottom, x0, right, slot, center, step, floor, ceil, bw };
 }
 
 // Where a bar's tooltip box starts when the chart is wider than the screen (narrow mode, see .chart-scroll in app.css): next to its own bar.
@@ -64,7 +72,7 @@ function drawChart(cols, sel, current, avg) {
   const width = 480, height = 248;
   const selected = cols.findIndex(col => !col.future && col.ym === sel);
   const chosen = cols.findIndex(col => col.ym === current);
-  const { labels, average, avgY, y, top, bottom, x0, right, slot, center, step, floor, ceil } =
+  const { labels, average, avgY, y, top, bottom, x0, right, slot, center, step, floor, ceil, bw } =
     chartLabels(cols, width, { selected, current: chosen, avg, avgLabel: tr('chart.avg') });
   const text = (x, y, value, cls, anchor = 'middle') => '<text x="' + x + '" y="' + y +
     '" class="' + cls + '" text-anchor="' + anchor + '">' + h(value) + '</text>';
@@ -75,7 +83,6 @@ function drawChart(cols, sel, current, avg) {
     grid += line(at, g === 0 ? 'gl base' : 'gl');
     if (g !== 0 && (avgY == null || Math.abs(at - avgY) >= 15)) grid += text(x0 - 6, at + 4, fmtAxis(value), 'ax', 'end');
   }
-  const bw = Math.min(46, slot * 0.72);
   const bars = cols.map((col, i) => {
     const cx = center(i), on = i === selected, at = y(col.total), zero = y(0);
     const amount = col.hasData ? approx(col) + fmtRep(col.total) : '—';
