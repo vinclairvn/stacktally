@@ -764,20 +764,47 @@ var core = (function () {
       ops.push({ op: 'delete', c: 'usageObs', id: o.id });
     });
   }
-  function reconcile(db, readings, { now, sourceId }) {
+  function reconcile(db, readings, { now, sourceId, assignedAccountId }) {
     var tm = parseT(now), ops = [], outcomes = [], pending = [];
     var source = (db.settings.sources || []).find(function (s) { return s.id === sourceId && s.on; });
-    var account = source && db.accounts.find(function (a) { return a.id === source.accountId && a.status !== 'closed'; });
-    var history = account && usageHistory(db, account.id);
+    var linked = source && db.accounts.find(function (a) { return a.id === source.accountId && a.status !== 'closed'; });
+    var candidates = linked && source.identity === null ?
+      db.accounts.filter(function (a) { return a.status !== 'closed' && a.providerId === linked.providerId; }) : [];
+    var histories = new Map();
+    function historyFor(a) {
+      if (!histories.has(a.id)) histories.set(a.id, usageHistory(db, a.id));
+      return histories.get(a.id);
+    }
+    function cycle(a) { return parseT(historyFor(a).current.get('week')?.w.resetsAt); }
     readings.forEach(function (r, i) {
       if (!Number.isFinite(tm) || !validReading(r, tm)) outcomes[i] = { code: 'invalid' };
-      else if (!account || source.adapter !== r.adapter) outcomes[i] = { code: 'unknown_account' };
-      else if (source.identity !== null && source.identity !== r.identity) outcomes[i] = { code: 'identity_changed', accountId: account.id };
+      else if (!linked || source.adapter !== r.adapter) outcomes[i] = { code: 'unknown_account' };
+      else if (source.identity !== null && source.identity !== r.identity) outcomes[i] = { code: 'identity_changed', accountId: linked.id };
       else pending.push({ r, i, at: parseT(r.observedAt) });
     });
     // Decisions see earlier operations in this batch, but outcomes follow the caller's order.
     var ids, added = [];
     pending.sort(function (a, b) { return a.at - b.at; }).forEach(function ({ r, i, at }) {
+      var account = linked;
+      if (source.identity === null) {
+        var reset = parseT(r.windows.find(function (w) { return w.key === 'week'; })?.resetsAt);
+        var matches = reset === null ? [] : candidates.filter(function (a) {
+          var known = cycle(a);
+          if (known === null) return false;
+          var delta = Math.abs(reset - known) % (7 * DAY);
+          return Math.min(delta, 7 * DAY - delta) <= 600000;
+        });
+        if (matches.length === 1) account = matches[0];
+        else if (matches.length || (reset === null ? candidates.length > 1 : cycle(linked) !== null)) {
+          var choices = matches.length ? matches : candidates;
+          account = choices.find(function (a) { return a.id === assignedAccountId; });
+          if (!account) {
+            outcomes[i] = { code: 'account_unsure', accountIds: choices.map(function (a) { return a.id; }) };
+            return;
+          }
+        }
+      }
+      var history = historyFor(account);
       var code = compareUsage(history, r, db.settings);
       // A replay of an already compacted day must not reinsert and immediately delete the same sample.
       if (r.adapter !== 'manual' && tm - at > USAGE_FULL_DAYS * DAY && (tm - at > 400 * DAY || db.usageObs.some(function (o) {

@@ -5,16 +5,42 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { core } from './core/index.js';
-import { defaultDataDir, ensureWorkspace, migrateLegacy, migrateChecked, readDb, applyAndWrite, paths, workspaceInfo, backupInfo, restoreBackup, replaceImport, langOf } from './server/store.js';
-import { checkUpdate } from './server/reminders.js';
-import { createServer, findRunning, requestControl, serverFile, validPort, DEFAULT_PORT, VERSION } from './server/server.js';
-import { ensurePrivateDir, readPrivateFile, safeStat, writePrivateFile } from './server/private-fs.js';
-import { addLogo, findLogo, slugOf } from './server/logos.js';
-import { buildDemo, demoDir, isDemoWorkspace, DemoError } from './demo.js';
-import { translator, fmtMoney, fmtError, fmtImportError, fmtWhy } from './i18n/cli.js';
+const argv = process.argv.slice(2);
+const wrapped = argv[0] === 'usage' && argv[1] === 'statusline' && argv.includes('--');
+// On the status line's hot path, load workspace code only after returning the user's output.
+const normal = specifier => wrapped ? {} : import(specifier);
+const { core } = await normal('./core/index.js');
+const { defaultDataDir, ensureWorkspace, migrateLegacy, migrateChecked, readDb, applyAndWrite, paths, workspaceInfo, backupInfo, restoreBackup, replaceImport, langOf } = await normal('./server/store.js');
+const { checkUpdate } = await normal('./server/reminders.js');
+const { createServer, findRunning, requestControl, serverFile, validPort, DEFAULT_PORT, VERSION } = await normal('./server/server.js');
+const { ensurePrivateDir, readPrivateFile, safeStat, writePrivateFile } = await normal('./server/private-fs.js');
+const { addLogo, findLogo, slugOf } = await normal('./server/logos.js');
+const { buildDemo, demoDir, isDemoWorkspace, DemoError } = await normal('./demo.js');
+const { translator, fmtMoney, fmtError, fmtImportError, fmtWhy } = await normal('./i18n/cli.js');
 
-const VALUE_FLAGS = ['data', 'port', 'by', 'ev', 'from', 'to', 'card', 'out', 'slug', 'file', 'color'];
+const VALUE_FLAGS = ['data', 'port', 'by', 'ev', 'from', 'to', 'card', 'out', 'slug', 'file', 'color', 'source', 'candidate', 'account', 'adapter'];
+
+async function statusLine() {
+  const { runStatusLine } = await import('./adapters/claude-code.js');
+  const split = argv.indexOf('--'), { flags } = parse(argv.slice(0, split));
+  const args = argv.slice(split + 1), sourceId = flags.source;
+  const powershell = process.platform === 'win32' && !process.env.MSYSTEM;
+  const quote = arg => "'" + arg.replaceAll("'", powershell ? "''" : "'\\''") + "'";
+  const command = args[0] === '--stacktally-command' ? JSON.parse(Buffer.from(args[1], 'base64url').toString()) ?? ''
+    : args.length === 1 ? args[0] : (powershell ? '& ' : '') + args.map(quote).join(' ');
+  const result = await runStatusLine({ command, input: fs.readFileSync(0), async onReading(reading) {
+    if (!sourceId || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(sourceId)) return;
+    const { defaultDataDir, paths } = await import('./server/store.js');
+    const { ensurePrivateDir, safeStat, writePrivateFile } = await import('./server/private-fs.js');
+    const p = paths(flags.data || defaultDataDir());
+    if (!safeStat(p.data)?.isFile() || !safeStat(p.state)?.isDirectory()) return;
+    const inbox = path.join(p.state, 'usage-inbox');
+    ensurePrivateDir(inbox);
+    writePrivateFile(path.join(inbox, sourceId + '.json'), JSON.stringify({ sourceId, reading }));
+  } });
+  process.stdout.write(result.stdout);
+  process.exitCode = result.exitCode ?? 1;
+}
 
 function parse(argv) {
   const out = { _: [], flags: {} };
@@ -176,7 +202,7 @@ async function main(argv) {
     return serve(dir, a, translator(langOf(dir)), 'demo');
   }
   if (cmd === 'import') return importJson(dir, rest[0], a.flags, translator(langOf(dir)), say);
-  const discovery = ['open', 'start', 'stop', 'status'].includes(cmd);
+  const discovery = ['open', 'start', 'stop', 'status', 'usage'].includes(cmd);
   if (!discovery) migrateLegacy(dir);
   let cur = 'USD'; // the report currency; set once the data is read
   const lang = langOf(dir, { discovery }), t = translator(lang), money = (n) => fmtMoney(lang, n, cur);
@@ -209,7 +235,9 @@ async function main(argv) {
     if (r.dry) return say({ ok: true, dry: true, file: r.file, revision: r.revision }, t('restoreDry', { name: r.name, rev: r.revision }));
     return say({ ok: true, file: r.file, revision: r.revision, newRevision: r.newRevision, saved: r.saved }, r.saved ? t('restoreDone', { name: r.name, rev: r.revision, newRev: r.newRevision, saved: r.saved }) : t('restoreDoneNoSaved', { name: r.name, rev: r.revision, newRev: r.newRevision }));
   }
+  if (cmd === 'usage' && !fs.existsSync(paths(dir).data)) migrateLegacy(dir);
   if (!fs.existsSync(paths(dir).data)) { console.error(t('noData', { dir })); process.exitCode = 2; return; }
+  if (cmd === 'usage') return usage(dir, rest, a.flags, t, say);
   const { db, ok, errors } = readDb(dir), now = Date.now();
   cur = core.reportCurrencyOf(db);
   if (core.COLLECTIONS.some((k) => !Array.isArray(db[k]))) { console.error([t('badShape')].concat(core.COLLECTIONS.filter((k) => !Array.isArray(db[k])).map((c) => t('notArray', { c }))).join('\n')); process.exitCode = 1; return; }
@@ -372,4 +400,75 @@ async function main(argv) {
   console.log(t('help')); process.exitCode = 2;
 }
 
-main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exitCode = 1; });
+async function usage(dir, [action, arg, account], flags, t, say) {
+  const { usageService } = await import('./server/usage.js');
+  const local = usageService(dir, { offline: true });
+  const call = async (name, body) => {
+    const response = await requestControl(dir, '/api/usage' + (name === 'status' ? '' : '/' + name), body);
+    if (!response) return local.request(name, body);
+    if (response.status !== 200) throw new Error(response.data.error, { cause: response.data.code });
+    return response.data;
+  };
+  try {
+    const server = await requestControl(dir, '/api/db');
+    const db = server ? core.migrate(JSON.parse(server.data.text)) : readDb(dir).db;
+    const baseRev = db.meta.revision;
+    if (!action) {
+      const now = Date.now();
+      const rows = db.accounts.filter(a => a.status !== 'closed').map(a => {
+        const status = core.usageStatus(db, a.id, now);
+        const windows = status.windows.map(w => {
+          const obs = db.usageObs.find(o => o.accountId === a.id && o._meta?.status !== 'superseded' &&
+            core.parseT(o.observedAt) === w.observedAt && (o.windows?.some(x => x.key === w.key) ||
+              (w.key === 'week' && o.resetWeekday != null)));
+          return { ...w, ageMinutes: Math.max(0, Math.floor((now - w.observedAt) / 60000)), source: obs?.source || 'manual' };
+        });
+        return { accountId: a.id, state: status.state, windows,
+          sources: (db.settings.sources || []).filter(s => s.accountId === a.id).map(s => s.id) };
+      }).filter(row => row.windows.length || row.sources.length);
+      return say(rows, rows.map(r => [r.accountId, r.state, ...r.sources, ...r.windows.map(w =>
+        t('usageWindow', { ...w, value: w.value ?? '—', reset: w.resetsAt == null ? '—' : new Date(w.resetsAt).toISOString() }))].join(' ')).join('\n') || t('usageEmpty'));
+    }
+    let out;
+    if (action === 'refresh') out = await call('refresh', { source: flags.source || arg });
+    else if (action === 'unlink') out = await call('unlink', { source: flags.source || arg, baseRev });
+    else if (action === 'link') {
+      const adapter = flags.adapter || arg, accountId = flags.account || account;
+      if (!db.accounts.some(a => a.id === accountId && a.status !== 'closed')) throw new Error('invalid_account');
+      let candidate;
+      if (adapter === 'codex') {
+        const { tools } = await call('status');
+        const tool = tools.find(a => a.adapter === adapter);
+        candidate = (flags.candidate ? tool.candidates.find(c => [c.name, c.id].includes(flags.candidate)) : tool.candidates[0])?.id;
+        if (!candidate) throw new Error('invalid_candidate');
+        console.error(t('usageCodexWrites'));
+      }
+      const preview = await call('preview', { adapter, candidate });
+      if (!preview.previewId) throw new Error(preview.code);
+      out = await call('link', { previewId: preview.previewId, accountId, baseRev });
+    } else if (action === 'statusline') {
+      const preview = () => call('statusline', { action: 'preview' });
+      if (flags.yes && arg !== 'preview') {
+        const change = () => call('statusline', { action: arg || 'install', confirm: 'install' });
+        try { out = await change(); }
+        catch (e) {
+          if ((e.cause || e.code) !== 'need_preview') throw e;
+          await preview();
+          out = await change();
+        }
+      } else out = await preview();
+      if (arg && arg !== 'preview' && arg !== out.action) throw new Error('invalid_command');
+      return say(out, t('usageCommand', { ...out, before: out.before ?? '—', after: out.after ?? '—' }));
+    } else throw new Error('invalid_command');
+    return say(out, (out.results || [out]).map(r => [r.source, r.code, r.accountId].filter(Boolean).join(' ')).join('\n') || t('usageEmpty'));
+  } catch (e) {
+    const reason = e.cause || e.code || e.message;
+    const code = /^[a-z_]+$/.test(reason) ? reason : 'unavailable';
+    const error = t('usageError', { code });
+    process.exitCode = 1;
+    say({ code, error }, error);
+  } finally { await local.close(); }
+}
+
+if (wrapped) statusLine().catch(() => { process.exitCode = 1; });
+else main(argv).catch((e) => { console.error(e.message); process.exitCode = 1; });

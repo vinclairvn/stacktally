@@ -73,13 +73,26 @@ test('public files and health issue no credentials, workspace data and custom lo
   assert.equal((await post(url, '/api/ops', {})).status, 401);
   const browser = { 'x-stacktally-auth': credential };
   assert.equal((await fetch(url + '/api/control', { headers: browser })).status, 401);
-  for (const route of ['/api/pair/new', '/api/shutdown']) assert.equal((await post(url, route, {}, browser)).status, 401);
+  assert.equal((await post(url, '/api/pair/new', {}, browser)).status, 401);
+  assert.equal((await post(url, '/api/shutdown', {}, browser)).status, 400);
   const info = await (await fetch(url + '/api/info', { headers: browser })).json();
   assert.deepEqual(info.workspaceLogos, ['visa']);
   assert.equal(await (await fetch(url + '/api/logos/visa.svg', { headers: browser })).text(), logo);
   fs.linkSync(path.join(ws.dir, 'logos', 'visa.svg'), path.join(ws.dir, 'other-name'));
   assert.equal((await fetch(url + '/api/logos/visa.svg', { headers: browser })).status, 404);
   assert.deepEqual((await (await fetch(url + '/api/info', { headers: browser })).json()).workspaceLogos, []);
+});
+
+test('browser shutdown requires pairing, the write header and explicit confirmation', async t => {
+  const server = await workspace(t).start(), { s, url } = server;
+  const { credential } = await (await exchange(url, await issue(server))).json();
+  const browser = { 'x-stacktally-auth': credential }, body = { confirm: 'stop' };
+  assert.equal((await post(url, '/api/shutdown', body)).status, 401);
+  assert.equal((await fetch(url + '/api/shutdown', { headers: browser, method: 'POST', body: JSON.stringify(body) })).status, 403);
+  assert.equal((await post(url, '/api/shutdown', { confirm: 'delete' }, browser)).status, 400);
+  const closed = new Promise(resolve => s.once('close', resolve));
+  assert.deepEqual(await (await post(url, '/api/shutdown', body, browser)).json(), { ok: true });
+  await closed;
 });
 
 test('exchange requires a live code and the write header, and has exactly one concurrent winner', async t => {

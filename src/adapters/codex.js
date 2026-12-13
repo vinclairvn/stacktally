@@ -58,7 +58,7 @@ function reading(result, expectedIdentity, { userId, display }) {
     observedAt: new Date().toISOString(), windows, allowed }, display };
 }
 
-export async function collect({ home, expectedIdentity, tool = resolveTool(id), timeout } = {}) {
+export async function collect({ home, expectedIdentity, tool = resolveTool(id), timeout, signal } = {}) {
   let step = 0;
   let before, limits;
   function protocol(message, send) {
@@ -88,7 +88,7 @@ export async function collect({ home, expectedIdentity, tool = resolveTool(id), 
     return reading(limits, expectedIdentity, before);
   }
   if (home != null && (typeof home !== 'string' || !home.trim())) return error('unavailable');
-  return run(tool, ['app-server'], { home: home && resolve(home), timeout, protocol });
+  return run(tool, ['app-server'], { home: home && resolve(home), timeout, protocol, signal });
 }
 
 export default { id, capabilities, detect, collect };

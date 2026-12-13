@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ensureWorkspace, workspaceRoot, pidAlive, langOf, readText, readDb, applyAndWrite, workspaceInfo, paths, tFor, StoreError, backupInfo, restoreBackup, replaceImport, wipeData, KEEP_BACKUPS, KEEP_DAYS, KEEP_WEEKS } from './store.js';
 import { translator } from '../i18n/cli.js';
 import { reminderService } from './reminders.js';
+import { usageService } from './usage.js';
 import { core } from '../core/index.js';
 import { findLogo, listLogos, validateSvg } from './logos.js';
 import { protectEntry, readPrivateFile, removePrivateFile, writePrivateFile } from './private-fs.js';
@@ -139,6 +140,7 @@ export function createServer(dir, opts = {}) {
   }
   let published = false;
   const reminders = reminderService(dir, VERSION, opts.reminders);
+  const usage = usageService(dir, opts.usage);
   let port = null;
   const okHost = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;
 
@@ -151,7 +153,7 @@ export function createServer(dir, opts = {}) {
       if (p.startsWith('/api/')) {
         if (p === '/api/health' && req.method === 'GET') return send(res, 200, { name: 'stacktally', proof: proof(token, url.searchParams.get('nonce') || '') });
         const control = same(req.headers['x-stacktally-token'], token);
-        const controlOnly = ['/api/control', '/api/pair/new', '/api/shutdown'].includes(p);
+        const controlOnly = ['/api/control', '/api/pair/new'].includes(p);
         const exchange = p === '/api/pair' && req.method === 'POST';
         if (!exchange && !control && (controlOnly || !same(req.headers['x-stacktally-auth'], browser))) return send(res, 401, { error: t('srvSession') });
         if (req.method !== 'GET' && req.headers['x-stacktally'] !== '1') return send(res, 403, { error: t('srvHeader') });
@@ -287,7 +289,31 @@ export function createServer(dir, opts = {}) {
             throw e;
           }
         }
-        if (p === '/api/shutdown' && req.method === 'POST') { send(res, 200, { ok: true }); setTimeout(() => server.close(), 50); return; }
+        const usageRoute = /^\/api\/usage\/(preview|link|refresh|unlink|pause|assign|statusline)$/.exec(p);
+        if ((p === '/api/usage' && req.method === 'GET') || (usageRoute && req.method === 'POST')) {
+          let body;
+          if (usageRoute) {
+            if (!/^application\/json\b/.test(req.headers['content-type'] || '')) return send(res, 415, { error: t('srvNeedJson') });
+            try { body = JSON.parse(await readBody(req, t, 8192)); }
+            catch (e) { return send(res, e.code === 'too_big' ? 413 : 400, { error: t('srvBadJson') }); }
+          }
+          try { return send(res, 200, await usage.request(usageRoute?.[1] || 'status', body)); }
+          catch (e) {
+            const code = e instanceof StoreError ? e.code : 'invalid';
+            const status = code === 'locked' ? 423 : ['conflict', 'need_preview', 'config_changed'].includes(code) ? 409 : 422;
+            return send(res, status, { code, error: t('usageError', { code }) });
+          }
+        }
+        if (p === '/api/shutdown' && req.method === 'POST') {
+          if (!control) {
+            let body;
+            try { body = JSON.parse(await readBody(req, t, 8192)); }
+            catch (e) { return send(res, e.code === 'too_big' ? 413 : 400, { error: t('srvBadJson') }); }
+            if (body?.confirm !== 'stop' || Object.keys(body).length !== 1) return send(res, 400, { error: t('srvStopConfirm') });
+          }
+          res.once('finish', () => server.close());
+          return send(res, 200, { ok: true });
+        }
         return send(res, 404, { error: t('srvNoRoute') });
       }
       if (req.method !== 'GET') return send(res, 405, t('srvReadOnly'));
@@ -333,6 +359,7 @@ export function createServer(dir, opts = {}) {
           return;
         }
         reminders.start();
+        usage.start();
         resolve(port);
       }
       server.once('error', onError);
@@ -341,6 +368,12 @@ export function createServer(dir, opts = {}) {
     };
     attempt();
   });
+  // Abort children before waiting for HTTP requests that are awaiting them.
+  const close = server.close.bind(server);
+  server.close = callback => {
+    const stopped = usage.close();
+    return close(callback && (error => stopped.then(() => callback(error))));
+  };
   server.on('close', () => {
     reminders.close();
     for (const [name, timer] of redirects) {

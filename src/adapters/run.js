@@ -58,23 +58,26 @@ async function terminate(child, options) {
   try { await execute(system('taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], options); } catch { child.kill(); }
 }
 
-export async function run(tool, args = [], { input = '', home, timeout = 15000, protocol, passthrough } = {}) {
+export async function run(tool, args = [], { input = '', home, timeout = 15000, protocol, passthrough, signal } = {}) {
   if (!tool) return { ok: false, code: 'not_installed' };
   if (!path.isAbsolute(tool.file)) return { ok: false, code: 'unavailable' };
   let cwd;
   try {
     if (!passthrough) cwd = await mkdtemp(path.join(tmpdir(), 'stacktally-run-'));
+    if (signal?.aborted) return { ok: false, code: 'cancelled' };
     const options = passthrough ? { windowsHide: true } : { cwd, env: environment(home), windowsHide: true };
     return await new Promise(resolve => {
       const child = spawn(tool.file, [...tool.args, ...args], {
-        ...options, windowsVerbatimArguments: tool.verbatim, detached: !windows, stdio: ['pipe', 'pipe', 'ignore'],
+        ...options, detached: !windows, stdio: ['pipe', 'pipe', 'ignore'],
       });
-      let done = false;
+      let done = false, drain;
       const timer = setTimeout(() => fail('timeout'), Math.min(timeout, 15000));
       async function finish(result) {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        clearTimeout(drain);
+        signal?.removeEventListener('abort', abort);
         child.stdin.end();
         child.stdout.destroy();
         // A status line command may leave its own background refresh running: that is the user's, so only a failed run is ended.
@@ -82,6 +85,8 @@ export async function run(tool, args = [], { input = '', home, timeout = 15000, 
         resolve(result);
       }
       const fail = code => finish({ ok: false, code });
+      const abort = () => fail('cancelled');
+      signal?.addEventListener('abort', abort, { once: true });
       const chunks = [];
       const decoder = new StringDecoder();
       let size = 0;
@@ -91,6 +96,7 @@ export async function run(tool, args = [], { input = '', home, timeout = 15000, 
       child.stdout.on('error', () => fail('unavailable'));
       child.stdout.on('data', chunk => {
         if (done) return;
+        drain?.refresh();
         size += chunk.length;
         if (size > 1024 * 1024) return fail('too_large');
         if (!protocol) return chunks.push(chunk);
@@ -105,9 +111,15 @@ export async function run(tool, args = [], { input = '', home, timeout = 15000, 
           } catch { fail('malformed'); }
         }
       });
-      child.on('close', exitCode => {
+      function completed(exitCode) {
         if (protocol) fail(pending ? 'malformed' : 'unavailable');
         else finish({ ok: true, stdout: Buffer.concat(chunks), exitCode });
+      }
+      child.on('close', completed);
+      // A background process can inherit PowerShell's pipe and delay close
+      // long after the shell exits. Allow pending output to drain first.
+      if (windows && passthrough) child.on('exit', code => {
+        if (!done) drain = setTimeout(() => completed(code), 100);
       });
       function send(message) { child.stdin.write(JSON.stringify(message) + '\n'); }
       if (protocol) protocol(null, send);
@@ -119,15 +131,45 @@ export async function run(tool, args = [], { input = '', home, timeout = 15000, 
   }
 }
 
-// Only the user's own status line is shell syntax, supplied by that user. It keeps the folder and environment it was started with.
-export function runCommand(command, input) {
-  const tool = windows ? { file: system('cmd.exe'), args: ['/d', '/s', '/c'], verbatim: true }
-    : { file: '/bin/sh', args: ['-c'] };
-  return run(tool, [windows ? '"' + command + '"' : command], { input, passthrough: true });
+// Git's launcher sets EXEPATH to its bin directory. Never search PATH for
+// bash.exe: Windows also ships a WSL launcher under that name.
+export function gitBash(env = process.env) {
+  const candidates = [env.CLAUDE_CODE_GIT_BASH_PATH, env.SHELL];
+  if (env.EXEPATH) candidates.push(path.join(env.EXEPATH, 'bash.exe'), path.join(env.EXEPATH, 'bin/bash.exe'));
+  for (const root of [env.ProgramFiles, env.ProgramW6432, env['ProgramFiles(x86)'], env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs')]) {
+    if (root) candidates.push(path.join(root, 'Git/bin/bash.exe'));
+  }
+  for (const candidate of candidates) {
+    if (!candidate || !/^[a-z]:[\\/]/i.test(candidate) || !/[\\/]bash(?:\.exe)?$/i.test(candidate)) continue;
+    try {
+      const file = realpathSync.native(/\.exe$/i.test(candidate) ? candidate : candidate + '.exe');
+      if (/[\\/](?:system32|sysnative|syswow64)[\\/]/i.test(file) || !statSync(file).isFile()) continue;
+      return file;
+    } catch { /* Try the next Git location. */ }
+  }
+  return null;
 }
 
-export async function detect(name, minimum, { tool = resolveTool(name) } = {}) {
-  const result = await run(tool, ['--version']);
+// Only the user's own status line is shell syntax. Keep its cwd, stdin and environment.
+export async function runCommand(command, input) {
+  if (command === '') return { ok: true, stdout: Buffer.alloc(0), exitCode: 0 };
+  const options = { input, passthrough: true };
+  if (!windows) return run({ file: '/bin/sh', args: ['-c'] }, [command], options);
+  if (process.env.MSYSTEM) {
+    const file = gitBash();
+    return run(file && { file, args: ['-c'] }, [command], options);
+  }
+  // Let native commands inherit the original pipe. Piping $input through
+  // PowerShell would transcode it and add line endings.
+  const utf8 = '[Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)';
+  const invoke = /^\s*"[a-z]:[\\/][^"]+\.exe"\s/i.test(command) ? '& ' + command : command;
+  const script = utf8 + '\n' + invoke + '\nif ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1';
+  return run({ file: system('WindowsPowerShell/v1.0/powershell.exe'), args: ['-NoProfile', '-NonInteractive', '-Command'] },
+    [script], options);
+}
+
+export async function detect(name, minimum, { tool = resolveTool(name), signal } = {}) {
+  const result = await run(tool, ['--version'], { signal });
   const version = result.ok && result.exitCode === 0
     ? result.stdout.toString().match(/\b\d+\.\d+\.\d+\b/)?.[0] ?? null : null;
   const parts = version?.split('.').map(Number);

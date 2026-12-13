@@ -21,6 +21,7 @@ Usage: stacktally [command] [--data <folder>] [--json]
   apply <ops.json> [--dry] [--by name]    write changes (a backup is taken first)
   find <text>                 search records
   summary                     Claude usage, charges in the next 30 days, this month, risks
+  usage [refresh|link|unlink|statusline]   show quotas or manage local collectors
   risks                       places where losing one thing breaks many
   import-csv <profile> <file.csv> [--ev id] [--dry]    import a bank statement
   import <file.json> [--wallos] [--replace] [--dry]    import a stacktally or Wallos export
@@ -167,6 +168,15 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   srvNeedRev: 'baseRev is missing (an integer, 0 or more): every write must say which revision it is based on.',
   srvNoRoute: 'No such route.',
   srvNeedConfirm: 'This deletes all data. Send confirm: "delete" to go ahead.',
+  srvStopConfirm: 'Confirm that you want to stop this server.',
+  usageCodexWrites: 'Your Codex contacts OpenAI with your login to read quota limits. It may update login state, local databases, logs and session metadata in its home folder.',
+  usageClaudeWrites: 'The wrapper saves quota windows locally. Your own status line command still runs.',
+  usageWindow: '{key} {value}%   resets {reset}   {ageMinutes} min ago   {source}',
+  usageEmpty: 'No usage to show.',
+  usageCommand: '{action}\nBefore  {before}\nAfter   {after}',
+  usageError: 'Could not complete the usage request ({code}).',
+  usageTemporaryInstall: 'To link the Claude Code status line, run Stacktally from the downloaded ZIP or a clone of the repository ({code}).',
+  usageNodePath: 'Put the Node.js installation running Stacktally first on PATH before linking the Claude Code status line ({code}).',
   srvNoBackup: 'There is no backup with that name.',
   srvReadOnly: 'Read-only.',
   srvNotFound: 'Not found.',
@@ -411,6 +421,7 @@ Dùng:  stacktally [lệnh] [--data <thư mục>] [--json]
   apply <ops.json> [--dry] [--by tên]    ghi thay đổi (tự sao lưu)
   find <chữ>                  tìm bản ghi
   summary                     tóm tắt: Claude, sắp trừ 30 ngày, tiền tháng này, rủi ro
+  usage [refresh|link|unlink|statusline]   xem hạn mức hoặc quản lý nguồn dữ liệu trên máy
   risks                       chỗ nào mất một thứ là hỏng nhiều thứ
   import-csv <profile> <file.csv> [--ev id] [--dry]    nhập sao kê ngân hàng
   import <file.json> [--wallos] [--replace] [--dry]    nhập bản xuất của stacktally hoặc Wallos
@@ -549,6 +560,15 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   srvNeedRev: 'Thiếu baseRev (số nguyên từ 0 trở lên): mỗi lần ghi phải nói rõ nó dựa trên lần lưu nào.',
   srvNoRoute: 'Không có đường này.',
   srvNeedConfirm: 'Việc này xóa toàn bộ dữ liệu. Gửi confirm: "delete" để tiếp tục.',
+  srvStopConfirm: 'Hãy xác nhận bạn muốn tắt máy chủ này.',
+  usageCodexWrites: 'Codex dùng phiên đăng nhập của bạn để hỏi OpenAI về hạn mức. Codex có thể cập nhật trạng thái đăng nhập, cơ sở dữ liệu, nhật ký và thông tin phiên trong thư mục của mình.',
+  usageClaudeWrites: 'Lệnh mới lưu mức sử dụng theo từng khoảng thời gian trên máy. Lệnh hiển thị trạng thái của bạn vẫn chạy.',
+  usageWindow: '{key} {value}%   đặt lại lúc {reset}   {ageMinutes} phút trước   {source}',
+  usageEmpty: 'Chưa có dữ liệu sử dụng.',
+  usageCommand: '{action}\nTrước  {before}\nSau    {after}',
+  usageError: 'Không thể xử lý yêu cầu về hạn mức ({code}).',
+  usageTemporaryInstall: 'Để liên kết dòng trạng thái của Claude Code, hãy chạy Stacktally từ tệp ZIP đã tải về hoặc bản sao kho mã tạo bằng git clone ({code}).',
+  usageNodePath: 'Hãy đặt thư mục Node.js đang chạy Stacktally lên đầu PATH trước khi liên kết dòng trạng thái của Claude Code ({code}).',
   srvNoBackup: 'Không có bản sao lưu nào có tên này.',
   srvReadOnly: 'Chỉ đọc.',
   srvNotFound: 'Không tìm thấy.',
@@ -790,7 +810,11 @@ const fill = (s, p) => String(s).replace(/\{(\w+)\}/g, (m, k) => (p && p[k] != n
 // translator('vi')('noData', { dir }) -> string
 export function translator(lang) {
   const table = MESSAGES[lang] || en;
-  return (key, params) => fill(table[key] != null ? table[key] : en[key] != null ? en[key] : key, params);
+  return (key, params) => {
+    if (key === 'usageError' && params?.code === 'temporary_install') key = 'usageTemporaryInstall';
+    if (key === 'usageError' && params?.code === 'node_not_on_path') key = 'usageNodePath';
+    return fill(table[key] != null ? table[key] : en[key] != null ? en[key] : key, params);
+  };
 }
 
 // One place for money in CLI output: the same formatter as the web UI (core.formatMoney). The locale follows the language; cur = report currency.

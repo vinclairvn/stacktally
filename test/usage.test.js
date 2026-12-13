@@ -1,0 +1,316 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { core } from '../src/core/index.js';
+import { createServer, requestControl } from '../src/server/server.js';
+import { usageService } from '../src/server/usage.js';
+import { acquireLock, releaseLock, ensureWorkspace, applyAndWrite, readDb } from '../src/server/store.js';
+import { claudeCode } from '../src/adapters/index.js';
+
+const fixture = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));
+const cli = fileURLToPath(new URL('../bin/stacktally.js', import.meta.url));
+const tool = mode => ({ file: process.execPath, args: [fixture, mode] });
+const exec = promisify(execFile);
+const accounts = ['acct_a', 'acct_b', 'acct_c'];
+const seed = [{ op: 'upsert', c: 'providers', id: 'prov_ai', set: { name: 'Demo', kind: 'ai' } },
+  ...accounts.map(id => ({ op: 'upsert', c: 'accounts', id, set: { providerId: 'prov_ai' } }))];
+const payload = reset => JSON.stringify({ session_id: 'ignored', rate_limits: { seven_day: { used_percentage: 30, resets_at: reset } } });
+const close = server => new Promise(resolve => server.close(resolve));
+
+function workspace(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-usage-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const p = ensureWorkspace(dir);
+  applyAndWrite(dir, seed, 'test', 0);
+  const home = path.join(dir, 'home'), codexHome = path.join(home, '.codex');
+  fs.mkdirSync(codexHome, { recursive: true });
+  fs.mkdirSync(path.join(home, '.codex-work'));
+  fs.mkdirSync(path.join(home, '.codexother'));
+  const configFile = path.join(home, 'settings.json');
+  const options = { home, codexHome, configFile, tools: { codex: tool('multi'), 'claude-code': null } };
+  const env = { ...process.env, USERPROFILE: home, HOME: home, LOCALAPPDATA: home, CODEX_HOME: codexHome };
+  const run = async (...args) => JSON.parse((await exec(process.execPath, [cli, 'usage', ...args, '--json', '--data', dir], { env })).stdout);
+  return { ...p, options, env, run, configFile, db: () => readDb(dir).db };
+}
+
+test('three open accounts use the newest weekly mark, including typed resets and seven-day wraparound', () => {
+  const db = core.applyOps(core.emptyDb(), seed, 'test').db;
+  const now = Date.UTC(2026, 1, 1);
+  db.settings.sources = [{ id: 'src', accountId: accounts[0], adapter: 'claude-code', on: true, identity: null, linkedAt: new Date(now).toISOString() }];
+  const read = (reset, at = now) => ({ ...claudeCode.collect({ input: payload(reset / 1000) }).reading, observedAt: new Date(at).toISOString() });
+  const plan = (r, assignedAccountId) => core.reconcile(db, [r], { now, sourceId: 'src', assignedAccountId });
+  db.usageObs.push({ id: 'uo_typed', accountId: accounts[1], observedAt: new Date(now - core.DAY).toISOString(),
+    resetWeekday: 3, resetTime: '14:00', weekPct: 10 });
+  const typed = core.usageStatus(db, accounts[1], now).resetAt;
+  assert.equal(plan(read(typed + 7 * core.DAY - 600000)).ops[0].set.accountId, accounts[1]);
+  assert.equal(plan(read(typed + 601000)).ops[0].set.accountId, accounts[0]);
+  const rows = [read(typed + core.DAY, now - 1000), read(typed + 2 * core.DAY)];
+  const batch = core.reconcile(db, rows, { now, sourceId: 'src' });
+  assert.deepEqual(batch.outcomes[1], { code: 'account_unsure', accountIds: accounts });
+  db.usageObs.push({ ...batch.ops[0].set, id: 'uo_a' });
+  assert.equal(plan(rows[1]).ops.length, 0);
+  assert.equal(plan(rows[1], accounts[2]).ops[0].set.accountId, accounts[2]);
+  const short = read(typed);
+  Object.assign(short.windows[0], { key: '5h', minutes: 300 });
+  assert.deepEqual(plan(short).outcomes[0], { code: 'account_unsure', accountIds: accounts });
+  db.usageObs.push({ ...batch.ops[0].set, id: 'uo_c', accountId: accounts[2] });
+  assert.deepEqual(plan(rows[0]).outcomes[0].accountIds, [accounts[0], accounts[2]]);
+  db.accounts[2].status = 'closed';
+  assert.equal(plan(rows[0]).outcomes[0].accountId, accounts[0]);
+});
+
+test('paired usage API, two homes, duplicate refresh, CLI, restart, switched identity and deletion', async t => {
+  const { dir, options, state, db, run } = workspace(t);
+  let server;
+  const start = async () => {
+    server = createServer(dir, { usage: options });
+    return 'http://127.0.0.1:' + await server.start(0);
+  };
+  const url = await start();
+  t.after(async () => { if (server.listening) await close(server); });
+  const call = (action, body) => requestControl(dir, '/api/usage' + (action ? '/' + action : ''), body);
+  const post = (body, auth) => fetch(url + '/api/usage/preview', { method: 'POST', body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', 'x-stacktally': '1', ...auth } });
+  assert.equal((await fetch(url + '/api/usage')).status, 401);
+  assert.equal((await post({})).status, 401);
+  const { code } = (await requestControl(dir, '/api/pair/new', {})).data;
+  const pair = await fetch(url + '/api/pair', { method: 'POST', body: JSON.stringify({ code }), headers: { 'x-stacktally': '1' } });
+  const headers = { 'x-stacktally-auth': (await pair.json()).credential };
+  const info = await (await fetch(url + '/api/usage', { headers })).json();
+  const [{ candidates }] = info.tools;
+  assert.deepEqual(candidates.map(c => c.name), ['.codex', '.codex-work']);
+  assert.equal(JSON.stringify(info).includes(JSON.stringify(options.home)), false);
+  assert.equal((await post({ candidate: 'x'.repeat(8192) }, headers)).status, 413);
+  const invented = await post({ adapter: 'codex', candidate: options.home }, headers);
+  assert.equal(invented.status, 422);
+  assert.equal((await invented.text()).includes('home'), false);
+  const preview = await (await post({ adapter: 'codex', candidate: candidates[1].id }, headers)).json();
+  assert.equal(preview.display.plan, 'plus');
+  assert.equal(fs.existsSync(path.join(state, 'usage.json')), false);
+  assert.equal((await call('link', { previewId: preview.previewId, accountId: accounts[0], baseRev: 0 })).status, 409);
+  const linked = await call('link', { previewId: preview.previewId, accountId: accounts[0], baseRev: 1 });
+  assert.equal(linked.status, 200, JSON.stringify(linked.data));
+  const { source, rev } = linked.data;
+  assert.equal(rev, 2);
+  const sidecar = () => fs.readFileSync(path.join(state, 'usage.json'), 'utf8');
+  assert.equal(JSON.parse(sidecar())[source].home, path.join(options.home, '.codex-work'));
+  assert.doesNotMatch(sidecar() + JSON.stringify(db()), /fake@example|plus/);
+  assert.doesNotMatch(JSON.stringify(db()), /codex-work|checkedAt/);
+  for (let i = 0; i < 2; i++) assert.equal((await call('refresh', { source })).data.results[0].code, 'duplicate');
+  assert.equal(db().usageObs.length, 1);
+  assert.equal(db().meta.revision, rev);
+  assert.equal((await run())[0].windows.length, 4);
+  await close(server);
+  await start();
+  assert.equal((await call()).data.sources[0].code, 'duplicate');
+  options.tools.codex = tool('missing');
+  assert.equal((await run('refresh', '--source', source)).results[0].code, 'identity_changed');
+  assert.equal(db().usageObs.length, 1);
+  assert.equal((await call('pause', { source, on: false, baseRev: rev })).status, 200);
+  assert.deepEqual((await call('refresh', {})).data.results, []);
+  await call('pause', { source, on: true, baseRev: rev + 1 });
+  applyAndWrite(dir, [{ op: 'delete', c: 'usageObs', id: db().usageObs[0].id },
+    { op: 'delete', c: 'accounts', id: accounts[0] }], 'test', rev + 2);
+  assert.equal((await call('refresh', { source })).status, 422);
+  assert.deepEqual(db().settings.sources, []);
+});
+
+test('shared collection retries a revision race once, then backs off after three failures', async t => {
+  const { dir, options, db } = workspace(t);
+  let now = Date.now(), attempts = 0;
+  options.now = () => now;
+  options.write = (dir, ops, by, rev) => {
+    if (ops[0].c === 'usageObs' && ++attempts === 1) applyAndWrite(dir, [{ op: 'setting', key: 'lang', value: 'vi' }], 'test', rev);
+    return applyAndWrite(dir, ops, by, rev);
+  };
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  const candidate = svc.candidates()[0].id;
+  const preview = await svc.preview('codex', candidate);
+  now += 300001;
+  assert.throws(() => svc.link(preview.previewId, accounts[0], 1), { code: 'expired_preview' });
+  now = Date.now();
+  const { source } = svc.link((await svc.preview('codex', candidate)).previewId, accounts[0], 1);
+  options.tools.codex = tool('over');
+  const [first, second] = await Promise.all([svc.refresh(source), svc.refresh(source)]);
+  assert.equal(first[0].code, 'newer');
+  assert.equal(first[0], second[0]);
+  assert.equal(attempts, 2);
+  assert.equal(db().settings.lang, 'vi');
+  // The previous collection finished partway through the server's poll interval.
+  now += 899500;
+  assert.equal((await svc.tick())[0].code, 'duplicate');
+  options.tools.codex = tool('out');
+  for (let n = 0; n < 3; n++) {
+    now += 900000;
+    assert.equal((await svc.tick())[0].code, 'logged_out');
+  }
+  now += 900000;
+  assert.deepEqual(await svc.tick(), []);
+  now += 2700000;
+  assert.equal((await svc.tick())[0].code, 'logged_out');
+  const changed = { ...db().settings.sources[0], accountId: accounts[1] };
+  applyAndWrite(dir, core.linkSourceOps(db(), changed), 'test', db().meta.revision);
+  assert.equal((await svc.refresh(source))[0].code, 'unlinked');
+  await svc.request('unlink', { source, baseRev: db().meta.revision });
+  assert.deepEqual(await svc.tick(), []);
+});
+
+test('server shutdown interrupts a hanging collector before the adapter timeout', async t => {
+  const { dir, options } = workspace(t);
+  const server = createServer(dir, { usage: options });
+  await server.start(0);
+  t.after(async () => { if (server.listening) await close(server); });
+  const call = (route, body) => requestControl(dir, '/api/usage' + route, body);
+  const candidate = (await call('')).data.tools[0].candidates[0].id;
+  const { previewId } = (await call('/preview', { adapter: 'codex', candidate })).data;
+  const { source } = (await call('/link', { previewId, accountId: accounts[0], baseRev: 1 })).data;
+  options.tools.codex = tool('hang');
+  const job = call('/refresh', { source });
+  await new Promise(resolve => setTimeout(resolve, 500));
+  const start = Date.now();
+  const closed = new Promise(resolve => server.once('close', resolve));
+  assert.equal((await requestControl(dir, '/api/shutdown', {})).status, 200);
+  assert.equal((await job).data.results[0].code, 'cancelled');
+  await closed;
+  assert.ok(Date.now() - start < 10000);
+});
+
+function wrapper(dir, env, source, input, installed) {
+  const args = [cli, 'usage', 'statusline', '--source', source, '--data', dir, '--', process.execPath, fixture, 'echo'];
+  return new Promise((resolve, reject) => {
+    const powershell = installed && process.platform === 'win32';
+    const child = powershell ? spawn(path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-Command', installed], { env: { ...env, MSYSTEM: '' } })
+      : installed ? spawn('/bin/sh', ['-c', installed], { env }) : spawn(process.execPath, args, { env });
+    const stdout = [], stderr = [];
+    child.on('error', reject);
+    child.stdout.on('data', chunk => stdout.push(chunk));
+    child.stderr.on('data', chunk => stderr.push(chunk));
+    child.on('close', code => resolve({ code, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString() }));
+    child.stdin.end(input);
+  });
+}
+
+test('status line preserves output and exit with no workspace or a held lock, inbox attribution and assignment', async t => {
+  const { dir, state, lock, options, env, run, db } = workspace(t);
+  const input = payload(1900000000), expected = { code: 7, stdout: input, stderr: '' };
+  const missing = path.join(dir, 'missing');
+  assert.deepEqual(await wrapper(missing, env, 'src_a', input), expected);
+  assert.equal(fs.existsSync(missing), false);
+  const { source } = await run('link', 'claude-code', accounts[0]);
+  const token = acquireLock(lock);
+  try { assert.deepEqual(await wrapper(dir, env, source, input), expected); }
+  finally { releaseLock(lock, token); }
+  const inbox = path.join(state, 'usage-inbox', source + '.json');
+  const original = fs.readFileSync(inbox, 'utf8');
+  assert.doesNotMatch(original, /session_id|ignored/);
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  for (const data of ['broken', JSON.stringify({ ...JSON.parse(original), sourceId: 'other' }),
+    JSON.stringify({ sourceId: source, reading: { ...JSON.parse(original).reading, raw: 'extra' } })]) {
+    fs.writeFileSync(inbox, data);
+    assert.equal((await svc.refresh(source))[0].code, 'invalid');
+    assert.equal(db().usageObs.length, 0);
+  }
+  fs.writeFileSync(inbox, original);
+  assert.equal((await svc.tick())[0].accountId, accounts[0]);
+  assert.equal(db().usageObs.length, 1);
+  const changed = payload(1900003600);
+  await wrapper(dir, env, source, input);
+  await wrapper(dir, env, source, changed);
+  assert.equal((await run('refresh')).results[0].code, 'account_unsure');
+  assert.equal((await svc.refresh())[0].code, 'account_unsure');
+  assert.equal(db().usageObs.length, 1);
+  const { unsure: [question] } = await svc.status();
+  assert.deepEqual(question.accountIds, accounts);
+  assert.throws(() => svc.assign(question.id, 'missing', db().meta.revision), { code: 'invalid_account' });
+  assert.equal(svc.assign(question.id, accounts[1], db().meta.revision).accountId, accounts[1]);
+  assert.equal(db().usageObs.length, 2);
+  await wrapper(dir, env, source, changed);
+  assert.equal((await svc.refresh())[0].accountId, accounts[1]);
+  assert.deepEqual((await svc.status()).unsure, []);
+  await run('unlink', source);
+  assert.deepEqual(db().settings.sources, []);
+});
+
+test('offline link creates missing settings only after confirmation and collects without a visible line', async t => {
+  const { options, dir, run, env, state } = workspace(t);
+  const folder = path.join(options.home, '.claude'), file = path.join(folder, 'settings.json');
+  fs.mkdirSync(folder);
+  const { source } = await run('link', 'claude-code', accounts[0]);
+  const preview = await run('statusline', 'preview');
+  assert.equal(preview.before, null);
+  assert.equal(fs.existsSync(file), false);
+  assert.deepEqual(await run('statusline', 'install', '--yes'), preview);
+  const input = payload(1900000000);
+  assert.deepEqual(await wrapper(dir, env, source, input, preview.after), { code: 0, stdout: '', stderr: '' });
+  const inbox = fs.readFileSync(path.join(state, 'usage-inbox', source + '.json'), 'utf8');
+  assert.doesNotMatch(inbox, /session_id|ignored/);
+  assert.equal(JSON.parse(inbox).reading.windows[0].value, 30);
+  assert.equal((await run('statusline', 'remove', '--yes')).after, null);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{}');
+});
+
+test('Claude settings require preview and confirmation, reject stale or invalid JSON, restore exact bytes', async t => {
+  const { dir, configFile, state, env, options, run } = workspace(t);
+  const { source } = await run('link', 'claude-code', accounts[0]);
+  const command = '"' + process.execPath + '" "' + fixture + '" echo';
+  const original = '{ "nested": {"command": "other"},\r\n "statusLine" : {"type":"command", "command" : ' +
+    JSON.stringify(command).replace('echo', '\\u0065cho') + ', "padding": 1} }\r\n';
+  fs.writeFileSync(configFile, original);
+  const server = createServer(dir, { usage: options });
+  await server.start(0);
+  try {
+    const edit = (action, confirm) => requestControl(dir, '/api/usage/statusline', { action, confirm });
+    assert.equal((await edit('install', 'install')).status, 409);
+    assert.equal((await edit('preview')).data.before, command);
+    assert.equal((await edit('install')).status, 422);
+    fs.writeFileSync(configFile, original + ' ');
+    assert.equal((await edit('install', 'install')).status, 409);
+    await assert.rejects(run('statusline', 'install', '--yes'), e => e.stdout.includes('config_changed'));
+    assert.equal(fs.readFileSync(configFile, 'utf8'), original + ' ');
+    fs.writeFileSync(configFile, '{broken');
+    assert.equal((await edit('preview')).status, 422);
+    fs.writeFileSync(configFile, original);
+    const preview = await run('statusline', 'install');
+    assert.equal(fs.readFileSync(configFile, 'utf8'), original);
+    const installed = await run('statusline', 'install', '--yes');
+    assert.deepEqual(installed, preview);
+    const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    assert.equal(config.statusLine.command, installed.after);
+    assert.equal(config.statusLine.padding, 1);
+    assert.equal(config.nested.command, 'other');
+    const input = payload(1900000000);
+    assert.deepEqual(await wrapper(dir, env, source, input, installed.after), { code: 7, stdout: input, stderr: '' });
+    assert.ok(fs.existsSync(path.join(state, 'usage-inbox', source + '.json')));
+    const copies = fs.readdirSync(options.home).filter(name => name.startsWith('settings.json.stacktally-'));
+    assert.equal(copies.length, 1);
+    assert.equal(fs.readFileSync(path.join(options.home, copies[0]), 'utf8'), original);
+    assert.equal((await run('statusline', 'remove', '--yes')).after, command);
+    assert.deepEqual(fs.readFileSync(configFile), Buffer.from(original));
+  } finally { await close(server); }
+});
+
+test('offline CLI checks the settings digest from an earlier preview without persisting command text', async t => {
+  const { options, run, state } = workspace(t);
+  const folder = path.join(options.home, '.claude'), file = path.join(folder, 'settings.json');
+  fs.mkdirSync(folder);
+  const original = JSON.stringify({ statusLine: { command: 'echo fictional' } });
+  fs.writeFileSync(file, original);
+  await run('link', 'claude-code', accounts[0]);
+  await run('statusline', 'preview');
+  assert.doesNotMatch(fs.readFileSync(path.join(state, 'usage.json'), 'utf8'), /fictional/);
+  fs.writeFileSync(file, original + ' ');
+  await assert.rejects(run('statusline', 'install', '--yes'), e => e.stdout.includes('config_changed'));
+  assert.equal(fs.readFileSync(file, 'utf8'), original + ' ');
+  await run('statusline', 'preview');
+  await run('statusline', 'install', '--yes');
+  await run('statusline', 'remove', '--yes');
+  assert.equal(fs.readFileSync(file, 'utf8'), original + ' ');
+});

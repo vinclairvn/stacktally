@@ -19,6 +19,8 @@ Everything below is off until you turn it on in Settings or run the command your
 | Webhook reminder | Settings → reminders, with an HTTPS URL you enter | JSON with `title`, `body`, `at`, `kind` only | The webhook URL you entered |
 | Update check | Settings → enable update checks | A GET with User-Agent `stacktally/<version>`. No workspace data. | `api.github.com` (stacktally releases) |
 | Logo download | You run `stacktally logo add` | A GET for the logo you name | `cdn.jsdelivr.net` or `thesvg.org` only |
+| Codex quota | Preview a Codex home or enable a linked source | Stacktally starts your own Codex. Codex contacts OpenAI with your login to read account and rate limits. Codex may update login state, local databases, logs and session metadata in that home. | OpenAI |
+| Claude Code quota | Confirm the status line link | No network request from Stacktally. It reads only the quota numbers Claude Code supplies to the status line. After confirmation it changes only the `statusLine` entry and keeps a private copy of any existing settings file. Your own command still receives its original input. | Your computer |
 
 Reminder titles leave out account emails and card numbers. The saved ntfy and webhook URLs can contain a secret token: Settings shows them masked, and failed deliveries never print the URL. Request details are in [docs/architecture.md](https://github.com/vinclairvn/stacktally/blob/main/docs/architecture.md#reminders-and-outbound-requests).
 

@@ -73,6 +73,8 @@ References (`providerId`, `accountId`, `paymentMethodId`, `projectIds`, and so o
 
 `linkSourceOps(db, source)` adds or replaces a link by ID. Supply a UTC `linkedAt` and an existing account. The link defaults to on. `unlinkSourceOps(db, sourceId)` removes it. Both return setting operations.
 
+For a null identity, the core compares the weekly reset with the newest weekly observation of each open account at the linked provider. Typed weekdays and times count too. A single match within ten minutes modulo seven days wins. With no match, the linked account can take a first cycle. Without a usable weekly reset, only a sole open account can take the reading automatically. Otherwise `account_unsure` lists the matches or all candidates and produces no operations. An explicit `assignedAccountId` can resolve that choice. Future readings can use the newly observed cycle.
+
 `reconcile(db, readings, { now, sourceId })` takes a clock in milliseconds and readings for one link. Each reading has `v: 1`, `kind: 'usage'`, an `adapter` of `codex`, `claude-code` or `manual`, an `identity` or null, UTC `observedAt`, `windows` and a boolean or null `allowed`. A known identity must match. Times over five minutes ahead, unknown fields and duplicate window keys are invalid.
 
 - Each window has a `key` of `5h`, `week` or `m<minutes>`, optionally prefixed with a bucket and a colon. It holds an optional `model`, `unit: 'percent'`, numeric `value` from 0 through 100, `minutes` and UTC `resetsAt`. Duration and reset may be null. Missing windows retain their own last observation.

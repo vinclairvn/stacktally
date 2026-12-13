@@ -97,7 +97,22 @@ The core [reconciles usage readings](data-model.md#usage-readings-schema-2) in m
 | `GET /api/backups` | The backup list, newest first (`file`, `at`, `revision`, `bytes`), and the keep numbers (last 30, daily 14 days, weekly 8 weeks) |
 | `POST /api/restore` | Body `{ file, baseRev }`, a name from the backup list (anything else is 404). Checks the confirmed revision under the write lock (409 on mismatch), flushes a safety copy, then restores at a higher revision |
 | `POST /api/wipe` | Body `{ confirm: "delete", baseRev }` (400 without it). Checks the confirmed revision under the write lock (409 on mismatch), flushes a safety copy, then writes an empty workspace at the next revision and keeps `settings.lang` |
-| `POST /api/shutdown` | Stop the server with the CLI control credential |
+| `GET /api/usage` | Tool versions, capabilities, candidate names and IDs, linked sources, local check results and pending account choices |
+| `POST /api/usage/preview` | Pass `{ adapter, candidate }` for Codex or `{ adapter: "claude-code" }`. Returns `{ previewId, display, windows, code }`. |
+| `POST /api/usage/link` | Pass `{ previewId, accountId, baseRev }` to save the link and any initial reading together. |
+| `POST /api/usage/refresh` | Pass `{}` for all active links or `{ source }` for one. Returns `{ results }`. |
+| `POST /api/usage/unlink`, `POST /api/usage/pause` | Both take `{ source, baseRev }`. Pause also takes `on`, false to pause and true to resume. |
+| `POST /api/usage/assign` | Pass `{ unsure, accountId, baseRev }` for a pending reading. |
+| `POST /api/usage/statusline` | Preview with `{ action: "preview" }`. Send the returned action (`install` or `remove`) with `confirm: "install"` to apply. |
+| `POST /api/shutdown` | Stop with the CLI credential, or with a paired browser and `{ confirm: "stop" }`. The response goes out before the server drains active requests. |
+
+Usage requests accept JSON up to 8 KiB. The server lists Codex home names without opening their contents. Only server-issued candidate IDs select a home. A preview runs the user's Codex, which contacts OpenAI using its own login. Email and plan are returned once for display. Only the normalized reading and selected home wait in memory for five minutes. Claude Code pushes readings, so its preview reports `waiting`.
+
+The private `.stacktally/usage.json` holds local home selections, link fingerprints, check times, result codes and failure counts. Offline status line previews also keep a digest here to detect changes between CLI invocations. A database without the matching local link cannot start a collector. The server checks enabled sources at startup and every 15 minutes. It skips recent Codex checks on restart and backs off to hourly after three consecutive Codex failures. Each tick still accepts new Claude inbox files. Concurrent requests share a collection. A revision race triggers one reconciliation against fresh data. Closing the server aborts running tools.
+
+The status line sends the original input to the user's own command and atomically publishes only the source ID and normalized reading in `.stacktally/usage-inbox/`. The server checks the source and reading before applying it. Ambiguous readings wait in server memory for assignment. On Windows, `MSYSTEM` selects Git Bash by absolute path. Otherwise the wrapper uses Windows PowerShell without profiles or interactive prompts. The wrapper passes raw stdin to the shell and forwards stdout and exit status.
+
+After confirmation, Stacktally keeps a private sibling copy of existing Claude settings and replaces just the command token. The wrapper stores that token in base64url so removal can restore the original JSON escapes. A missing entry uses a separate `null` marker and a silent command. Removal deletes just the added entry. A missing settings file starts as `{}` and is created exclusively in the existing Claude folder. The preview digest distinguishes a missing file from an existing empty object.
 
 Static routes (GET only; anything else gets 405):
 

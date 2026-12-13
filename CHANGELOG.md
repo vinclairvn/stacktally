@@ -5,6 +5,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ## [Unreleased]
 
 ### Added
+- Link a local Codex or Claude Code account with `stacktally usage`. The server refreshes linked sources, and ambiguous weekly resets wait for account selection. A paired browser can also stop the server with explicit confirmation.
+- Claude Code can collect quotas with or without an existing status line. The link preserves Git Bash and PowerShell commands on Windows and refuses installation from the temporary npx cache.
 - The core can reconcile linked AI usage readings, track each quota window independently and warn when a provider reports usage at the configured limit. Reset reminders give the scheduled time for any provider.
 - Automatic usage history is bounded. Collector-only usage writes preserve the existing financial backups.
 

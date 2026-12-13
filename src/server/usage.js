@@ -1,0 +1,300 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { core } from '../core/index.js';
+import { codex, claudeCode } from '../adapters/index.js';
+import { installStatusLine, removeStatusLine, previewStatusLine, wrapperCommand } from '../adapters/statusline.js';
+import { applyAndWrite, changeSidecar, paths, readDb, StoreError, tFor } from './store.js';
+import { safeStat, readPrivateFile, removePrivateFile, writePrivateFile } from './private-fs.js';
+
+export { installStatusLine, removeStatusLine };
+const interval = 15 * 60000;
+const fail = code => { throw new StoreError(code, code); };
+const adapters = [codex, claudeCode];
+const sources = db => (db.settings.sources || []).filter(s => adapters.some(a => a.id === s.adapter));
+const active = (db, id) => sources(db).find(s => s.id === id && s.on);
+const success = ['new', 'newer', 'duplicate', 'stale', 'account_unsure', 'waiting'];
+const idPattern = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
+// A restore or a settings edit can reuse an ID. Consent belongs to the original link.
+const binding = s => createHash('sha256').update(JSON.stringify([s.id, s.adapter, s.accountId, s.identity, s.linkedAt])).digest('hex');
+
+function inboxReading(state, id) {
+  if (!idPattern.test(id)) return { code: 'invalid' };
+  const file = path.join(state, 'usage-inbox', id + '.json');
+  const stat = safeStat(file);
+  if (!stat) return { code: 'waiting' };
+  if (!stat.isFile()) return { code: 'invalid' };
+  // Claim the current file only. A simultaneous status line can publish the next one.
+  const claimed = file + '.' + randomUUID();
+  fs.renameSync(file, claimed);
+  try {
+    if (stat.size > 8192n) return { code: 'invalid' };
+    const { sourceId, reading } = JSON.parse(readPrivateFile(claimed));
+    if (sourceId !== id || reading?.adapter !== claudeCode.id || reading.identity !== null || reading.allowed !== null ||
+        !Array.isArray(reading.windows) || !reading.windows.every(w => ['week', '5h'].includes(w?.key))) return { code: 'invalid' };
+    return { reading, retry() {
+      // A newer status line always wins. A short-lived CLI has no page to answer a question.
+      try { writePrivateFile(file, JSON.stringify({ sourceId, reading }), { exclusive: true }); }
+      catch (e) { if (e.code !== 'EEXIST') throw e; }
+    } };
+  } catch { return { code: 'invalid' }; }
+  finally { removePrivateFile(claimed); }
+}
+
+export function usageService(dir, options = {}) {
+  const { offline = false, home = os.homedir(), codexHome = process.env.CODEX_HOME || path.join(home, '.codex'),
+    configFile = path.join(home, '.claude', 'settings.json'), now = Date.now, tools = {}, write = applyAndWrite } = options;
+  const state = paths(dir).state, file = path.join(state, 'usage.json');
+  const stop = new AbortController();
+  const homes = new Map(), previews = new Map(), running = new Map(), pending = new Map();
+  const configPreviews = new Map();
+  let timer, configPreview;
+  const opts = adapter => ({ tool: tools[adapter], signal: stop.signal });
+  const local = () => safeStat(file) ? JSON.parse(readPrivateFile(file)) : {};
+  function remember(id, entry) {
+    changeSidecar(file, {}, entries => {
+      if (entry) return { ...entries, [id]: entry };
+      delete entries[id];
+      return entries;
+    });
+  }
+  function candidates() {
+    const folders = new Set([path.resolve(codexHome)]);
+    for (const d of fs.readdirSync(home, { withFileTypes: true })) {
+      if (d.isDirectory() && /^\.codex(?:-.+)?$/.test(d.name)) folders.add(path.join(home, d.name));
+    }
+    for (const [id, folder] of homes) if (!folders.has(folder)) homes.delete(id);
+    return [...folders].map(folder => {
+      let id = [...homes].find(([, value]) => value === folder)?.[0];
+      if (!id) { id = randomUUID(); homes.set(id, folder); }
+      return { id, name: path.basename(folder) };
+    });
+  }
+  async function status() {
+    const t = tFor(dir);
+    const tools = await Promise.all(adapters.map(async a => {
+      const { mode, network } = a.capabilities;
+      return { adapter: a.id, ...await a.detect(opts(a.id)), mode, network,
+        writes: t(a === codex ? 'usageCodexWrites' : 'usageClaudeWrites'), candidates: a === codex ? candidates() : [] };
+    }));
+    const { db } = readDb(dir), entries = local();
+    const links = sources(db).map(source => {
+      const { id, adapter, accountId, on } = source;
+      const check = entries[id]?.binding === binding(source) && entries[id].last;
+      return { id, adapter, accountId, on, checkedAt: check?.at ?? null, code: check?.code ?? null };
+    });
+    const unsure = [];
+    for (const [id, item] of pending) {
+      const source = active(db, item.sourceId);
+      if (!source || binding(source) !== item.binding) { pending.delete(id); continue; }
+      const { adapter, windows } = item.reading;
+      unsure.push({ id, adapter, windows, accountIds: item.accountIds });
+    }
+    return { tools, sources: links, unsure };
+  }
+  async function preview(adapter, candidate) {
+    let folder, result;
+    if (adapter === codex.id) {
+      folder = homes.get(candidate);
+      if (!folder || !candidates().some(c => c.id === candidate)) fail('invalid_candidate');
+      result = await codex.collect({ ...opts(adapter), home: folder });
+    } else if (adapter === claudeCode.id && candidate == null) {
+      // Push-only. The first reading arrives after the wrapper is installed.
+      result = { ok: true, code: 'waiting' };
+    } else fail('invalid_candidate');
+    const previewId = result.ok ? randomUUID() : null;
+    if (previewId) {
+      const expiry = setTimeout(() => previews.delete(previewId), 300000).unref();
+      previews.set(previewId, { adapter, home: folder, reading: result.reading, expires: now() + 300000, expiry });
+    }
+    return { previewId, display: result.display || {}, windows: result.reading?.windows || [], code: result.code || 'ok' };
+  }
+  function current(baseRev) {
+    if (!Number.isSafeInteger(baseRev) || baseRev < 0) fail('need_revision');
+    const { db } = readDb(dir);
+    if (baseRev !== db.meta.revision) fail('conflict');
+    return db;
+  }
+  function link(previewId, accountId, baseRev) {
+    const item = previews.get(previewId);
+    if (!item || item.expires <= now()) fail('expired_preview');
+    const db = current(baseRev), id = 'src_' + randomUUID();
+    const source = { id, adapter: item.adapter, accountId, on: true, linkedAt: new Date(now()).toISOString(),
+      identity: item.reading?.identity ?? null };
+    const ops = core.linkSourceOps(db, source);
+    let code = 'waiting';
+    if (item.reading) {
+      const linked = core.applyOps(db, ops, 'collector').db;
+      const plan = core.reconcile(linked, [item.reading], { now: now(), sourceId: id });
+      code = plan.outcomes[0].code;
+      if (!success.includes(code) || code === 'account_unsure' || plan.outcomes[0].accountId !== accountId) fail(code === 'invalid' ? code : 'account_unsure');
+      ops.push(...plan.ops);
+    }
+    // A copied database alone must never start a local collector.
+    remember(id, { binding: binding(source), home: item.home ?? null, last: { at: source.linkedAt, code }, failures: 0 });
+    let out;
+    try { out = write(dir, ops, 'collector', baseRev); }
+    catch (e) { remember(id, null); throw e; }
+    clearTimeout(item.expiry);
+    previews.delete(previewId);
+    return { source: id, rev: out.db.meta.revision, code };
+  }
+  function forget(id) {
+    for (const [key, item] of pending) if (item.sourceId === id) pending.delete(key);
+  }
+  function change(id, on, baseRev, remove) {
+    const db = current(baseRev), source = sources(db).find(s => s.id === id);
+    if (!source || (!remove && typeof on !== 'boolean')) fail('invalid_source');
+    const ops = remove ? core.unlinkSourceOps(db, id) : core.linkSourceOps(db, { ...source, on });
+    const out = write(dir, ops, 'cli', baseRev);
+    if (remove) remember(id, null);
+    if (remove || !on) forget(id);
+    return { source: id, rev: out.db.meta.revision };
+  }
+  function reconcile(source, reading, assignedAccountId, baseRev) {
+    const id = source.id;
+    for (let attempt = 0; ; attempt++) {
+      const db = baseRev === undefined ? readDb(dir).db : current(baseRev);
+      const live = active(db, id);
+      if (!live || binding(live) !== binding(source)) return { code: 'unknown_account' };
+      const { ops, outcomes: [outcome] } = core.reconcile(db, [reading], { now: now(), sourceId: id, assignedAccountId });
+      if (assignedAccountId !== undefined && outcome.accountId !== assignedAccountId) fail('invalid_account');
+      if (!ops.length) return { ...outcome, rev: db.meta.revision };
+      try {
+        const out = write(dir, ops, 'collector', db.meta.revision);
+        return { ...outcome, rev: out.db.meta.revision };
+      } catch (e) {
+        if (e.code !== 'conflict' || attempt || baseRev !== undefined) throw e;
+      }
+    }
+  }
+  function checked(id, result) {
+    const { code } = result;
+    changeSidecar(file, {}, entries => {
+      if (!Object.hasOwn(entries, id)) return;
+      const entry = entries[id];
+      entry.last = { at: new Date(now()).toISOString(), code };
+      entry.failures = success.includes(code) ? 0 : (entry.failures || 0) + 1;
+      return entries;
+    });
+    return { source: id, ...result };
+  }
+  async function collect(source, entry) {
+    const { id, adapter, identity } = source;
+    if (entry?.binding !== binding(source) || (adapter === codex.id && !path.isAbsolute(entry.home || ''))) return { source: id, code: 'unlinked' };
+    let result, sample;
+    try {
+      sample = adapter === codex.id ? await codex.collect({ ...opts(adapter), home: entry.home, expectedIdentity: identity })
+        : inboxReading(state, id);
+      if (stop.signal.aborted) return { source: id, code: 'cancelled' };
+      if (!active(readDb(dir).db, id)) return { source: id, code: 'unknown_account' };
+      result = sample.reading ? reconcile(source, sample.reading) : { code: sample.code };
+      if (result.code === 'account_unsure' && offline) sample.retry?.();
+      else if (result.code === 'account_unsure') {
+        forget(id);
+        pending.set(randomUUID(), {
+          sourceId: id, binding: entry.binding, reading: sample.reading, accountIds: result.accountIds
+        });
+      }
+    } catch (e) {
+      result = { code: ['locked', 'conflict'].includes(e.code) ? e.code : 'unavailable' };
+      sample?.retry?.();
+    }
+    return checked(id, result);
+  }
+  function refresh(id, scheduled = false) {
+    const { db, ok } = readDb(dir);
+    if (!ok) fail('invalid');
+    const list = sources(db).filter(s => s.on && (id === undefined || s.id === id));
+    if (id !== undefined && !list.length) fail('invalid_source');
+    if (!list.length) return Promise.resolve([]);
+    const entries = local();
+    const jobs = [];
+    for (const source of list) {
+      const entry = entries[source.id];
+      // Startup can follow a recent check. Normal ticks are already spaced by the timer.
+      // Push sources make no requests, so always take newly arrived inbox files.
+      if (scheduled && source.adapter === codex.id) {
+        const delay = entry?.failures >= 3 ? 4 * interval : scheduled === 'startup' ? interval : 0;
+        if (now() - Date.parse(entry?.last?.at) < delay) continue;
+      }
+      if (!running.has(source.id)) {
+        const job = collect(source, entry).finally(() => running.delete(source.id));
+        running.set(source.id, job);
+      }
+      jobs.push(running.get(source.id));
+    }
+    return Promise.all(jobs);
+  }
+  function assign(id, accountId, baseRev) {
+    const item = pending.get(id);
+    if (!item?.accountIds.includes(accountId)) fail('invalid_account');
+    const source = active(current(baseRev), item.sourceId);
+    if (!source || binding(source) !== item.binding) fail('invalid_source');
+    const result = reconcile(source, item.reading, accountId, baseRev);
+    if (!success.includes(result.code)) fail(result.code);
+    pending.delete(id);
+    return checked(source.id, result);
+  }
+  function statusline(action, confirm) {
+    const source = sources(readDb(dir).db).find(s => s.adapter === claudeCode.id);
+    // Removal must still work if Node moved or this copy came from npx.
+    const sourceId = source && idPattern.test(source.id) && local()[source.id]?.binding === binding(source) ? source.id : null;
+    const command = sourceId && (() => wrapperCommand(dir, sourceId));
+    const options = { configFile, command, previews: configPreviews };
+    if (action === 'preview') {
+      const preview = previewStatusLine(options);
+      configPreview = { action: preview.action, sourceId };
+      // Separate offline CLI invocations share only a digest, never command text.
+      if (offline) remember('statusLinePreview', { action: preview.action, digest: configPreviews.get(configFile) });
+      return preview;
+    }
+    if (!['install', 'remove'].includes(action) || confirm !== 'install') fail('need_confirm');
+    if (!configPreview && offline) {
+      const saved = local().statusLinePreview;
+      if (saved) {
+        configPreviews.set(configFile, saved.digest);
+        configPreview = { action: saved.action, sourceId };
+      }
+    }
+    if (!configPreview) fail('need_preview');
+    if (configPreview.action !== action || sourceId !== configPreview.sourceId) fail('config_changed');
+    const result = action === 'install' ? installStatusLine(options) : removeStatusLine(options);
+    if (offline) remember('statusLinePreview', null);
+    configPreview = null;
+    return result;
+  }
+  async function request(action, body = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('invalid');
+    switch (action) {
+      case 'status': return status();
+      case 'preview': return preview(body.adapter, body.candidate);
+      case 'link': return link(body.previewId, body.accountId, body.baseRev);
+      case 'refresh': return { results: await refresh(body.source) };
+      case 'unlink': return change(body.source, false, body.baseRev, true);
+      case 'pause': return change(body.source, body.on, body.baseRev, false);
+      case 'assign': return assign(body.unsure, body.accountId, body.baseRev);
+      case 'statusline': return statusline(body.action, body.confirm);
+      default: fail('invalid');
+    }
+  }
+  async function tick(schedule = true) { if (!stop.signal.aborted) return refresh(undefined, schedule); }
+  return { candidates, status, preview, link, refresh, assign, request, tick,
+    start() {
+      const check = async schedule => {
+        try { await tick(schedule); } catch { /* A busy or damaged workspace can be checked again next tick. */ }
+        if (!stop.signal.aborted) timer = setTimeout(check, interval).unref();
+      };
+      check('startup');
+    },
+    close() {
+      clearTimeout(timer);
+      stop.abort();
+      for (const { expiry } of previews.values()) clearTimeout(expiry);
+      previews.clear();
+      pending.clear();
+      return Promise.allSettled(running.values());
+    }
+  };
+}

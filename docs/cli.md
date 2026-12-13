@@ -18,6 +18,26 @@ The data file is `data/stacktally.json`. Commands other than `open`, `start`, `d
 
 A workspace from before the rename holds `data/acc.json`. The first command that opens it copies it into `backups/`, renames it to `data/stacktally.json` and prints one line to stderr. If both files exist, the command stops with an error and changes nothing.
 
+## AI usage
+
+`stacktally usage` shows each account's windows, reset times in UTC, age in minutes, reading source and link IDs. All management commands accept `--data` and `--json`. They use the authenticated server when running. Otherwise they use the workspace locally.
+
+| Command | Effect |
+|---|---|
+| `usage link codex <account-id> [--candidate .codex-work]` | Use the default Codex home or choose a folder by name. Your Codex contacts OpenAI with your login and may update its own files. |
+| `usage link claude-code <account-id>` | Create a link that waits for a status line reading. |
+| `usage statusline preview` | Show the proposed change to the Claude Code status line. A missing command appears as `null` in JSON. |
+| `usage statusline install --yes` | Wrap your command or add a silent status line. Stacktally keeps a private copy of any existing settings file beside it. |
+| `usage statusline remove --yes` | Restore the original command or remove the entry Stacktally added. Do this before unlinking Claude Code or moving Stacktally. |
+| `usage refresh [--source <id>]` | Collect now, including any waiting Claude reading. |
+| `usage unlink <id>` | Stop collecting and remove the link. Existing readings remain. |
+
+Without `--yes`, status line changes are previews. Stacktally can create `settings.json` in an existing `.claude` folder. If you had no status line, the link collects quotas silently. Removing it leaves any other settings intact and an otherwise new file contains `{}`. Invalid settings or a change during confirmation stops the edit. Claude Code reloads the file when it changes.
+
+Use the downloaded ZIP or a clone for this link. Stacktally refuses to install from the temporary npx cache (`temporary_install`). On Windows, put the same Node.js installation first on PATH (`node_not_on_path`). The wrapper uses Git Bash when launched by Git Bash and PowerShell otherwise.
+
+For manual setup use `stacktally usage statusline --source <id> [--data <dir>] -- <command>`. The wrapper passes input to your command and returns its output and exit status even if the workspace is unavailable. It never adds CLI output. Only the latest reading waits in the local inbox.
+
 ## Language
 
 CLI and server messages are English or Vietnamese. The language is, in this order: `settings.lang` in the workspace (`en` or `vi`), the `STACKTALLY_LANG` environment variable, then `en`. The web UI follows the same `settings.lang` (else the browser language) and has a language switch in Settings. `validate --json` and `apply --json` list errors as `{code, at, params}`, not sentences; the text view writes them in the workspace language. Money in CLI text is shown in VND (the core keeps every amount in VND for reports).
