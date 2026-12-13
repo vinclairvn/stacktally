@@ -42,11 +42,13 @@ export function detectDelimiter(text) {
 function cellsOf(row) { return row.map(function (x) { return String(x == null ? '' : x).trim(); }); }
 function isDateCell(s) { return DATE_RE.test(s); }
 function isNumCell(s) { return NUM_RE.test(s) && !DATE_RE.test(s); }
-// 1 when the first row is a header (no cell looks like a date or an amount), else 0
+// 1 when the first row is a header: no cell looks like a date or an amount, or two cells carry a known column name ("Ref2" alone reads as a currency and a number)
 export function detectHeader(rows) {
   if (!rows.length) return 0;
   var c = cellsOf(rows[0]);
-  return c.some(function (x) { return isDateCell(x) || isNumCell(x); }) ? 0 : 1;
+  if (c.some(isDateCell)) return 0;
+  var known = c.filter(function (x) { var n = fold(x); return ORDER.some(function (key) { return NAMES[key].some(function (re) { return re.test(n); }); }); }).length;
+  return known >= 2 || !c.some(isNumCell) ? 1 : 0;
 }
 
 // header word -> column. Each pattern list is tried in order; a column is used once.

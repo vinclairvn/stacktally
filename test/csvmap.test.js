@@ -85,6 +85,7 @@ test('guessColumns: header words with accents, and a file without a header', () 
   const g = M.guessColumns(rows[0], rows, false);
   assert.deepEqual({ d: g.date, m: g.merchant, a: g.amount }, { d: 0, m: 1, a: 2 }, 'found from the values');
   assert.equal(M.detectHeader([['Date', 'Description', 'Amount']]), 1);
+  assert.equal(M.detectHeader([['Date', 'Description', 'Amount', 'Ref2']]), 1, 'a numbered column name is not an amount');
   const cur = M.guessColumns(['Date', 'Payee', 'Amount', 'Currency', 'Card'], [], true);
   assert.deepEqual({ cur: cur.currency, card: cur.last4 }, { cur: 3, card: 4 });
 });
