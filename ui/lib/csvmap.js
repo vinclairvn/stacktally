@@ -211,8 +211,13 @@ export function toCsvText(rows, delim) {
 export function dryRun(db, text, profile, opt) {
   opt = opt || {};
   var rows = core.parseCSV(text, profile.delimiter), skip = profile.skipRows == null ? 1 : profile.skipRows, other = 0, use = text;
+  const reasons = [], lineNumbers = [];
   if (opt.last4 && profile.cols.last4 != null) {
-    var keep = rows.slice(0, skip).concat(rows.slice(skip).filter(function (r) { return last4Of(r[profile.cols.last4]) === opt.last4; }));
+    var keep = rows.slice(0, skip).concat(rows.slice(skip).filter(function (r, i) {
+      const line = i + skip + 1;
+      if (last4Of(r[profile.cols.last4]) === opt.last4) { lineNumbers.push(line); return true; }
+      reasons.push({ line, reason: 'other_card' }); return false;
+    }));
     other = rows.length - keep.length; rows = keep; use = toCsvText(keep, profile.delimiter);
   }
   var res = core.csvToOps(db, use, profile, opt.evId || null), total = Math.max(0, rows.length - skip);
@@ -220,13 +225,15 @@ export function dryRun(db, text, profile, opt) {
   var filled = function (v) { v = String(v == null ? '' : v).trim(); return v !== '' && NUM_RE.test(v) && /[1-9]/.test(v); };
   var otherProfile = 0, currencyMismatch = 0;
   res.skippedReasons.forEach(function (r) {
+    const held = { line: lineNumbers[r.line - skip - 1] || r.line, reason: r.reason };
+    reasons.push(held);
     if (r.reason === 'other_profile') { otherProfile++; return; }
     if (r.reason === 'currency_mismatch') { currencyMismatch++; return; }
     var row = rows[r.line - 1];
-    if (r.reason === 'income' || (two && row && !(dc != null && filled(row[dc])) && filled(row[cc]) && isDateCell(String(row[profile.cols.date] || '')))) income++; else unreadable++;
+    if (r.reason === 'income' || (two && row && !(dc != null && filled(row[dc])) && filled(row[cc]) && isDateCell(String(row[profile.cols.date] || '')))) { income++; held.reason = 'income'; } else unreadable++;
   });
   var skipped = res.skippedReasons.length;
-  return { ops: res.ops, total: total, nNew: res.ops.length, nDup: Math.max(0, total - skipped - res.ops.length), skipped: skipped, income: income, unreadable: unreadable, otherProfile: otherProfile, currencyMismatch: currencyMismatch, otherCard: other, sign: res.sign };
+  return { reasons, ops: res.ops, total: total, nNew: res.ops.length, nDup: Math.max(0, total - skipped - res.ops.length), skipped: skipped, income: income, unreadable: unreadable, otherProfile: otherProfile, currencyMismatch: currencyMismatch, otherCard: other, sign: res.sign };
 }
 
 // ops -> batches of at most maxOps operations and about maxBytes of JSON each (the server refuses a request over 5 MB)
@@ -243,3 +250,42 @@ export function batches(ops, maxBytes, maxOps) {
 
 // the row numbers behind the preview: the first n parsed rows, as strings
 export function previewRows(text, delim, n) { return core.parseCSV(text, delim).slice(0, n || 10); }
+
+// A digest avoids storing raw statement cells when the first row is misidentified as a header.
+export async function layoutKey(row) {
+  if (!row?.length) return '';
+  const value = new TextEncoder().encode(JSON.stringify(row.map(fold)));
+  const digest = await crypto.subtle.digest('SHA-256', value);
+  return row.length + '-' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+export async function matchingLayout(profiles, rows, delimiter) {
+  const keys = new Map();
+  const matches = [];
+  for (const p of profiles) {
+    if (!p.headerKey || p.delimiter !== delimiter || !p.skipRows) continue;
+    if (!keys.has(p.skipRows)) keys.set(p.skipRows, await layoutKey(rows[p.skipRows - 1]));
+    if (keys.get(p.skipRows) === p.headerKey) matches.push(p);
+  }
+  return matches.length === 1 ? matches[0] : null;
+}
+
+// A single high score must include the merchant or plan name. Card, amount and date alone can coincide.
+export function reviewRows(db, ops, choices) {
+  const prep = core.matchPrep(db);
+  return ops.map((op, index) => {
+    const tx = op.set, key = tx.importKey;
+    const candidates = tx.type === 'charge' ? core.matchCandidates(db, tx, prep) : [];
+    return reviewChoice({ op, index, tx, key, candidates }, choices.get(key));
+  });
+}
+export function reviewChoice(row, choice = {}) {
+  const { tx, candidates } = row;
+  const best = candidates[0];
+  const clear = candidates.length === 1 && best.score >= 60 && best.why.some(w => w === 'merchant' || w === 'plan_name');
+  const plan = choice.plan === undefined ? (clear ? best.sub : null) : candidates.find(x => x.sub.id === choice.plan)?.sub;
+  const selected = !choice.skip;
+  const ask = selected && candidates.length > 0 && !plan && choice.plan !== '';
+  const price = plan?.expectedRenewal || plan?.price;
+  const change = selected && price && price.currency === tx.original.currency && price.amount !== tx.original.amount;
+  return { ...row, selected, ask, plan, price, change, update: change && choice.price === plan.id };
+}

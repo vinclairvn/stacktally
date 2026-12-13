@@ -300,9 +300,13 @@ function closeImport() {
   if (!S.jsonImport || S.jsonImport.busy) return;
   S.jsonImport = null;
   render();
-  document.getElementById('import-pick')?.focus();
+  (document.getElementById('import-pick') || document.getElementById('add-stack'))?.focus();
 }
-function importPreviewHtml() {
+export function previewStacktally(name, data) {
+  S.jsonImport = { name, data, format: 'stacktally' };
+  prepareImport(S.jsonImport);
+}
+export function importPreviewHtml() {
   var d = S.jsonImport;
   if (!d) return '';
   var old = document.getElementById('import-preview'), focus = document.activeElement;

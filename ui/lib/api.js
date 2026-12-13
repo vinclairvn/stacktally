@@ -80,6 +80,9 @@ export function commit(ops, msg, opt) {
 export function undoable(ops, msg, opt) {
   var back = core.invertOps(S.db, ops).map(function (o) { o.note = t('paid.note_undo'); return o; });
   if (!commit(opt && opt.plain ? ops : uiEvidence().concat(ops), null)) return false; // opt.plain: no evidence record (a page layout change)
+  return offerUndo(back, msg);
+}
+export function offerUndo(back, msg) {
   var written = S.db;
   var old = document.querySelector('.toast.undo'); if (old) old.remove();
   var el = document.createElement('div'), b = document.createElement('button');

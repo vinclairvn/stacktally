@@ -37,7 +37,7 @@ export function vLedger() {
   var sumOf = function (arr) { return arr.reduce(function (s, r) { return s + (r.amount || 0); }, 0); };
   var catName = function (k) { return k === 'none' ? tr('led.no_cat') : L.cat[k] || k; }, provName = function (k) { var x = get('providers', k); return x ? x.name : tr('led.no_provider'); };
   var projName = function (v) { return label(v.indexOf('web_') === 0 ? 'websites' : 'projects', get(v.indexOf('web_') === 0 ? 'websites' : 'projects', v)); };
-  var html = pageHead(tr('nav.ledger'), tr('led.lede'), '<button class="btn pri" data-act="new" data-c="transactions">' + ic('plus') + tr('led.add') + '</button>');
+  var html = pageHead(tr('nav.ledger'), tr('led.lede'), '<button class="btn pri" id="add-stack" data-act="csv-open">' + ic('plus') + tr('add.open') + '</button>');
   var sc = spendChart(f, keep, catName);
   var selectedMonth = f.m || core.isoVN(t).slice(0, 7);
   var range = core.monthRange(+selectedMonth.slice(0, 4), +selectedMonth.slice(5));

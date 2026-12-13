@@ -28,7 +28,7 @@ export function vToday() {
   var groups = todoGroups(), nTodo = groups.reduce(function (s, g) { return s + g.items.length; }, 0), red = groups.some(function (g) { return g.tone === 'red' && g.items.length; });
   var vq = c.vq, tasks = nTodo + (vq.length ? 1 : 0) + (c.unmatched ? 1 : 0);
   var lede = (tasks ? tn('today.lede_tasks', tasks) : tr('today.lede_none')) + ' · ' + (nx ? tr('today.lede_next', { when: whenText(nx.at) }) : tr('today.lede_no_charge', { n: S.upDays }));
-  var html = pageHead(tr('nav.today'), h(lede)), blocks = [], chain = railBlocks();
+  var html = pageHead(tr('nav.today'), h(lede), '<button class="btn pri" id="add-stack" data-act="csv-open">' + ic('plus') + tr('add.open') + '</button>'), blocks = [], chain = railBlocks();
   // hero: the total coming out in the next 7/14/30 days, the split by card, then the charges under small date subheads (this week, next week, ...), one row per charge
   var tabs = utabs([7, 14, 30].map(function (d) { return { attrs: 'data-act="updays" data-v="' + d + '"', label: tn('today.days', d), on: S.upDays === d }; }), tr('today.upcoming'));
   var hero = sectionHead('cal', tr('today.upcoming'), null, '', tabs);

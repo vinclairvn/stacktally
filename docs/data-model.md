@@ -139,7 +139,13 @@ A write with any error is refused. Warnings (for example a record with no `_meta
 
 Bank statements are imported with a CSV profile stored in `settings.csvProfiles` (delimiter, skipped rows, date format, decimal mark, column positions, target card). Rows already imported are skipped by a stable import key. The first row with a given key keeps it; a second identical row in the same file (the same card, day, merchant, amount and reference: two real charges) gets the occurrence number added to its key (`...|#2`), so both import and importing the same file again adds nothing. `sign` (`debit-positive`, `debit-negative` or `auto`) says whether a charge is written as a plus or a minus in a single `amount` column; money coming in is skipped (see [cli.md](cli.md#csv-import-and-the-sign-of-amounts)). `skipRows` is the number of header rows to skip; `0` means the file has none (left out, it is 1). Imported rows start as `unmatched`; `stacktally match` suggests which plan each belongs to, and you confirm.
 
-The web page (Ledger > Import bank CSV) builds the same profile: it guesses the columns, shows `N new, M duplicates, K skipped` from a dry run of the core, and with "Save as profile" stores it in `settings.csvProfiles` (`id` is the profile name in lowercase letters, digits and dashes; the import key starts with it, so import a bank under the same name every time). `cols.last4` (the column with the last 4 digits of the card) is read by the page only: it lets one file be imported card by card. The page saves a file in batches of at most 2,000 rows, because the server refuses a request over 5 MB.
+**Add** on Today and Payments accepts bank files, pasted tables, bills and Stacktally exports up to 40 MB. **Import bank CSV** opens the same dialog. Files are read on this computer. The app keeps the file name as evidence.
+
+The bank preview uses the same CSV rules as the CLI. The first successful batch saves the layout in `settings.csvProfiles`. An optional `headerKey` contains the column count and a digest of the normalized header. A single matching layout applies automatically. Use **Check the columns** to change it or select a legacy layout. Renaming a saved layout keeps its import key. A card column lets you filter a file by the last four digits.
+
+You can exclude charges, resolve uncertain matches and opt into individual price changes. Saving confirms the proposed links with the same matching rules as Payments. Possible copies from another layout and currency conflicts stay out of the import. Each revision-checked batch contains up to 2,000 rows and keeps a charge with its related edits. The dialog offers Undo for a single save of up to 100 operations.
+
+A bill opens beside the transaction fields. PDFs appear by name only. Pictures are for visual reference. Text and supported invoice or order fields can fill controls marked as read from the text. You supply missing dates, amounts and currencies.
 
 ## JSON import
 

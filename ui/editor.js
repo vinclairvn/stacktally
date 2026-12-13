@@ -36,9 +36,25 @@ function reqList(c) { return (core.SPEC[c].req || []).concat(UI_REQ[c] || []); }
 function isReq(c, k) { return reqList(c).indexOf(k) >= 0; }
 // the name of the control that holds field f (a money field is typed into "<field>.amount")
 function ctlName(f) { return f[1] === 'money' ? f[0] + '.amount' : f[0]; }
-function inputOf(c, f, r) {
+export function editorOp(c, id, set, editing, ev = 'ev_ui_manual') {
+  var fs = Object.fromEntries(Object.keys(set).map(k => [k, 'verified']));
+  return { op: 'upsert', c, id, set, ev, fieldStatus: c === 'evidence' ? undefined : fs,
+    status: editing ? undefined : 'verified', note: t(editing ? 'ev.note_edit' : 'ev.note_add') };
+}
+export function billFields(values, read) {
+  return ['subscriptionId', 'txnAt', 'original', 'paymentMethodId', 'merchant'].map(k =>
+    inputOf('transactions', fieldOf('transactions', k), values, read)).join('');
+}
+function inputOf(c, f, r, read) {
   var k = f[0], v = r[k], ty = f[1], full = ty === 'textarea' || ty === 'refs' || ty === 'list' ? ' full' : '', inp;
   var req = isReq(c, k), ra = req ? ' aria-required="true"' : '', star = req ? '<span class="req" aria-hidden="true"> *</span>' : '', lab = req ? '<span>' + h(flabel(c, k)) + star + '</span>' : h(flabel(c, k));
+  const mark = key => read?.[key] != null ? '<small class="csv-read">' + h(t('add.read')) + '</small>' : '';
+  if (read && k === 'original') {
+    return '<label>' + h(t('col.amount')) + '<input required name="original.amount" type="number" min="0" step="any" value="' + h(v?.amount) + '">' + mark('amount') +
+      '</label><label>' + h(t('csv.currency')) + '<select required name="original.currency"><option value="">—</option>' +
+      currencyList(v?.currency).map(cu => '<option' + (v?.currency === cu ? ' selected' : '') + '>' + h(cu) + '</option>').join('') + '</select>' + mark('currency') + '</label>';
+  }
+  if (read && k === 'txnAt') ra = ' required';
   if (ty === 'enum' && c === 'paymentMethods' && k === 'network') return '<div class="fld"><span class="fl" id="ed-net-l">' + h(flabel(c, k)) + '</span><div class="netpick" role="radiogroup" aria-labelledby="ed-net-l">' + lcodes('net').map(function (x) { return '<label><input type="radio" name="' + k + '" value="' + h(x) + '"' + (String(v) === x ? ' checked' : '') + '>' + networkLogo(x) + '<span>' + h(L.net[x]) + '</span></label>'; }).join('') + '</div></div>';
   if (ty === 'enum') inp = '<select name="' + k + '"' + ra + (c === 'subscriptions' && k === 'status' ? ' data-trialsel="1"' : '') + '><option value="">—</option>' + lcodes(f[2]).map(function (x) { return '<option value="' + h(x) + '"' + (String(v) === x ? ' selected' : '') + '>' + h(L[f[2]][x]) + '</option>'; }).join('') + '</select>';
   else if (ty === 'ref') {
@@ -58,7 +74,7 @@ function inputOf(c, f, r) {
   else inp = '<input name="' + k + '" type="' + (ty === 'number' ? 'number' : 'text') + '"' + ra + (ty === 'number' ? ' step="any"' : '') + (c === 'subscriptions' && k === 'name' ? ' list="tpl-names" autocomplete="off"' : '') + ' value="' + h(v) + '">';
   // the trial end date is asked only while the plan is a trial (the status select shows and hides it, see ui/events.js)
   if (c === 'subscriptions' && k === 'trialEndsAt') return '<label class="' + full + '" data-trial-box="1"' + (r.status === 'trial' ? '' : ' style="display:none"') + '>' + lab + inp + '</label>';
-  return '<label class="' + full + '">' + lab + inp + '</label>';
+  return '<label class="' + full + '">' + lab + inp + mark(k) + '</label>';
 }
 export function editor() {
   var m = S.modal; if (!m) return '';
@@ -70,10 +86,11 @@ export function editor() {
   if (rest.length) secs += '<details class="dsec"><summary>' + sectionHead('settings', t('dr.advanced'), null, '', null, null, 'data') + '</summary><div class="fg">' + rest.map(function (f) { return inputOf(c, f, r); }).join('') + '</div></details>';
   return '<div class="scrim modal-scrim" data-act="mclose"></div><form class="modal" id="edform"><div class="drawer-h"><h2>' + h(t(m.id ? 'ed.edit' : 'ed.add', { what: coll1(c) })) + '</h2><button type="button" class="x" data-act="mclose" aria-label="' + h(t('shell.close')) + '">×</button></div><div class="form">' + secs + '</div>' + (c === 'subscriptions' ? '<datalist id="tpl-names">' + templateNames(function (x) { return x.name || t(x.nameKey); }).map(function (n) { return '<option value="' + h(n) + '"></option>'; }).join('') + '</datalist>' : '') + '<div class="modal-f"><span class="muted" style="font-size:13px">' + (reqList(c).some(function (k) { return fieldOf(c, k); }) ? '<span class="req" aria-hidden="true">*</span> ' + t('ed.req_note') + ' ' : '') + t('ed.note') + '</span><span class="sp"></span><button type="button" class="btn ghost" data-act="mclose">' + t('ed.cancel') + '</button><button class="btn pri">' + t('shell.save') + '</button></div></form>';
 }
-export function readForm(form, c, old) {
+export function readForm(form, c, old, partial = false) {
   var set = {}, fd = new FormData(form);
   FIELDS[c].forEach(function (f) {
     var k = f[0], ty = f[1], v;
+    if (partial && !fd.has(ctlName(f))) return;
     if (ty === 'refs') v = fd.getAll(k);
     else if (ty === 'money') { var a = fd.get(k + '.amount'); v = a === '' || a == null ? null : { amount: Number(a), currency: fd.get(k + '.currency') }; }
     else if (ty === 'bool') { v = fd.get(k); v = v === '' ? null : v === '1'; }

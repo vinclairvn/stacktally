@@ -12,7 +12,7 @@ import { vAI } from './views/ai.js';
 import { vDomains } from './views/domains.js';
 import { vLedger } from './views/ledger.js';
 import { vProjects } from './views/projects.js';
-import { vSettings } from './views/settings.js';
+import { importPreviewHtml, vSettings } from './views/settings.js';
 import { vSubs } from './views/subs.js';
 import { vToday } from './views/today.js';
 import { vVerify } from './views/verify.js';
@@ -27,7 +27,7 @@ export function render() {
   if (!S.db) { $app.innerHTML = '<div class="content">' + welcome() + '</div>'; document.title = 'stacktally'; return; }
   var cs = document.querySelector('.chart-scroll'), csLeft = cs ? cs.scrollLeft : null;
   ensureWizard(); S._todo = null; S.tbls = {};
-  $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + arrangeDrawer() + editor() + csvModal() + wizard();
+  $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + arrangeDrawer() + editor() + csvModal() + (S.view === 'settings' ? '' : importPreviewHtml()) + wizard();
   if (keepId) { var q = document.getElementById(keepId); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
   var tab = tabState(); updateMeta(S.view, tab.n, tab.red);
   // a scrollable chart opens at its right end (the current month and the forecast); a re-render keeps where the reader scrolled it

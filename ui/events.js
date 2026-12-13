@@ -2,7 +2,7 @@ import { arrangeAct } from './arrange.js';
 import { usageAction } from './connections.js';
 import { runMenu } from './shell.js';
 import { csvAct, csvField } from './csvimport.js';
-import { NEW_PROV, clearError, issueErrors, missingFields, missingProviderNames, newId, newProviders, readForm, showErrors } from './editor.js';
+import { editorOp, NEW_PROV, clearError, issueErrors, missingFields, missingProviderNames, newId, newProviders, readForm, showErrors } from './editor.js';
 import { calAct, calKey } from './lib/calendar.js';
 import { commit, decideOps, exportFile, icsFile, resolveConflicts, save, uiEvidence, undoable } from './lib/api.js';
 import { copyText, toast } from './lib/dom.js';
@@ -46,7 +46,7 @@ $app.addEventListener('click', function (e) {
   if (act === 'ext') { e.stopPropagation(); return; }
   if (act === 'copy') { e.preventDefault(); e.stopPropagation(); copyText(v); return; }
   if (setupAct(act, a)) return;
-  if (csvAct(act)) return;
+  if (csvAct(act, a)) return;
   if (calAct(act, a)) { render(); focusCal(act); return; }
   if (arrangeAct(act, a)) return;
   if (act === 'subgrp') { location.hash = '#/subs/' + v; return; }
@@ -129,8 +129,8 @@ $app.addEventListener('submit', function (e) {
   var errs = missingFields(c, set, old).concat(missingProviderNames(set, fd0));
   if (errs.length) { showErrors(e.target, errs); return; }
   var np = newProviders(set, fd0, t('ev.note_add')), made = np.ops; // "+ New provider…": one batch, the provider first, then the record that points to it
-  var id = m.id || newId(c, set), fs = {}; Object.keys(set).forEach(function (k) { fs[k] = 'verified'; });
-  var ok = commit(uiEvidence().concat(made, [{ op: 'upsert', c: c, id: id, set: set, ev: 'ev_ui_manual', fieldStatus: c === 'evidence' ? undefined : fs, status: old ? undefined : 'verified', note: t(old ? 'ev.note_edit' : 'ev.note_add') }]), t(old ? 'ev.edited' : 'ev.added'), { quiet: true });
+  var id = m.id || newId(c, set);
+  var ok = commit(uiEvidence().concat(made, [editorOp(c, id, set, old)]), t(old ? 'ev.edited' : 'ev.added'), { quiet: true });
   if (!ok) { showErrors(e.target, issueErrors(S.lastErrors)); return; }
   // a new domain closes the form and opens nothing: the drawer would cover the next "Add" button
   S.modal = null; if (!old && c !== 'usageObs' && c !== 'domains') S.drawer = { c: c, id: id }; render();

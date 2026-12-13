@@ -1032,13 +1032,42 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .fxdate{display:grid;gap:4px;font-weight:700}
 .fxdate input{border-radius:var(--r-sm);background:var(--card);font-weight:700}
 /* bank CSV import dialog ---- */
-.csvm{width:min(1000px,96vw)}
-.csv-body{display:block;padding:6px 20px 18px;overflow:auto}
-.csv-drop{border:2.5px dashed var(--line-2);border-radius:12px;padding:36px 20px;margin-top:14px;text-align:center;display:grid;gap:10px;justify-items:center}
-.csv-drop p{margin:0}
-.csv-drop.on{border-color:var(--amber);background:var(--amber-soft)}
-.csv-file{display:flex;gap:10px;align-items:center;margin:12px 0 0}
-.csv-h{margin:18px 0 8px;font-size:var(--fs)}
+.csvm{width:min(1160px,96vw);max-width:100%;padding:0;margin:0;color:var(--text);overflow:hidden}
+.csvm::backdrop{background:var(--side);opacity:.48}
+#csvform{display:flex;flex-direction:column;min-height:0}
+.csvm .drawer-h{align-items:center;overflow-wrap:anywhere}
+.csvm .drawer-h h2{margin:0;font-size:var(--fs-h3)}
+.csvm .modal-f{flex-wrap:wrap}
+.csv-body{overflow:auto;overscroll-behavior:contain}
+.csv-panes{margin-top:10px;gap:18px;align-items:stretch}
+.csv-review,.csv-source{display:flex;flex-direction:column;gap:14px;min-width:0;overflow-wrap:anywhere}
+.csv-source .csv-drop{padding:12px;gap:5px}
+.csv-source .csv-drop .ic{width:var(--fs-h3);height:var(--fs-h3)}
+.csv-source .csv-grid{grid-template-columns:minmax(0,1fr);margin-top:12px}
+.csv-source summary{font-weight:900;cursor:pointer}
+.csv-review .sh h2{white-space:normal;font-size:var(--fs-h3)}
+.csv-review .sh-line{display:none}
+.csv-review .cnt{margin-left:auto}
+.csv-review .blk{padding:12px 16px 18px}
+.csv-review .sh{margin:0}
+.csv-review details summary .sh::after{content:'+';font-weight:900}
+.csv-review details[open] summary .sh::after{content:'−'}
+.csv-question h3{font-size:var(--fs-h2);line-height:1.2;margin:10px 0}
+.csv-actions{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:12px}
+.csv-actions .btn{max-width:100%;white-space:normal;overflow:auto}
+.csv-actions label{max-width:100%}
+.csv-line{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
+.csv-line label{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;flex:1;cursor:pointer;color:var(--text);text-transform:none;letter-spacing:normal;font-size:var(--fs)}
+.csv-line small{display:block;color:var(--muted)}
+.csv-line input[type=checkbox]{width:var(--fs-md);height:var(--fs-md);accent-color:var(--teal);box-shadow:none;cursor:pointer}
+.csv-intro{text-align:center}
+.csv-drop{border:2.5px dashed var(--line-2);border-radius:var(--r);padding:22px 12px;text-align:center;display:grid;gap:8px;justify-items:center}
+.csv-drop .ic{width:var(--fs-kpi);height:var(--fs-kpi)}
+.csv-drop p{margin:0;font-size:var(--fs-sm)}
+.csv-drop.on{border-color:var(--teal)}
+.csv-text{white-space:pre-wrap;max-height:40vh;overflow:auto;font:inherit}
+.csv-image{width:100%;object-fit:contain;max-height:45vh}
+.csv-read{text-transform:none;font-size:var(--fs-xs);letter-spacing:normal}
 .csv-pv{overflow:auto;max-height:260px;border:1px solid var(--line);border-radius:var(--r-sm)}
 .csv-pv .t td,.csv-pv .t th{padding:6px 10px;font-size:var(--fs-sm);white-space:nowrap}
 .csv-pv .t tbody tr{cursor:default}
@@ -1049,14 +1078,18 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .csv-body label select,.csv-body label input:not([type=checkbox]){width:100%;max-width:100%;box-sizing:border-box;min-width:0}
 .csv-datefmt{display:grid;gap:4px;min-width:0}.csv-datefmt .csv-note{margin:0}
 .csv-datenote{color:var(--amber-ink)}
-.csv-chips{display:flex;gap:8px;flex-wrap:wrap}
-.csv-why{margin:8px 0 0;padding-left:18px;font-size:var(--fs-sm);color:var(--text-2)}
-.csv-warn{color:var(--amber-ink)}
 .csv-err{color:var(--red);font-weight:800}
-.csv-save{display:grid;gap:10px;margin-top:16px;padding-top:12px;border-top:1px dashed var(--line-2)}
-.csv-status{font-size:13px}
-@media (max-width:760px){.csv-grid{grid-template-columns:minmax(0,1fr)}}
-.csvm{max-width:100%}
+.csv-status{font-size:var(--fs-sm);overflow-wrap:anywhere}
+@media (max-width:760px){
+  .csv-grid{grid-template-columns:minmax(0,1fr)}
+  .csv-panes>.csv-review{grid-row:1}
+  .csvm .form,.csvm .modal-f,.csvm .drawer-h{padding:10px}
+  .csv-line{flex-wrap:wrap}
+  .csv-line label{flex-basis:100%;grid-template-columns:auto minmax(0,1fr) auto}
+  .csv-line label b{grid-column:3}
+  .csv-status:not(:empty){flex-basis:100%}
+}
+
 
 /* cancel choice, canceled plans, sidebar version chip, narrow widths (360px = 400% zoom) */
 .btn[disabled]{opacity:.65}
