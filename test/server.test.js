@@ -20,6 +20,25 @@ async function boot(dir, port = 0) { const s = createServer(dir); const p = awai
 const close = (s) => new Promise((r) => s.close(r));
 const upsert = (id, name) => [{ op: 'upsert', c: 'providers', id, set: { name, kind: 'saas' } }];
 
+test('an HTTP caller cannot claim collector audit and backup privileges', async () => {
+  const dir = tmpDir(), { s, url } = await boot(dir);
+  try {
+    const headers = { 'x-stacktally-token': s.token, 'x-stacktally': '1', 'content-type': 'application/json' };
+    const post = async (baseRev, ops) => {
+      const r = await fetch(url + '/api/ops', { method: 'POST', headers, body: JSON.stringify({ baseRev, ops, by: 'collector' }) });
+      assert.equal(r.status, 200);
+      return JSON.parse((await r.json()).text);
+    };
+    await post(0, [...upsert('prov_ai', 'Demo'), { op: 'upsert', c: 'accounts', id: 'acct_a', set: { providerId: 'prov_ai' } }]);
+    const db = await post(1, [{ op: 'upsert', c: 'usageObs', id: 'uo_a', set: {
+      accountId: 'acct_a', observedAt: '2026-01-01T00:00:00Z', weekPct: 20
+    } }]);
+    assert.equal(db.audit.at(-1).by, 'ui');
+    assert.equal(db.audit.at(-1).after.weekPct, 20);
+    assert.equal(fs.readdirSync(paths(dir).backups).length, 2);
+  } finally { await close(s); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('sent claims use the session, write header and one atomic winner across tabs', async () => {
   const dir = tmpDir(), { s, url } = await boot(dir);
   try {

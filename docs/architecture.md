@@ -39,7 +39,7 @@ Use a filesystem that enforces private access. FAT and exFAT volumes and SMB sha
 <workspace>/
   data/stacktally.json        the database (one JSON file; called data/acc.json before 0.1.0, renamed on first open)
   data/stacktally.json.lock   exists only while a write is running
-  backups/             one copy per save, rotated by time (see cli.md) (stacktally.<time>.r<revision>.json)
+  backups/             rotated by time (see cli.md) (stacktally.<time>.r<revision>.json)
   imports/             files you drop in (statements, invoices); imports/inbox is listed by `stacktally inbox`
   exports/             CSV files written by `stacktally export`
   logos/               logos added with `stacktally logo add`
@@ -62,10 +62,12 @@ Every write does the same steps, in `applyAndWrite` in the store:
 1. Take the lock file (`wx` open; a lock older than 30 seconds is treated as stale).
 2. Re-read the file and compare its `meta.revision` with the revision the caller started from. A mismatch is a conflict (HTTP 409) and the caller gets the current file back.
 3. Run `applyOps`, then `validate` on the result. Invalid data is never written.
-4. Copy the old file to `backups/`. Backups are kept by time: the newest 30, the newest of each of the last 14 days, and the newest of each of the last 8 weeks.
+4. Copy the old file to `backups/` unless the writer is `collector` and every change is to `usageObs`. These usage-only writes also skip rotation. Keep the newest 30 backups, the newest of each of the last 14 days, and the newest of each of the last 8 weeks.
 5. Write a temp file and rename it over `stacktally.json`, so a crash cannot leave half a file.
 
 `applyOps` appends one audit entry per change and raises `meta.revision` by one. Nothing edits `stacktally.json` by hand.
+
+The core [reconciles usage readings](data-model.md#usage-readings-schema-2) in memory. The caller submits the resulting operations, including retention deletes, through this write path. Only server or CLI code can designate the writer as `collector`. The HTTP operations endpoint accepts only the UI and CLI roles. Collector usage audit entries contain the operation, record reference, actor and time without copies of the readings. The newest 200 survive. All other changes retain their ordinary audit history.
 
 ## Local server
 
@@ -132,7 +134,7 @@ Design rules for the UI are in [AGENTS.md](../AGENTS.md).
 
 ## Reminders and outbound requests
 
-The running server checks at startup and every 15 minutes. Core builds the renewal, domain auto-renewal, undecided trial and usage-reset reminders from the workspace clock and alert days. Titles omit account identifiers. A financial reminder contains a plan or domain name, date and available amount. A reset uses a generic title and date.
+The running server checks at startup and every 15 minutes. Core builds renewal, domain auto-renewal, undecided trial and usage reminders from the workspace clock and alert days. Titles omit account identifiers. A financial reminder contains a plan or domain name, date and available amount. For any provider, a reset reminder gives the time the limit was due to reset. A program reading at or above `usageReadyMaxPct` (default 90) generates one generic threshold reminder per account and reset cycle. When the reset time is unknown, a reading below the threshold ends the cycle. Only local claim keys contain account IDs.
 
 With desktop, ntfy or webhook enabled, the server delivers to each selected channel. Otherwise a permitted browser tab can deliver while open. Authenticated `GET /api/reminders/sent` lists local claim keys. `POST` with `{ "key": "…" }` checks current eligibility and reserves one key under a lock. Both paths use the same durable claim before attempting delivery. The server records each channel's result in that claim: `sent`, `retry`, `failed` or `unknown`. A channel that failed before the request left the machine (DNS, connection refused, unreachable) or got 408, 425, 429 or 5xx is tried again on the next check, every 15 minutes, up to 3 attempts in all, while the reminder is still due; after that it is `failed`. A channel that got any other HTTP error is `failed` at once. A timeout, a shutdown or a crash during delivery may have reached the receiver, so that attempt is `unknown` and never repeated. A channel that succeeded is never sent again, even when another channel is retried. Exactly-once delivery is not promised: a retry after a 5xx can repeat a message the receiver did process, and an `unknown` attempt may never have arrived. A browser claim stays claimed whatever happens in the tab. The log in `data/reminders-sent.json` holds at most 500 claims for up to 120 days. When all 500 are still due, new reminders wait for space.
 

@@ -24,7 +24,8 @@ var core = (function () {
     domains:        { prefix: 'dom', req: ['name'], refs: { registrarAccountId: 'accounts', registrarId: 'providers', subscriptionId: 'subscriptions', paymentMethodId: 'paymentMethods', projectId: 'projects' }, enums: { status: ['active', 'expired', 'transferring', 'parked', 'closed', 'unknown'] } },
     websites:       { prefix: 'web', req: ['name'], refs: { domainId: 'domains', hostingId: 'hostings', projectId: 'projects' }, enums: { status: ['active', 'building', 'paused', 'closed', 'unknown'] } },
     hostings:       { prefix: 'host', req: ['providerId', 'name'], refs: { providerId: 'providers', accountId: 'accounts', subscriptionId: 'subscriptions' } },
-    usageObs:       { prefix: 'uo', req: ['accountId', 'observedAt'], refs: { accountId: 'accounts' } },
+    usageObs:       { prefix: 'uo', req: ['accountId', 'observedAt'], refs: { accountId: 'accounts' },
+                      enums: { source: ['codex', 'claude-code', 'manual'] }, bools: ['allowed'] },
     evidence:       { prefix: 'ev', req: ['type'], enums: { type: ['screenshot', 'invoice', 'csv', 'chat', 'manual', 'email'] } },
     audit:          { prefix: 'au', req: ['at', 'op'] }
   };
@@ -391,7 +392,8 @@ var core = (function () {
   var ERROR_CODES = ['meta_revision_missing', 'not_array', 'missing_id', 'duplicate_id', 'bad_id_prefix', 'missing_field', 'bad_enum', 'bad_pattern', 'dangling_ref', 'not_list',
     'bad_meta_status', 'missing_source', 'no_meta', 'bad_last4', 'bad_renew_decision', 'bad_date', 'bad_setting', 'secret_key', 'secret_value',
     'bad_tracking', 'bad_tracking_custom', 'duplicate_tracking_group', 'unknown_tracking_group', 'dangling_group', 'bad_price_varies',
-    'bad_currency', 'bad_day_of_month', 'bad_exp_month', 'bad_exp_year', 'bad_amount', 'bad_tz_offset', 'bad_boolean', 'duplicate_cycle_key'];
+    'bad_currency', 'bad_day_of_month', 'bad_exp_month', 'bad_exp_year', 'bad_amount', 'bad_tz_offset', 'bad_boolean', 'duplicate_cycle_key',
+    'bad_usage', 'bad_week_pct', 'bad_sources'];
   function issue(code, at, params) { return { code: code, at: at || null, params: params || {} }; }
   var SECRET_KEYS = /^(password|passwd|pass|pwd|cvv|cvc|pin|secret|token|accessToken|refreshToken|apiKey|api_key|cookie|sessionCookie|recoveryCode|recoveryCodes|privateKey|ssh|cardNumber|pan)$/i;
   // Other secret shapes are matched on the value alone. A card number is not (see cardIn): any 13-19 digits would also match bank references and phone numbers.
@@ -438,6 +440,51 @@ var core = (function () {
     });
     return out;
   }
+  // Trial edits and loaded schema-2 records share the same shape. This marker exists only
+  // between applyOps and validate, so an invalid edit gets the normal localized field error.
+  var editedWeekPct = Symbol('editedWeekPct');
+  function percent(n) { return Number.isFinite(n) && n >= 0 && n <= 100; }
+  function utc(s) {
+    return typeof s === 'string' && /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|\+00:00)$/.test(s) &&
+      parseT(s.slice(0, 10)) != null && parseT(s) != null;
+  }
+  function opaque(s) { return typeof s === 'string' && /^[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,127}$/.test(s); }
+  function onlyKeys(obj, keys) { return importObject(obj) && Object.keys(obj).every(function (k) { return keys.includes(k); }); }
+  function validSources(sources, accounts) {
+    var ids = new Set(), pairs = new Set();
+    return Array.isArray(sources) && sources.every(function (s) {
+      if (!onlyKeys(s, ['id', 'adapter', 'accountId', 'identity', 'on', 'linkedAt']) ||
+          !opaque(s.id) || ids.has(s.id) || !SPEC.usageObs.enums.source.includes(s.adapter) ||
+          !opaque(s.accountId) || !Object.hasOwn(accounts, s.accountId) || typeof s.on !== 'boolean' ||
+          (s.on && accounts[s.accountId].status === 'closed') || !utc(s.linkedAt) ||
+          !(s.identity === null || opaque(s.identity))) return false;
+      var pair = JSON.stringify([s.adapter, s.identity]);
+      if (pairs.has(pair)) return false;
+      ids.add(s.id); pairs.add(pair); return true;
+    });
+  }
+  function windowMinutes(w) {
+    var key = w.key.split(':').pop();
+    return key === '5h' ? 300 : key === 'week' ? 10080 : key === 'mnull' ? null : Number(key.slice(1)); // mnull = the provider did not give a length
+  }
+  function validWindows(list) {
+    var seen = new Set();
+    return Array.isArray(list) && list.every(function (w) {
+      if (!onlyKeys(w, ['key', 'model', 'unit', 'value', 'minutes', 'resetsAt']) ||
+          typeof w.key !== 'string' || !/^(?:[\w.-]+:)?(?:5h|week|m[1-9]\d*|mnull)$/.test(w.key) || seen.has(w.key) ||
+          w.unit !== 'percent' || !percent(w.value) || (w.model != null && !opaque(w.model)) ||
+          !(w.resetsAt === null || utc(w.resetsAt))) return false;
+      var length = windowMinutes(w);
+      seen.add(w.key);
+      return (length === null || Number.isSafeInteger(length)) && (w.minutes === null || w.minutes === length);
+    });
+  }
+  function programObs(o) { return o.source === 'codex' || o.source === 'claude-code'; }
+  function validUsage(o) {
+    if (o.windows !== undefined && (!validWindows(o.windows) || !utc(o.observedAt))) return false;
+    return !programObs(o) || (Array.isArray(o.windows) && (o.windows.length || typeof o.allowed === 'boolean') &&
+      onlyKeys(o, ['id', 'accountId', 'observedAt', 'windows', 'source', 'allowed', '_meta']));
+  }
   function validate(db) {
     var errors = [], warnings = [], ix = index(db);
     if (!db.meta || typeof db.meta.revision !== 'number') errors.push(issue('meta_revision_missing', 'meta.revision'));
@@ -463,6 +510,10 @@ var core = (function () {
           if (r._meta.status && META_STATUS.indexOf(r._meta.status) < 0) errors.push(issue('bad_meta_status', at));
           (r._meta.sources || []).forEach(function (e) { if (!ix.evidence[e]) errors.push(issue('missing_source', at, { id: e })); });
         } else if (c !== 'audit' && c !== 'evidence') warnings.push(issue('no_meta', at));
+        if (c === 'usageObs') {
+          if (!validUsage(r)) errors.push(issue('bad_usage', at));
+          if (r.weekPct != null && !percent(r.weekPct)) (r[editedWeekPct] ? errors : warnings).push(issue('bad_week_pct', at));
+        }
         if (c === 'subscriptions') {
           if (r.groupId != null && !customGroupsOf(db).some(function (g) { return g.id === r.groupId; })) errors.push(issue('dangling_group', at, { value: String(r.groupId).slice(0, 40) }));
           if (r.priceVaries != null && typeof r.priceVaries !== 'boolean') errors.push(issue('bad_price_varies', at));
@@ -498,7 +549,10 @@ var core = (function () {
     });
     if ((db.settings || {}).tzOffsetMin != null && !validTzOffset(db.settings.tzOffsetMin)) errors.push(issue('bad_tz_offset', 'settings.tzOffsetMin', { value: JSON.stringify(db.settings.tzOffsetMin).slice(0, 40) }));
     if ((db.settings || {}).tracking != null) trackingIssues(db.settings.tracking).forEach(function (e) { errors.push(e); });
-    var notifications = (db.settings || {}).notifications;
+    var settings = db.settings || {};
+    if (settings.sources !== undefined && !validSources(settings.sources, ix.accounts)) errors.push(issue('bad_sources', 'settings.sources'));
+    if (settings.usageStaleHours != null && !(Number.isFinite(settings.usageStaleHours) && settings.usageStaleHours > 0)) errors.push(issue('bad_usage', 'settings.usageStaleHours'));
+    var notifications = settings.notifications;
     scanSecrets(db, '$', [], null, notifications ? [notifications.ntfy, notifications.webhook] : []).forEach(function (s) { errors.push(s); });
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
@@ -519,7 +573,23 @@ var core = (function () {
   function applyOps(dbIn, ops, by, nowMs) {
     var db = clone(dbIn), now = isoVN(nowMs == null ? Date.now() : nowMs), changes = [];
     var auN = 0, rev = (db.meta.revision || 0) + 1;
-    function audit(entry) { auN++; entry.id = 'au_' + rev + '_' + auN; entry.at = now; entry.by = by; db.audit.push(entry); }
+    var collected = false;
+    function audit(entry) {
+      auN++; entry.id = 'au_' + rev + '_' + auN; entry.at = now; entry.by = by;
+      if (by === 'collector' && entry.entity === 'usageObs') {
+        collected = true;
+        delete entry.before; delete entry.after; delete entry.note;
+      }
+      db.audit.push(entry);
+    }
+    function stopSources(id, remove) {
+      var list = db.settings.sources;
+      if (!Array.isArray(list) || !list.some(function (s) { return s && s.accountId === id && (remove || s.on); })) return;
+      db.settings.sources = remove ? list.filter(function (s) { return s?.accountId !== id; }) :
+        list.map(function (s) { return s?.accountId === id ? { ...s, on: false } : s; });
+      audit({ op: 'setting', entity: 'settings', ref: 'sources', before: list, after: db.settings.sources });
+      changes.push({ op: 'setting', key: 'sources' });
+    }
     (ops || []).forEach(function (op, k) {
       if (op.op === 'setting') {
         var before = db.settings[op.key];
@@ -539,6 +609,7 @@ var core = (function () {
       var arr = db[op.c], i = arr.findIndex(function (r) { return r.id === op.id; });
       if (op.op === 'delete') {
         if (i < 0) return;
+        if (op.c === 'accounts') stopSources(op.id, true);
         audit({ op: 'delete', entity: op.c, ref: op.id, before: arr[i], after: null, note: op.note || null });
         arr.splice(i, 1); changes.push({ op: 'delete', c: op.c, id: op.id }); return;
       }
@@ -570,10 +641,19 @@ var core = (function () {
       }
       if (!created && !Object.keys(a).length) return;
       rec = orderRecord(rec);
+      if (op.c === 'usageObs' && rec.weekPct != null && !percent(rec.weekPct) &&
+          (Object.hasOwn(a, 'weekPct') || arr[i]?.[editedWeekPct])) rec[editedWeekPct] = true;
+      if (op.c === 'accounts' && rec.status === 'closed') stopSources(rec.id, false);
       if (created) arr.push(rec); else arr[i] = rec;
       audit({ op: created ? 'create' : 'update', entity: op.c, ref: op.id, before: created ? null : b, after: a, note: op.note || null });
       changes.push({ op: created ? 'create' : 'update', c: op.c, id: op.id, fields: Object.keys(a) });
     });
+    if (collected) {
+      var count = 0;
+      db.audit = db.audit.reverse().filter(function (e) {
+        return e.by !== 'collector' || e.entity !== 'usageObs' || ++count <= 200;
+      }).reverse();
+    }
     if (changes.length) { db.meta.revision = rev; db.meta.updatedAt = now; db.meta.updatedBy = by; }
     return { db: db, changes: changes };
   }
@@ -602,7 +682,125 @@ var core = (function () {
     return JSON.stringify(out, null, 2) + '\n';
   }
 
-  // ---------- Claude weekly reset ----------
+  // ---------- usage sources and reconciliation ----------
+  function linkSourceOps(db, source) {
+    var list = (db.settings.sources || []).filter(function (s) { return s.id !== source.id; });
+    list.push({ on: true, ...source });
+    if (!validSources(list, index(db).accounts) || scanSecrets(list, '$', []).length) throw new Error('bad_sources');
+    return [{ op: 'setting', key: 'sources', value: list }];
+  }
+  function unlinkSourceOps(db, sourceId) {
+    var list = db.settings.sources || [], kept = list.filter(function (s) { return s.id !== sourceId; });
+    return kept.length === list.length ? [] : [{ op: 'setting', key: 'sources', value: kept }];
+  }
+  function validReading(r, now) {
+    return onlyKeys(r, ['v', 'kind', 'adapter', 'identity', 'observedAt', 'windows', 'allowed']) &&
+      r.v === 1 && r.kind === 'usage' && SPEC.usageObs.enums.source.includes(r.adapter) &&
+      (r.identity === null || opaque(r.identity)) && utc(r.observedAt) && parseT(r.observedAt) <= now + 300000 &&
+      (r.allowed === null || typeof r.allowed === 'boolean') && validWindows(r.windows) &&
+      (r.windows.length > 0 || r.allowed !== null) && !scanSecrets(r, '$', []).length;
+  }
+  function usageLevel(settings, pct) {
+    return !percent(pct) ? 'unknown' : pct >= (settings.usageReadyMaxPct ?? 90) ? 'limit' :
+      pct >= (settings.usageLowPct ?? 75) ? 'low' : 'ready';
+  }
+  // Keep the original observation alongside each window. Missing windows never acquire a newer timestamp.
+  function usageHistory(db, accountId) {
+    var current = new Map(), latest = null;
+    function add(o) {
+      if (o.accountId !== accountId || o._meta?.status === 'superseded') return;
+      var at = parseT(o.observedAt);
+      if (!latest || at > latest.at) latest = { o, at };
+      function put(w) {
+        var old = current.get(w.key);
+        if (!old || at > old.at) current.set(w.key, { o, at, w });
+      }
+      (o.windows || []).forEach(put);
+      if (o.resetWeekday != null) put({ key: 'week', minutes: 10080, unit: 'percent',
+        value: percent(o.weekPct) ? o.weekPct : null, resetsAt: nextWeekday(at, o.resetWeekday, o.resetTime) });
+    }
+    db.usageObs.forEach(add);
+    return { current, add, get latest() { return latest; } };
+  }
+  function compareUsage(history, r, settings) {
+    var at = parseT(r.observedAt), last = history.latest, fresh = false, older = false;
+    if (!last) return 'new';
+    if (last.at === at && last.o.allowed != null && r.allowed != null && last.o.allowed !== r.allowed) return 'conflict';
+    var changed = at > last.at && (r.allowed !== (last.o.allowed ?? null) || at - last.at >= DAY / 4);
+    for (var w of r.windows) {
+      var prev = history.current.get(w.key);
+      if (!prev) { changed = true; continue; }
+      if (prev.at > at) { older = true; continue; }
+      var p = prev.w, reset = parseT(w.resetsAt), before = parseT(p.resetsAt);
+      var different = w.minutes !== p.minutes || (w.model ?? null) !== (p.model ?? null);
+      if (prev.at === at) {
+        if (different || reset !== before || w.value !== p.value) return 'conflict';
+        continue;
+      }
+      fresh = true;
+      if (different || (reset === null) !== (before === null) || Math.abs(reset - before) > 120000 ||
+          Math.abs(p.value - w.value) >= 5 || usageLevel(settings, p.value) !== usageLevel(settings, w.value) ||
+          at - prev.at >= DAY / 4 || prev.o.source !== r.adapter) changed = true;
+    }
+    if (changed) return 'newer';
+    return (older && !fresh) || (!r.windows.length && at < last.at) ? 'stale' : 'duplicate';
+  }
+  var USAGE_FULL_DAYS = 3; // every program reading is kept this long, then the last one per account and day
+  function usageDay(at, settings) {
+    return Math.floor((at + (settings.tzOffsetMin ?? 420) * 60000) / DAY);
+  }
+  function pruneUsage(records, now, settings, ops) {
+    var daily = new Map();
+    records.forEach(function (o) {
+      if (!programObs(o)) return;
+      var at = parseT(o.observedAt), age = now - at;
+      if (age <= USAGE_FULL_DAYS * DAY) return;
+      if (age <= 400 * DAY) {
+        var key = o.accountId + ':' + usageDay(at, settings), prev = daily.get(key);
+        if (!prev || prev.at < at) daily.set(key, { at, id: o.id });
+        if (!prev) return;
+        if (prev.at < at) o = prev;
+      }
+      ops.push({ op: 'delete', c: 'usageObs', id: o.id });
+    });
+  }
+  function reconcile(db, readings, { now, sourceId }) {
+    var tm = parseT(now), ops = [], outcomes = [], pending = [];
+    var source = (db.settings.sources || []).find(function (s) { return s.id === sourceId && s.on; });
+    var account = source && db.accounts.find(function (a) { return a.id === source.accountId && a.status !== 'closed'; });
+    var history = account && usageHistory(db, account.id);
+    readings.forEach(function (r, i) {
+      if (!Number.isFinite(tm) || !validReading(r, tm)) outcomes[i] = { code: 'invalid' };
+      else if (!account || source.adapter !== r.adapter) outcomes[i] = { code: 'unknown_account' };
+      else if (source.identity !== null && source.identity !== r.identity) outcomes[i] = { code: 'identity_changed', accountId: account.id };
+      else pending.push({ r, i, at: parseT(r.observedAt) });
+    });
+    // Decisions see earlier operations in this batch, but outcomes follow the caller's order.
+    var ids, added = [];
+    pending.sort(function (a, b) { return a.at - b.at; }).forEach(function ({ r, i, at }) {
+      var code = compareUsage(history, r, db.settings);
+      // A replay of an already compacted day must not reinsert and immediately delete the same sample.
+      if (r.adapter !== 'manual' && tm - at > USAGE_FULL_DAYS * DAY && (tm - at > 400 * DAY || db.usageObs.some(function (o) {
+        if (o.accountId !== account.id || !programObs(o)) return false;
+        var other = parseT(o.observedAt);
+        return other > at && tm - other > USAGE_FULL_DAYS * DAY && usageDay(other, db.settings) === usageDay(at, db.settings);
+      }))) code = 'stale';
+      outcomes[i] = { code, accountId: account.id };
+      if (code !== 'new' && code !== 'newer') return;
+      if (!ids) ids = new Set(db.usageObs.map(function (o) { return o.id; }));
+      var base = 'uo_' + account.id + '_' + at.toString(36), id = base, n = 0;
+      while (ids.has(id)) id = base + '_' + (++n);
+      ids.add(id);
+      var set = { accountId: account.id, observedAt: r.observedAt, windows: clone(r.windows), source: r.adapter, allowed: r.allowed };
+      ops.push({ op: 'upsert', c: 'usageObs', id, set });
+      var o = { id, ...set };
+      history.add(o); added.push(o);
+    });
+    if (added.length) pruneUsage(db.usageObs.concat(added), tm, db.settings, ops);
+    return { ops, outcomes };
+  }
+
+  // ---------- usage status ----------
   function latestObs(db, accountId) {
     var best = null;
     db.usageObs.forEach(function (o) { if (o.accountId === accountId && !(o._meta && o._meta.status === 'superseded') && (!best || parseT(o.observedAt) > parseT(best.observedAt))) best = o; });
@@ -615,18 +813,38 @@ var core = (function () {
     if (t <= afterMs) t += 7 * DAY;
     return t;
   }
-  // Quota status of any account that has usage readings (Claude, ChatGPT, Gemini...), from its latest reading.
+  // Quota status across the newest observations of each window.
   // state: ready | low | limit | unknown. detail keeps the finer cause: no_data | no_pct | ready | low | limited | likely_reset.
   // pct = percent used in the current window, resetAt = next reset (ms), observedAt = when the reading was taken (ms).
   function usageStatus(db, accountId, nowMs) {
-    var o = latestObs(db, accountId), max = db.settings.usageReadyMaxPct || 90, lowAt = db.settings.usageLowPct || 75;
-    if (!o || o.resetWeekday == null) return { state: 'unknown', detail: 'no_data', obs: o, pct: null, resetAt: null, observedAt: o ? parseT(o.observedAt) : null };
-    var obsAt = parseT(o.observedAt), r1 = nextWeekday(obsAt, o.resetWeekday, o.resetTime);
-    if (nowMs < r1) {
-      var detail = o.weekPct == null ? 'no_pct' : o.weekPct >= max ? 'limited' : o.weekPct >= lowAt ? 'low' : 'ready';
-      return { state: detail === 'limited' ? 'limit' : detail === 'no_pct' ? 'unknown' : detail, detail: detail, obs: o, resetAt: r1, pct: o.weekPct, estimated: false, observedAt: obsAt };
+    var history = usageHistory(db, accountId), last = history.latest, staleMs = (db.settings.usageStaleHours ?? 24) * 3600000;
+    var rank = { likely_reset: 0, unknown: 1, ready: 2, low: 3, limit: 4 };
+    var windows = Array.from(history.current.values(), function ({ w, at }) {
+      var resetsAt = parseT(w.resetsAt), expired = resetsAt != null && nowMs >= resetsAt;
+      var state = expired ? 'likely_reset' : usageLevel(db.settings, w.value);
+      var window = { key: w.key, value: w.value, resetsAt, observedAt: at, state, expected: expired };
+      var minutes = windowMinutes(w);
+      if (nowMs - at > (minutes && minutes < 1440 ? minutes * 60000 : staleMs)) window.stale = true;
+      return window;
+    });
+    windows.sort(function (a, b) {
+      return rank[b.state] - rank[a.state] || b.value - a.value || b.observedAt - a.observedAt || a.key.localeCompare(b.key);
+    });
+    var denied = last?.o.allowed === false && (!last.o.windows?.length ||
+      last.o.windows.some(function (w) { return w.resetsAt == null || parseT(w.resetsAt) > nowMs; }));
+    // A denial can arrive on its own. Do not attribute it to another reading's percentage or clock.
+    var best = denied ? windows.find(function (w) { return history.current.get(w.key).o === last.o; }) : windows[0];
+    var o = best ? history.current.get(best.key).o : last?.o || null;
+    var expired = best?.state === 'likely_reset', state = denied ? 'limit' : expired || !best ? 'unknown' : best.state;
+    var detail = state === 'limit' ? 'limited' : !best ? 'no_data' : expired ? 'likely_reset' : state === 'unknown' ? 'no_pct' : state;
+    var result = { state, detail, obs: o, pct: expired ? null : best?.value ?? null, resetAt: best?.resetsAt ?? null,
+      estimated: !!expired, observedAt: best?.observedAt ?? last?.at ?? null, windows, source: o ? o.source || 'manual' : null };
+    if (expired) {
+      result.lastResetAt = best.resetsAt;
+      result.resetAt = o.resetWeekday == null ? null : nextWeekday(nowMs, o.resetWeekday, o.resetTime);
     }
-    return { state: 'unknown', detail: 'likely_reset', obs: o, resetAt: nextWeekday(nowMs, o.resetWeekday, o.resetTime), lastResetAt: r1, pct: null, estimated: true, observedAt: obsAt };
+    if (best ? best.stale : last && nowMs - last.at > staleMs) result.stale = true;
+    return result;
   }
   // Kept for one release: the same answer with the Claude-era state names (no_data | no_pct | ready | low | limited | likely_reset).
   function claudeStatus(db, accountId, nowMs) { var u = usageStatus(db, accountId, nowMs); u.state = u.detail; return u; }
@@ -1053,6 +1271,10 @@ var core = (function () {
     (ops || []).forEach(function (op) {
       if (op.op === 'setting') { var sv = (work.settings || {})[op.key]; out.unshift(Object.assign({ op: 'setting', key: op.key }, sv === undefined ? { unset: true } : { value: clone(sv) })); work = applyOps(work, [op], 'undo').db; return; }
       var cur = (work[op.c] || []).filter(function (r) { return r.id === op.id; })[0];
+      if (op.c === 'accounts' && (op.op === 'delete' || op.set?.status === 'closed') &&
+          work.settings.sources?.some(function (s) { return s.accountId === op.id && (s.on || op.op === 'delete'); })) {
+        out.unshift({ op: 'setting', key: 'sources', value: clone(work.settings.sources) });
+      }
       if (op.op === 'delete') { if (cur) { var all = {}; Object.keys(cur).forEach(function (f) { if (f !== 'id' && f !== '_meta') all[f] = clone(cur[f]); }); out.unshift({ op: 'upsert', c: op.c, id: op.id, set: all, status: cur._meta && cur._meta.status }); } }
       else if (!cur) out.unshift({ op: 'delete', c: op.c, id: op.id });
       else {
@@ -1853,6 +2075,27 @@ var core = (function () {
     return out;
   }
 
+  // Anchor a claim to the first high reading in this cycle even if the reset clock drifts slightly.
+  // Without a reset time, the next below-threshold reading ends the run.
+  function usageLimitCycle(db, accountId, w, observedAt) {
+    var reset = parseT(w.resetsAt), first = observedAt, cycle = reset ?? observedAt, below = -Infinity;
+    var highs = [];
+    db.usageObs.forEach(function (o) {
+      if (o.accountId !== accountId || !programObs(o) || o._meta?.status === 'superseded') return;
+      var sample = o.windows.find(function (v) { return v.key === w.key; });
+      if (!sample) return;
+      var at = parseT(o.observedAt), end = parseT(sample.resetsAt);
+      if (reset == null) {
+        if (end != null || usageLevel(db.settings, sample.value) !== 'limit') below = Math.max(below, at);
+        else highs.push(at);
+      } else if (end != null && Math.abs(end - reset) <= 120000 && at < first && usageLevel(db.settings, sample.value) === 'limit') {
+        first = at; cycle = end;
+      }
+    });
+    highs.forEach(function (at) { if (at > below) cycle = Math.min(cycle, at); });
+    return cycle;
+  }
+
   // Keep identifiers in the local claim key. Only the four payload fields may leave the machine.
   function dueReminders(db, tm) {
     var days = (Array.isArray(db.settings.alertDays) ? db.settings.alertDays : [7, 14, 30])
@@ -1868,18 +2111,30 @@ var core = (function () {
         kind: e.kind, name: name || 'StackTally', at: e.at, money: trial ? e.after : e.money,
         estimate: e.estimated && e.amount != null ? { amount: e.amount, currency: reportCurrencyOf(db) } : null });
     });
-    db.accounts.forEach(function (a) {
-      if (a.platform !== 'claude' || a.status === 'closed') return;
-      var st = claudeStatus(db, a.id, tm);
-      if (st.state === 'likely_reset') out.push({ key: 'reset:' + a.id + ':' + st.lastResetAt, kind: 'reset', at: st.lastResetAt });
+    usageAccounts(db).forEach(function (a) {
+      var seen = new Set();
+      usageHistory(db, a.id).current.forEach(function ({ w, o, at }) {
+        var reset = parseT(w.resetsAt), event;
+        // A short window resets several times a day: worth a word only when it had run out.
+        if (reset != null && reset <= tm) event = w.key !== 'week' && usageLevel(db.settings, w.value) !== 'limit' ? null : { key: 'reset:' + a.id + ':' + reset, kind: 'reset', at: reset };
+        else if (programObs(o) && usageLevel(db.settings, w.value) === 'limit') {
+          var cycle = usageLimitCycle(db, a.id, w, at);
+          event = { key: 'usage_limit:' + a.id + ':' + cycle, kind: 'usage_limit', at: reset ?? cycle, pct: db.settings.usageReadyMaxPct ?? 90 };
+        }
+        if (event && !seen.has(event.key)) { seen.add(event.key); out.push(event); }
+      });
     });
     return out;
   }
   function reminderPayload(e, t, locale) {
     var date = dayKey(e.at), trial = e.kind === 'trial_ends', reset = e.kind === 'reset';
+    if (reset || e.kind === 'usage_limit') {
+      return { title: reset ? t('rem.reset') : t('rem.usage_limit', { pct: e.pct }),
+        body: reset ? isoVN(e.at).slice(0, 16).replace('T', ' ') : '', at: new Date(e.at).toISOString(), kind: e.kind };
+    }
     function price(m) { return formatMoney(m.amount, m.currency, { locale: locale }); }
-    var title = reset ? t('rem.reset') : t(trial ? 'notify.trial_ends' : 'notify.renews', { name: e.name, date: date });
-    var body = reset ? date : trial ? (e.money ? t('notify.trial_after', { price: price(e.money) }) : t('notify.trial_no_price')) :
+    var title = t(trial ? 'notify.trial_ends' : 'notify.renews', { name: e.name, date: date });
+    var body = trial ? (e.money ? t('notify.trial_after', { price: price(e.money) }) : t('notify.trial_no_price')) :
       (e.money ? price(e.money) : '') + (e.estimate ? ' ≈ ' + price(e.estimate) : '');
     return { title: title, body: body, at: new Date(e.at).toISOString(), kind: e.kind };
   }
@@ -1913,7 +2168,8 @@ var core = (function () {
     return out;
   }
 
-  return { notificationDefaults: notificationDefaults, dueReminders: dueReminders, reminderPayload: reminderPayload, reminderText: reminderText,
+  return { reconcile, linkSourceOps, unlinkSourceOps,
+    notificationDefaults: notificationDefaults, dueReminders: dueReminders, reminderPayload: reminderPayload, reminderText: reminderText,
     exampleReminder: exampleReminder, exportJson: exportJson, SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,

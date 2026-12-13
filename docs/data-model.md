@@ -63,9 +63,23 @@ Every record has an `id` that starts with the collection prefix and an underscor
 | `hostings` | `host` | `providerId`, `name` | A hosting plan. |
 | `usageObs` | `uo` | `accountId`, `observedAt` | A reading of usage for an account (for example a quota percentage). |
 | `evidence` | `ev` | `type` | Where a fact came from: `screenshot invoice csv chat manual email`. |
-| `audit` | `au` | `at`, `op` | Written by `applyOps` only. One entry per change, with before and after. |
+| `audit` | `au` | `at`, `op` | Written by `applyOps` only. Collector usage entries omit before and after and keep only the newest 200. |
 
 References (`providerId`, `accountId`, `paymentMethodId`, `projectIds`, and so on) must point at an existing record. `validate` reports dangling ones.
+
+## Usage readings (schema 2)
+
+`settings.sources` is an optional list of `{ id, adapter, accountId, identity, on, linkedAt }`. Each source ID and each adapter and identity pair is unique. IDs and identities are opaque identifiers. Keep paths and email addresses out of them. A null identity means the adapter supplied none. Closing an account turns its sources off. Deleting an account removes its links. Other references still have to be resolved before deletion.
+
+`linkSourceOps(db, source)` adds or replaces a link by ID. Supply a UTC `linkedAt` and an existing account. The link defaults to on. `unlinkSourceOps(db, sourceId)` removes it. Both return setting operations.
+
+`reconcile(db, readings, { now, sourceId })` takes a clock in milliseconds and readings for one link. Each reading has `v: 1`, `kind: 'usage'`, an `adapter` of `codex`, `claude-code` or `manual`, an `identity` or null, UTC `observedAt`, `windows` and a boolean or null `allowed`. A known identity must match. Times over five minutes ahead, unknown fields and duplicate window keys are invalid.
+
+- Each window has a `key` of `5h`, `week` or `m<minutes>`, optionally prefixed with a bucket and a colon. It holds an optional `model`, `unit: 'percent'`, numeric `value` from 0 through 100, `minutes` and UTC `resetsAt`. Duration and reset may be null. Missing windows retain their own last observation.
+- The result contains `ops` and one entry in `outcomes` per input, in input order. Only `new` and `newer` produce changes. Other outcomes are `duplicate` (including coalesced samples), `stale`, `unknown_account`, `identity_changed`, `conflict` for disagreement at the same instant, and `invalid`.
+- A program reading stores only `accountId`, `observedAt`, `windows`, the adapter as `source` and `allowed`, plus the usual ID and metadata. Typed weekly entries still use `weekPct`, `resetWeekday` and `resetTime`. Existing invalid percentages give a warning and count as unknown. New out-of-range edits fail validation.
+- `usageStatus` returns the most restrictive current window and its source. Window times are milliseconds. Once a reset is due, that window has `state: 'likely_reset'` and `expected: true` until observed again. A current denial forces `limit`. Readings older than `settings.usageStaleHours` (default 24) carry `stale: true`. Sub-day windows use their own duration.
+- Within six hours, changes below five percentage points and reset shifts of at most two minutes coalesce while state and window details stay the same. Program records remain in full for 3 days, then only the last per account and workspace day survives through day 400. Manual records stay.
 
 ## Record metadata
 

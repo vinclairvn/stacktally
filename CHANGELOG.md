@@ -4,7 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+- The core can reconcile linked AI usage readings, track each quota window independently and warn when a provider reports usage at the configured limit. Reset reminders give the scheduled time for any provider.
+- Automatic usage history is bounded. Collector-only usage writes preserve the existing financial backups.
+
 ### Fixed
+- Invalid weekly percentages in old workspaces now show a warning. New entries must be between 0 and 100 percent.
 - Linked refunds now reduce the original invoice payment without hiding it.
 - CSV imports report matching rows from other profiles and currency conflicts on existing keys. Each stored transaction holds back one matching row.
 - The editor saves date and time fields in the workspace time zone.

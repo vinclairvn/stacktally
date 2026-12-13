@@ -1,5 +1,5 @@
 // Single-writer JSON store. One data workspace = <dir>/data/stacktally.json + <dir>/backups/ + <dir>/imports/.
-// Every write: take the lock file, re-read the revision, validate, back up the old file, write a temp file, rename.
+// Lock, re-read the revision, validate, back up (except collector-only usage), write a temp file, rename.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -404,11 +404,14 @@ export function applyAndWrite(dir, ops, by, expectRevision) {
     const v = core.validate(res.db);
     if (!v.ok) throw new StoreError('invalid', t('stInvalid', { list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
     if (!res.changes.length) return { db: cur, text: curText, changes: [] };
-    ensurePrivateDir(p.backups);
-    saveCopy(p, curText, cur.meta.revision);
+    const backup = by !== 'collector' || res.changes.some(change => change.c !== 'usageObs');
+    if (backup) {
+      ensurePrivateDir(p.backups);
+      saveCopy(p, curText, cur.meta.revision);
+    }
     const text = core.serialize(res.db);
     replaceData(p, text);
-    rotateBackups(dir); // only after the new file is in place
+    if (backup) rotateBackups(dir); // only after the new file is in place
     return { db: res.db, text, changes: res.changes };
   } finally {
     releaseLock(p.lock, token);

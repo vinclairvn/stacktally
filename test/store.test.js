@@ -15,6 +15,31 @@ const upsert = (id, name) => [{ op: 'upsert', c: 'providers', id, set: { name, k
 const deadPid = () => spawnSync(process.execPath, ['-e', '0']).pid;
 const age = (file, ms) => { const t = new Date(Date.now() - ms); fs.utimesSync(file, t, t); };
 
+test('only collector writes consisting entirely of usage changes skip backups', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  applyAndWrite(dir, [...upsert('prov_ai', 'Demo'),
+    { op: 'upsert', c: 'accounts', id: 'acct_demo', set: { providerId: 'prov_ai' } }], 'ui');
+  const before = listBackups(dir);
+  const usage = value => ({ op: 'upsert', c: 'usageObs', id: 'uo_demo', set: {
+    accountId: 'acct_demo', observedAt: '2026-01-01T00:00:00Z', source: 'codex',
+    windows: [{ key: '5h', unit: 'percent', value, minutes: 300, resetsAt: null }]
+  } });
+  const saved = applyAndWrite(dir, [usage(20)], 'collector');
+  assert.deepEqual(listBackups(dir), before);
+  assert.equal(saved.db.audit.at(-1).after, undefined);
+  const mixed = applyAndWrite(dir, [usage(30), ...upsert('prov_ai', 'Updated')], 'collector');
+  assert.equal(listBackups(dir).length, before.length + 1);
+  assert.equal(mixed.db.audit.at(-1).after.name, 'Updated');
+  const ordinary = applyAndWrite(dir, [{ ...usage(40), by: 'collector' }], 'ui');
+  assert.equal(ordinary.db.audit.at(-1).by, 'ui');
+  assert.equal(ordinary.db.audit.at(-1).before.windows[0].value, 30);
+  assert.equal(listBackups(dir).length, before.length + 2);
+  assert.throws(() => applyAndWrite(dir, [{ op: 'upsert', c: 'usageObs', id: 'uo_bad',
+    set: { accountId: 'acct_demo', observedAt: '2026-01-01T00:00:00Z', weekPct: 101 } }], 'ui'),
+    e => e.code === 'invalid' && e.errors[0].code === 'bad_week_pct');
+});
+
 test('migrate keeps a wrong-type collection and validate rejects it', () => {
   const raw = core.emptyDb(); raw.accounts = { not: 'an array' }; raw.emails = null;
   const db = core.migrate(raw);
