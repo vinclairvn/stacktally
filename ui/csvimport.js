@@ -101,12 +101,13 @@ function colOptions(i, withNone) {
 }
 function colSel(k, label, none) { return sel('col.' + k, label, colOptions(S.csvi.map.cols[k], none)); }
 function previewTable() {
-  var c = S.csvi, m = c.map, rows = c.rows.slice(0, PREVIEW_ROWS), n = rows.reduce(function (a, r) { return Math.max(a, r.length); }, 0), hdr = '<th>#</th>';
-  for (var k = 0; k < n; k++) hdr += '<th>' + h(t('csvin.column', { n: k + 1 })) + '</th>';
-  return '<div class="csv-pv"><table class="t">' + (m.skipRows ? '' : '<thead><tr>' + hdr + '</tr></thead>') + '<tbody>' + rows.map(function (r, i) {
-    var tds = ''; for (var k2 = 0; k2 < n; k2++) tds += '<td>' + h(r[k2] == null ? '' : String(r[k2]).slice(0, 60)) + '</td>';
-    return '<tr' + (i < m.skipRows ? ' class="csv-hd"' : '') + '><td class="muted">' + (i + 1) + '</td>' + tds + '</tr>';
-  }).join('') + '</tbody></table></div>';
+  const c = S.csvi, m = c.map, rows = c.rows.slice(0, PREVIEW_ROWS), n = Math.max(0, ...rows.map(r => r.length)), k = m.cols;
+  // Once the columns are known, show the ones that matter, so the amount is never scrolled out of sight.
+  const used = [k.date, k.merchant, ...(m.mode === 'two' ? [k.debit, k.credit] : [k.amount])].filter(x => x != null && x < n);
+  const cols = ready() ? [...new Set(used)] : Array.from({ length: n }, (_, x) => x);
+  const cell = (r, x) => { const v = String(r[x] ?? ''); return '<td title="' + h(v.slice(0, 200)) + '">' + h(v.length > 21 ? v.slice(0, 20) + '…' : v) + '</td>'; };
+  return '<div class="csv-pv"><table class="t">' + (m.skipRows ? '' : '<thead><tr>' + cols.map(x => '<th>' + h(t('csvin.column', { n: x + 1 })) + '</th>').join('') + '</tr></thead>') +
+    '<tbody>' + rows.map((r, y) => '<tr' + (y < m.skipRows ? ' class="csv-hd"' : '') + '>' + cols.map(x => cell(r, x)).join('') + '</tr>').join('') + '</tbody></table></div>';
 }
 // "01/12/2026: 1 Dec or 12 Jan?" under Date format, while the file itself cannot tell day from month
 function dateNote() {

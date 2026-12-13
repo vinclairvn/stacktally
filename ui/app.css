@@ -1069,7 +1069,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .csv-image{width:100%;object-fit:contain;max-height:45vh}
 .csv-read{text-transform:none;font-size:var(--fs-xs);letter-spacing:normal}
 .csv-pv{overflow:auto;max-height:260px;border:1px solid var(--line);border-radius:var(--r-sm)}
-.csv-pv .t td,.csv-pv .t th{padding:6px 10px;font-size:var(--fs-sm);white-space:nowrap}
+.csv-pv .t td,.csv-pv .t th{padding:6px 7px;font-size:var(--fs-sm);white-space:nowrap}
 .csv-pv .t tbody tr{cursor:default}
 .csv-hd td{background:var(--well);font-weight:800}
 .csv-note{margin:6px 0 0;font-size:var(--fs-sm)}
