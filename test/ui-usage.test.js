@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer, requestControl } from '../src/server/server.js';
+import { ensureWorkspace, applyAndWrite } from '../src/server/store.js';
+import en from '../ui/i18n/en.js';
+import vi from '../ui/i18n/vi.js';
 import { core } from '../src/core/index.js';
 
+const realFetch = globalThis.fetch;
 globalThis.core = core;
 const noop = () => {};
 const element = () => ({ addEventListener: noop, focus: noop, appendChild: noop, remove: noop, style: {}, dataset: {},
@@ -13,9 +24,9 @@ globalThis.localStorage = { getItem: () => null, setItem: noop };
 const { S } = await import('../ui/state.js');
 const { recommendation, vAI } = await import('../ui/views/ai.js');
 const { usageRows, railBlocks } = await import('../ui/lib/rail.js');
-const { consent, previewBody, usagePost, usageAction, loadUsage, accountOptions } = await import('../ui/connections.js');
-const { poll, save } = await import('../ui/lib/api.js');
-const { stopApp, shell } = await import('../ui/shell.js');
+const { consent, previewBody, lineBody, usagePost, usageAction, loadUsage, accountOptions, failed, errorKey } = await import('../ui/connections.js');
+const { poll, save, loadFromServer, api } = await import('../ui/lib/api.js');
+const { stopApp, shell, runMenu } = await import('../ui/shell.js');
 const { setLang } = await import('../ui/lib/i18n.js');
 
 const calls = [];
@@ -38,7 +49,8 @@ function setup() {
   for (const handle of ['work', 'home']) db.accounts.push({ id: 'acct_' + handle, platform: 'chatgpt', providerId: 'prov_openai',
     handle, ...(handle === 'work' ? { loginEmailId: 'em_work' } : {}) });
   Object.assign(S, { db, base: db, baseRev: db.meta.revision, _ix: null, pending: [], view: 'ai', mode: 'rw', setupChecked: true,
-    usage: { tools: [tool], sources: [], unsure: [] }, usageBusy: false, offline: false, stopped: false, modal: null, err: null });
+    usage: { tools: [tool], sources: [], unsure: [] }, usageBusy: false, usageNotice: null, usageError: null,
+    offline: false, stopped: false, modal: null, err: null });
   setLang('en');
 }
 test.beforeEach(setup);
@@ -98,7 +110,8 @@ test('consent, account matching and Claude Code settings preview escape tool out
   assert.match(accountOptions('codex', { email: 'WORK@example.com' }), /value="acct_work" selected/);
   assert.match(accountOptions('codex', { email: 'other@example.com' }), /value="\+" selected/);
   assert.doesNotMatch(accountOptions('codex', {}), / selected/);
-  const html = previewBody('claude-code', { display: { email: 'a@example.com', plan: '<Pro>' } }, { before: '<old>', after: '"new"' });
+  const html = previewBody('claude-code', { display: { email: 'a@example.com', plan: '<Pro>' } }) +
+    lineBody({ before: '<old>', after: '"new"' });
   assert.match(html, /a@example.com · &lt;Pro&gt;.*&lt;old&gt;.*&quot;new&quot;/);
   assert.equal(JSON.stringify(S.db), before);
 });
@@ -112,33 +125,93 @@ test('each failed preview stops linking and gives a translated action in both la
     assert.deepEqual(calls.map(c => c[0]), ['/api/usage/preview', '/api/usage/preview']);
   }
 });
-test('Claude Code requires a separate confirmation after the exact settings preview, then links only ids', async () => {
-  const prev = document.createElement;
-  const dialog = { ...element(), showModal() { this.open = true; } };
-  const form = { ...element(), elements: { account: { value: 'acct_work' }, nickname: { parentElement: {} } }, querySelector: element };
-  dialog.querySelector = selector => selector === 'form' ? form : element();
-  document.createElement = type => type === 'dialog' ? dialog : element();
-  try {
-    const adapter = 'claude-code', baseRev = S.baseRev;
-    S.usage.tools = [{ ...tool, adapter, candidates: [{ id: 'home' }] }];
-    stub((path, body) => {
-      if (path.endsWith('/preview')) return reply({ previewId: 'once', display: { plan: 'Private plan' }, windows: [win('5h', 33)] });
-      if (path.endsWith('/statusline')) return reply({ before: 'old', after: 'new' });
-      if (path === '/api/usage') return reply(S.usage);
-      if (path === '/api/db') return reply({ text: core.serialize(S.db) });
-      return reply({});
-    });
-    await usageAction('usage-connect', { dataset: { v: adapter } });
-    assert.equal(calls.length, 0);
-    await form.onsubmit({ preventDefault: noop });
-    assert.match(dialog.innerHTML, /Private plan.*<pre>old<\/pre>.*<pre>new<\/pre>.*Add to Claude Code/);
-    assert.deepEqual(calls, [['/api/usage/preview', { adapter, candidate: 'home' }], ['/api/usage/statusline', { action: 'preview' }]]);
-    await form.onsubmit({ preventDefault: noop });
-    assert.deepEqual(calls.slice(2, 4), [['/api/usage/statusline', { action: 'install', confirm: true }],
-      ['/api/usage/link', { previewId: 'once', accountId: 'acct_work', baseRev }]]);
-    assert.match(dialog.innerHTML, /3 of 3.*33% used/);
-    assert.doesNotMatch(dialog.innerHTML + JSON.stringify(calls), /Private plan/);
-  } finally { document.createElement = prev; }
+test('usage service and adapter codes have a page outcome in both languages', () => {
+  const source = file => fs.readFileSync(new URL('../src/' + file + '.js', import.meta.url), 'utf8');
+  const service = source('server/usage');
+  const normal = service.match(/const success = \[([^\]]+)\]/)[1].match(/\w+/g);
+  for (const code of ['ok', ...normal]) assert.equal(failed(code), false, code);
+  const codes = new Set(['conflict', 'locked', 'private_permissions', 'EEXIST', 'corrupt', 'bad_schema_version', 'newer_schema']);
+  for (const text of [service, ...['run', 'codex', 'claude-code', 'statusline'].map(name => source('adapters/' + name)),
+    source('core/index').split('function reconcile(')[1].split('return { ops, outcomes')[0]]) {
+    for (const [, code] of text.matchAll(/(?:\b(?:fail|error)\(|\bcode: )'(\w+)'/g)) codes.add(code);
+  }
+  assert.ok(codes.has('invalid_candidate') && codes.has('missing_wrapper') && codes.has('unknown_account'));
+  for (const code of codes) {
+    if (normal.includes(code) && code !== 'account_unsure') continue;
+    for (const table of [en, vi]) assert.ok(table[errorKey(code)]?.length > 10, code);
+  }
+});
+
+function dialogs(t) {
+  const previous = document.createElement;
+  const page = {};
+  document.createElement = type => {
+    if (type !== 'dialog') return previous(type);
+    const error = element(), stop = element();
+    const form = { ...element(), elements: { account: {}, nickname: { parentElement: {} } }, querySelector: () => error };
+    const dialog = { ...element(), showModal() { this.open = true; }, close() { this.open = false; },
+      querySelector: selector => selector === 'form' ? form : selector === '[data-stop]' ? stop : element() };
+    Object.assign(page, { dialog, stop, async submit(account) {
+      assert.equal(dialog.open, true);
+      if (account) {
+        assert.ok(dialog.innerHTML.includes('value="' + account + '"'), account);
+        form.elements.account.value = account;
+        form.elements.account.onchange();
+      }
+      await form.onsubmit({ preventDefault: noop });
+      assert.equal(error.textContent, '');
+    } });
+    return dialog;
+  };
+  t.after(() => { document.createElement = previous; });
+  return page;
+}
+const act = (action, v, account) => usageAction('usage-' + action, { dataset: { v, account } });
+
+test('Claude Code links only ids, then asks for confirmation of the exact change and can resume', async t => {
+  const page = dialogs(t);
+  const adapter = 'claude-code', baseRev = S.baseRev, source = 'source';
+  S.db.accounts[0].platform = 'claude';
+  S.usage.tools = [{ ...tool, adapter, candidates: [] }];
+  stub((path, body) => {
+    if (path.endsWith('/preview')) return reply({ code: 'waiting', previewId: 'once', display: { plan: 'Private plan' } });
+    if (path.endsWith('/link')) {
+      S.usage.sources.push({ id: source, adapter, on: true, accountId: 'acct_work', statusLineInstalled: false, code: 'waiting' });
+      return reply({ source, code: 'waiting' });
+    }
+    if (path.endsWith('/statusline')) return reply({ action: 'install', before: 'old', after: 'new' });
+    if (path === '/api/usage') return reply(S.usage);
+    if (path === '/api/db') return reply({ text: core.serialize(S.db) });
+    return reply({});
+  });
+  await act('connect', adapter);
+  assert.equal(calls.length, 0);
+  await page.submit();
+  assert.match(page.dialog.innerHTML, /Private plan.*Which account/);
+  assert.doesNotMatch(page.dialog.innerHTML, /Add to Claude Code/);
+  await page.submit('acct_work');
+  assert.match(page.dialog.innerHTML, /3 of 3.*<pre>old<\/pre>.*<pre>new<\/pre>.*Add to Claude Code/);
+  assert.deepEqual(calls.filter(c => c[1]), [
+    ['/api/usage/preview', { adapter, candidate: null }],
+    ['/api/usage/link', { previewId: 'once', accountId: 'acct_work', baseRev }],
+    ['/api/usage/statusline', { action: 'preview', source }]
+  ]);
+  page.dialog.close();
+  assert.match(vAI(), /status line has not been added.*usage-install/);
+  await act('install', source);
+  await page.submit();
+  assert.deepEqual(calls.filter(c => c[1]).at(-1), ['/api/usage/statusline', { action: 'install', source, confirm: 'install' }]);
+  assert.match(page.dialog.innerHTML, /Waiting for a reading.*Refresh/);
+  assert.doesNotMatch(page.dialog.innerHTML + JSON.stringify(calls), /Private plan/);
+});
+
+test('refresh presents errors for the affected source even when the status endpoint has no check', async () => {
+  S.usage.sources = ['a', 'b'].map(id => ({ id, adapter: 'codex', accountId: 'acct_work', on: true }));
+  stub(path => path.endsWith('/refresh') ? reply({ results: [{ source: 'a', code: 'stale' }, { source: 'b', code: 'locked' }] }) :
+    path === '/api/usage' ? reply(S.usage) : reply({ text: core.serialize(S.db) }));
+  await act('refresh');
+  assert.match(vAI(), /Connected.*workspace is busy/);
+  assert.doesNotMatch(vAI(), /Could not check/);
 });
 test('source actions send only source id, intended state and revision', async () => {
   const baseRev = S.baseRev;
@@ -190,4 +263,123 @@ test('a failed heartbeat removes Running locally and polling recovers', async ()
   stub(() => reply({ rev: S.baseRev }));
   await poll();
   assert.match(shell(''), /Running locally/);
+});
+
+test('paired AI page links Codex and Claude Code, assigns a wrapper reading, restores settings and stops', async t => {
+  const page = dialogs(t);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-page-'));
+  const home = path.join(dir, 'home'), codexHome = path.join(home, '.codex');
+  const configFile = path.join(home, '.claude', 'settings.json');
+  const fixture = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));
+  const tools = {
+    codex: { file: process.execPath, args: [fixture, 'multi'] },
+    'claude-code': { file: process.execPath, args: ['-e', 'console.log("2.1.337")', '--'] }
+  };
+  const previousStorage = globalThis.localStorage;
+  let server;
+  t.after(async () => {
+    globalThis.fetch = realFetch;
+    globalThis.localStorage = previousStorage;
+    if (server?.listening) await new Promise(resolve => server.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  ensureWorkspace(dir);
+  fs.mkdirSync(codexHome, { recursive: true });
+  fs.mkdirSync(path.dirname(configFile));
+  const original = Buffer.from('{\r\n "statusLine": {"type":"command", "command": "\\u0065cho synthetic", "padding": 1}\r\n}\r\n');
+  fs.writeFileSync(configFile, original);
+  applyAndWrite(dir, [
+    { op: 'setting', key: 'lang', value: 'en' },
+    ...['openai', 'anthropic'].map(name => ({ op: 'upsert', c: 'providers', id: 'prov_' + name, set: { name, kind: 'ai' } })),
+    ...['codex', 'first', 'second'].map(handle => ({ op: 'upsert', c: 'accounts', id: 'acct_' + handle,
+      set: { handle, status: 'active', platform: handle === 'codex' ? 'chatgpt' : 'claude',
+        providerId: handle === 'codex' ? 'prov_openai' : 'prov_anthropic' } }))
+  ], 'test', 0);
+  server = createServer(dir, { usage: { home, codexHome, configFile, tools } });
+  const url = 'http://127.0.0.1:' + await server.start(0);
+  globalThis.fetch = (route, init) => realFetch(url + route, init);
+  const { code } = (await requestControl(dir, '/api/pair/new', {})).data;
+  const { credential } = await api('/api/pair', { method: 'POST', body: { code } });
+  assert.ok(credential);
+  globalThis.localStorage = { ...previousStorage, getItem: key => key === 'stacktally:browser-auth' ? credential : null };
+  await loadFromServer();
+  await loadUsage();
+  assert.ok(Number.isFinite(Date.parse(S.info.startedAt)));
+  assert.match(vAI(), /usage-connect" data-v="codex".*usage-connect" data-v="claude-code"/);
+  await act('connect', 'codex');
+  assert.ok(page.dialog.innerHTML.includes(S.usage.tools[0].writes));
+  await page.submit();
+  await page.submit('acct_codex');
+  assert.match(page.dialog.innerHTML, /22% used.*90% used/);
+  await page.submit();
+  await act('refresh');
+  assert.equal(S.usage.sources[0].code, 'duplicate');
+  // The fake five-hour window reset in 1970. Only current numbers belong on the page.
+  assert.match(vAI(), /acct_codex.*Due to reset.*90%.*0%.*5%/);
+  assert.doesNotMatch(vAI(), /Could not check/);
+
+  const linkClaude = async () => {
+    await act('connect', 'claude-code');
+    await page.submit();
+    await page.submit('acct_first');
+    assert.match(page.dialog.innerHTML, /3 of 3.*Before.*echo synthetic.*After.*Add to Claude Code/);
+    assert.deepEqual(fs.readFileSync(configFile), original);
+    const source = S.usage.sources.find(s => s.adapter === 'claude-code').id;
+    assert.ok(page.dialog.innerHTML.includes(source));
+    await page.submit();
+    assert.match(page.dialog.innerHTML, /Waiting for a reading/);
+    await page.submit();
+    assert.doesNotMatch(vAI(), /usage-install/);
+    return source;
+  };
+  const source = await linkClaude();
+  const installed = JSON.parse(fs.readFileSync(configFile)).statusLine.command;
+  const reset = Math.floor(Date.now() / 1000) + 86400;
+  async function push(used, offset) {
+    const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, CODEX_HOME: codexHome, MSYSTEM: '' };
+    const child = process.platform === 'win32'
+      ? spawn(path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+        ['-NoProfile', '-NonInteractive', '-Command', installed], { env })
+      : spawn('/bin/sh', ['-c', installed], { env });
+    const closed = once(child, 'close');
+    child.stdin.end(JSON.stringify({ rate_limits: { seven_day: { used_percentage: used, resets_at: reset + offset } } }));
+    assert.equal((await closed)[0], 0);
+    await act('refresh');
+    assert.equal(S.usageError, null);
+  }
+  await push(31, 0);
+  assert.match(vAI(), /acct_first.*31%/);
+  await push(47, 3600);
+  assert.match(vAI(), /Which account is this.*47% used/);
+  assert.equal(S.usage.unsure.length, 1);
+  const question = S.usage.unsure[0];
+  assert.deepEqual(question.accountIds.sort(), ['acct_first', 'acct_second']);
+  await act('assign', question.id, 'acct_second');
+  assert.doesNotMatch(vAI(), /Which account is this/);
+  assert.match(vAI(), /acct_second.*47%/);
+  assert.equal(S.db.usageObs.find(o => o.accountId === 'acct_second').windows[0].value, 47);
+  await act('unlink', source);
+  assert.match(page.dialog.innerHTML, /Before.*After.*echo synthetic.*Remove line and disconnect/);
+  assert.ok(page.dialog.innerHTML.includes(source));
+  assert.equal(JSON.parse(fs.readFileSync(configFile)).statusLine.command, installed);
+  await page.submit();
+  assert.deepEqual(fs.readFileSync(configFile), original);
+  assert.equal(S.usage.sources.length, 1);
+
+  // A hand edit that keeps the marker must not be mistaken for the command we installed.
+  const again = await linkClaude();
+  const edited = fs.readFileSync(configFile, 'utf8').replace('usage statusline', 'usage changed');
+  fs.writeFileSync(configFile, edited);
+  await act('unlink', again);
+  assert.match(vAI(), /left your settings untouched/);
+  assert.equal(fs.readFileSync(configFile, 'utf8'), edited);
+  assert.equal(S.usage.sources.length, 1);
+
+  const closed = once(server, 'close');
+  runMenu(element());
+  assert.match(page.dialog.innerHTML, /Open since/);
+  await page.stop.onclick();
+  assert.equal(S.stopped, true);
+  await closed;
+  assert.match(app.innerHTML, /has stopped/);
 });

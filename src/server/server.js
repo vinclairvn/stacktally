@@ -126,7 +126,7 @@ function readBody(req, t, limit = BODY_LIMIT) {
 
 export function createServer(dir, opts = {}) {
   dir = ensureWorkspace(dir).dir;
-  let token, browser;
+  let token, browser, startedAt;
   const codes = new Map(), now = opts.now || Date.now;
   const state = paths(dir).state;
   const redirects = new Map();
@@ -218,7 +218,7 @@ export function createServer(dir, opts = {}) {
         }
         if (p === '/api/info' && req.method === 'GET') {
           const logos = listLogos(dir), workspaceLogos = logos.filter(slug => findLogo(dir, slug)?.where === 'workspace');
-          return send(res, 200, { name: 'stacktally', version: VERSION, ...workspaceInfo(dir), logos, workspaceLogos });
+          return send(res, 200, { name: 'stacktally', version: VERSION, startedAt, ...workspaceInfo(dir), logos, workspaceLogos });
         }
         if (p === '/api/rev' && req.method === 'GET') { try { return send(res, 200, { rev: core.migrate(JSON.parse(readText(dir))).meta.revision }); } catch { return send(res, 500, { error: t('srvDataBroken') }); } }
         if (p === '/api/db' && req.method === 'GET') { const r = readDb(dir); return send(res, 200, { text: readText(dir), rev: r.db.meta.revision, ok: r.ok, errors: r.errors.slice(0, 20) }); }
@@ -352,7 +352,8 @@ export function createServer(dir, opts = {}) {
         codes.clear();
         published = false;
         try {
-          writePrivateFile(serverFile(dir), JSON.stringify({ pid: process.pid, port, token, startedAt: new Date().toISOString() }), { exclusive: false });
+          startedAt = new Date().toISOString();
+          writePrivateFile(serverFile(dir), JSON.stringify({ pid: process.pid, port, token, startedAt }), { exclusive: false });
           published = true;
         } catch (e) {
           server.close(() => reject(e));

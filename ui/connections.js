@@ -1,5 +1,4 @@
 import { newId } from './editor.js';
-import en from './i18n/en.js';
 import { api, commit, flushEdits, loadFromServer, uiEvidence } from './lib/api.js';
 import { statusChip } from './lib/chips.js';
 import { h, ic, openDialog, sectionHead } from './lib/dom.js';
@@ -13,11 +12,20 @@ import { S } from './state.js';
 export function toolName(adapter) {
   return adapter === 'codex' ? 'Codex' : adapter === 'claude-code' ? 'Claude Code' : adapter;
 }
+const sameRemedy = new Map([
+  ['unknown_account', 'invalid_account'], ['need_revision', 'conflict'], ['need_confirm', 'need_preview'],
+  ['bad_schema_version', 'corrupt'], ['EEXIST', 'config_changed']
+]);
+export function errorKey(code) {
+  return 'ai.error.' + (sameRemedy.get(code) || code);
+}
 function failure(adapter, code) {
-  const key = 'ai.error.' + code;
+  const key = errorKey(code);
   return t(has(key) ? key : 'ai.error.unavailable', { tool: toolName(adapter) });
 }
-function failed(code) { return code && code !== 'ok'; }
+export function failed(code) {
+  return !!code && !['ok', 'new', 'newer', 'duplicate', 'stale', 'waiting', 'account_unsure'].includes(code);
+}
 function summary(windows) {
   return (windows || []).filter(w => w.value != null && Number.isFinite(Number(w.value))).map(w =>
     h(windowLabel(w.key)) + ' ' + h(t('aiq.used', { pct: Number(w.value) }))).join(' · ');
@@ -33,11 +41,14 @@ export function questions() {
 }
 function sourceControls(s) {
   const a = get('accounts', s.accountId), checked = core.parseT(s.checkedAt);
-  const state = !s.on ? statusChip('', h(t('ai.paused'))) : failed(s.code) ? '<span class="ai-error">' + h(failure(s.adapter, s.code)) + '</span>' :
-    statusChip('green', h(t('ai.connected')));
   const id = h(s.id);
+  const unfinished = s.adapter === 'claude-code' && s.statusLineInstalled === false && s.code !== 'unlinked';
+  const state = !s.on ? statusChip('', h(t('ai.paused'))) : failed(s.code) ? '<span class="ai-error">' + h(failure(s.adapter, s.code)) + '</span>' :
+    unfinished ? '' : statusChip('green', h(t('ai.connected')));
+  const next = unfinished ? '<span>' + h(t('ai.incomplete')) + '</span><button class="btn sm" data-act="usage-install" data-v="' + id +
+    '">' + h(t('ai.continue')) + '</button>' : s.on && s.code === 'waiting' ? '<span>' + h(t('ai.wait')) + '</span>' : '';
   return '<div class="ai-source">' + state + '<span>' + h(a ? accountName(a) : s.accountId) +
-    (checked == null ? '' : ' · ' + h(t('ai.checked', { ago: ago(checked) }))) + '</span>' +
+    (checked == null ? '' : ' · ' + h(t('ai.checked', { ago: ago(checked) }))) + '</span>' + next +
     '<details><summary class="ib" aria-label="' + h(t('ai.manage', { tool: toolName(s.adapter) })) + '">' + ic('settings') + '</summary>' +
     '<div class="row"><button class="btn sm" data-act="usage-pause" data-v="' + id + '">' + h(t(s.on ? 'ai.pause' : 'ai.resume')) +
     '</button><button class="btn sm danger" data-act="usage-unlink" data-v="' + id + '">' + h(t('ai.disconnect')) + '</button></div></details></div>';
@@ -67,19 +78,26 @@ export async function loadUsage() {
 export async function usagePost(action, body, adapter) {
   const result = await api('/api/usage/' + action, { method: 'POST', body }).catch(() => null);
   const code = result?.code || result?.error;
-  if (result?._status === 409 && !has('ai.error.' + code)) throw new Error(t('ai.conflict'));
-  if (!result || result._status >= 300 || failed(code)) throw new Error(failure(adapter || result?.adapter || t('nav.ai'), code));
+  if (result?._status === 409 && !has(errorKey(code))) throw new Error(t('ai.error.conflict'));
+  if (!result || result._status >= 300 || failed(code)) {
+    throw Object.assign(new Error(failure(adapter || result?.adapter || t('nav.ai'), code)), { code });
+  }
   return result;
 }
-async function syncUsage() {
+async function syncUsage(results = []) {
   // Re-read the committed workspace, including its revision. Never replace unsaved edits.
   await loadUsage();
+  for (const { source, code } of results) {
+    const row = S.usage?.sources.find(s => s.id === source);
+    if (row) row.code = code;
+  }
   if (!S.pending.length && !S.saving) await loadFromServer(true);
 }
 export async function usageAction(action, button) {
   if (S.usageBusy || S.stopped) return;
   if (S.mode !== 'rw') { S.usageError = t('shell.ro_bar'); render(); return; }
   const id = button.dataset.v;
+  S.usageNotice = null;
   if (action === 'usage-connect') {
     const tool = S.usage.tools.find(x => x.adapter === id);
     if (tool) connect(button, tool);
@@ -90,27 +108,32 @@ export async function usageAction(action, button) {
   try {
     if (!await flushEdits()) throw new Error(t('bk.pending'));
     const baseRev = S.baseRev;
+    let results;
     if (action === 'usage-refresh') {
       if (!S.usage) await loadUsage();
       if (S.usage) {
-        const single = S.usage.sources.length === 1 ? S.usage.sources[0] : null;
-        await usagePost('refresh', {}, single?.adapter);
+        results = (await usagePost('refresh', {})).results;
       }
     } else if (action === 'usage-assign') {
       await usagePost('assign', { unsure: id, accountId: button.dataset.account, baseRev });
     } else {
       const s = S.usage.sources.find(x => x.id === id);
+      if (!s) throw new Error(failure(null, 'invalid_source'));
+      if (action === 'usage-install') return await lineDialog(button, s.id);
+      if (action === 'usage-unlink' && s.adapter === 'claude-code' && s.statusLineInstalled) {
+        return await lineDialog(button, s.id, true);
+      }
       if (action === 'usage-pause') await usagePost('pause', { source: id, on: !s.on, baseRev }, s.adapter);
       if (action === 'usage-unlink') await usagePost('unlink', { source: id, baseRev }, s.adapter);
     }
-    await syncUsage();
+    await syncUsage(results);
   } catch (e) {
     await loadUsage();
     S.usageError = e.message;
   } finally {
     S.usageBusy = false;
     render();
-    if (!S.modal) document.getElementById('ai-refresh')?.focus();
+    if (!S.modal && !document.querySelector('.ai-dialog[open]')) document.getElementById('ai-refresh')?.focus();
   }
 }
 
@@ -144,93 +167,132 @@ function addAccount(adapter, handle) {
 export function consent(tool) {
   const name = toolName(tool.adapter);
   const net = typeof tool.network === 'boolean' ? t(tool.network ? 'ai.online' : 'ai.local', { tool: name }) : tool.network;
-  // Translate known disclosures only. Show any changed wording from the tool verbatim.
-  const key = 'ai.writes.' + tool.adapter;
-  const writes = tool.writes && tool.writes === en[key] ? t(key) : tool.writes;
   const homes = tool.candidates || [];
   return '<p>' + h(t('ai.explain', { tool: name })) + '</p><p><b>' + h(t('ai.network')) + '</b> ' + h(net) +
-    '</p><p><b>' + h(t('ai.writes')) + '</b> ' + h(writes) + '</p><p>' + h(t('ai.interval')) + '</p>' +
+    '</p><p><b>' + h(t('ai.writes')) + '</b> ' + h(tool.writes) + '</p><p>' + h(t('ai.interval')) + '</p>' +
     (homes.length > 1 ? '<label>' + h(t('ai.home')) + '<select name="home" required><option value="">' + h(t('ai.choose')) + '</option>' +
       homes.map(c => '<option value="' + h(c.id) + '">' + h(c.name) + '</option>').join('') + '</select></label>' : '');
 }
-export function previewBody(adapter, preview, change) {
+export function previewBody(adapter, preview) {
   const display = preview.display || {};
-  return '<p><b>' + h([display.email, display.plan].filter(Boolean).join(' · ') || toolName(adapter)) + '</b><br>' +
-    h(t('ai.private')) + '</p><p>' + summary(preview.windows) + '</p><label>' + h(t('ai.which')) +
+  const identity = [display.email, display.plan].filter(Boolean).join(' · ');
+  return (identity ? '<p><b>' + h(identity) + '</b><br>' + h(t('ai.private')) + '</p>' : '') +
+    '<p>' + summary(preview.windows) + '</p><label>' + h(t('ai.which')) +
     '<select name="account" required>' + accountOptions(adapter, display) + '</select></label>' +
-    '<label>' + h(t('ai.nickname')) + '<input name="nickname" autocomplete="off"></label>' +
-    (change ? '<p>' + h(t('ai.change')) + '</p>' + ['before', 'after'].map(k =>
-      '<b>' + h(t('ai.' + k)) + '</b><pre>' + h(change[k] ?? t('ai.no_line')) + '</pre>').join('') : '');
+    '<label>' + h(t('ai.nickname')) + '<input name="nickname" autocomplete="off"></label>';
+}
+export function lineBody(change) {
+  return '<p>' + h(t('ai.change')) + '</p>' + ['before', 'after'].map(k =>
+    '<b>' + h(t('ai.' + k)) + '</b><pre>' + h(change[k] ?? t('ai.no_line')) + '</pre>').join('');
+}
+
+function step(dialog, title, body, action, submit) {
+  dialog.innerHTML = '<div class="drawer-h"><h2 id="local-title" tabindex="-1">' + h(title) +
+    '</h2><button class="x" data-dismiss aria-label="' + h(t('shell.close')) +
+    '">×</button></div><form class="form">' + body + '<p class="ai-error" role="alert"></p><div class="modal-f">' +
+    (submit ? '<button type="button" class="btn" data-dismiss>' + h(t('ed.cancel')) + '</button>' : '') +
+    '<button class="btn pri">' + h(t(action)) + '</button></div></form>';
+  const form = dialog.querySelector('form');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (dialog.busy) return;
+    if (!submit) { dialog.close(); return; }
+    dialog.busy = S.usageBusy = true;
+    const error = form.querySelector('[role=alert]');
+    error.textContent = '';
+    for (const b of dialog.querySelectorAll('button,select,input')) b.disabled = true;
+    try {
+      await submit(form.elements);
+    } catch (e) {
+      if (S.modal?.kind === 'conflict') dialog.close();
+      else error.textContent = e.message;
+    } finally {
+      dialog.busy = S.usageBusy = false;
+      for (const b of dialog.querySelectorAll('button,select,input')) b.disabled = false;
+      render();
+    }
+  };
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector('h2').focus();
+  return form.elements;
+}
+
+const stepTitle = (adapter, n) => t('ai.step', { tool: toolName(adapter), n });
+async function lineDialog(trigger, source, remove = false, existing) {
+  const adapter = 'claude-code', action = remove ? 'remove' : 'install';
+  const post = action => usagePost('statusline', { action, source, ...(action === 'preview' ? {} : { confirm: 'install' }) }, adapter);
+  const changed = e => ['config_changed', 'missing_wrapper', 'missing_command', 'invalid_config', 'invalid_command'].includes(e.code);
+  async function unlink(edited) {
+    await usagePost('unlink', { source, baseRev: S.baseRev }, adapter);
+    if (edited) S.usageNotice = t('ai.left_alone');
+    await syncUsage();
+  }
+  let change;
+  try {
+    change = await post('preview');
+  } catch (e) {
+    if (remove && changed(e)) return unlink(true);
+    throw e;
+  }
+  if (change.action !== action || typeof (remove ? change.before : change.after) !== 'string') {
+    if (remove && change.action === 'install') return unlink(true);
+    throw new Error(failure(adapter, 'config_changed'));
+  }
+  const dialog = existing || openDialog(trigger, 'ai-dialog');
+  step(dialog, remove ? t('ai.remove') : stepTitle(adapter, 3), lineBody(change),
+    remove ? 'ai.remove_disconnect' : 'ai.install', async () => {
+      if (!await flushEdits()) throw new Error(t('bk.pending'));
+      if (remove) {
+        let edited = false;
+        try { await post(action); }
+        catch (e) {
+          if (!changed(e)) throw e;
+          edited = true;
+        }
+        // Removal has finished. If unlink conflicts, return to the updated link instead of retrying removal.
+        dialog.close();
+        try { await unlink(edited); }
+        catch (e) { await syncUsage(); S.usageError = e.message; }
+      } else {
+        await post(action);
+        step(dialog, t('ai.connected'), '<p>' + h(t('ai.wait')) + '</p>', 'ai.done');
+        await syncUsage();
+      }
+    });
 }
 
 function connect(trigger, tool) {
   const dialog = openDialog(trigger, 'ai-dialog'), adapter = tool.adapter, claude = adapter === 'claude-code';
-  let preview, installed = false;
-  function step(n, body, action) {
-    dialog.innerHTML = '<div class="drawer-h"><h2 id="local-title" tabindex="-1">' +
-      h(t('ai.step', { tool: toolName(adapter), n })) + '</h2><button class="x" data-dismiss aria-label="' + h(t('shell.close')) +
-      '">×</button></div><form class="form">' + body + '<p class="ai-error" role="alert"></p><div class="modal-f">' +
-      (n === 3 ? '' : '<button type="button" class="btn" data-dismiss>' + h(t('ed.cancel')) + '</button>') +
-      '<button class="btn pri">' + h(t(action)) + '</button></div></form>';
-    const form = dialog.querySelector('form');
-    if (n === 2) {
-      const { account, nickname } = form.elements;
-      account.onchange = () => {
-        nickname.required = account.value === '+';
-        nickname.parentElement.hidden = !nickname.required;
-      };
-      account.onchange();
-    }
-    form.onsubmit = async e => {
-      e.preventDefault();
-      if (dialog.busy) return;
-      if (n === 3) { dialog.close(); return; }
-      dialog.busy = S.usageBusy = true;
-      const error = form.querySelector('[role=alert]');
-      error.textContent = '';
-      const fields = form.elements;
-      for (const b of dialog.querySelectorAll('button,select,input')) b.disabled = true;
-      try {
-        if (n === 1) {
-          const candidate = fields.home?.value ?? tool.candidates?.[0]?.id ?? null;
-          preview = await usagePost('preview', { adapter, candidate }, adapter);
-          if (!preview.previewId) throw new Error(failure(adapter, 'malformed'));
-          const change = claude && await usagePost('statusline', { action: 'preview' }, adapter);
-          if (claude && typeof change.after !== 'string') throw new Error(failure(adapter, 'malformed'));
-          step(2, previewBody(adapter, preview, change), claude ? 'ai.install' : 'ai.connect');
-        } else {
-          if (!await flushEdits()) throw new Error(t('bk.pending'));
-          let accountId = fields.account.value;
-          if (accountId === '+') {
-            const handle = fields.nickname.value.trim();
-            if (!handle) throw new Error(t('ai.bad_name'));
-            accountId = addAccount(adapter, handle);
-            fields.account.add(new Option(handle, accountId, true, true));
-            fields.account.onchange();
-            if (!await flushEdits()) throw new Error(t('bk.pending'));
-          }
-          if (claude && !installed) {
-            await usagePost('statusline', { action: 'install', confirm: true }, adapter);
-            installed = true;
-          }
-          const result = await usagePost('link', { previewId: preview.previewId, accountId, baseRev: S.baseRev }, adapter);
-          const reading = summary(result.windows || preview.windows);
-          preview = null;
-          step(3, '<p>' + h(t('ai.connected')) + '</p><p>' + (reading || h(t('ai.wait'))) + '</p>', 'ai.done');
-          await syncUsage().catch(() => { S.usageError = t('ai.load_error'); });
-          render();
-        }
-      } catch (e) {
-        if (S.modal?.kind === 'conflict') dialog.close();
-        else error.textContent = (installed ? t('ai.installed') + ' ' : '') + e.message;
-      } finally {
-        dialog.busy = S.usageBusy = false;
-        for (const b of dialog.querySelectorAll('button,select,input')) b.disabled = false;
+  step(dialog, stepTitle(adapter, 1), consent(tool), 'ai.preview', async fields => {
+    const candidate = fields.home?.value ?? tool.candidates?.[0]?.id ?? null;
+    const preview = await usagePost('preview', { adapter, candidate }, adapter);
+    if (!preview.previewId) throw new Error(failure(adapter, 'malformed'));
+    const { account, nickname } = step(dialog, stepTitle(adapter, 2), previewBody(adapter, preview), 'ai.connect', async () => {
+      if (!await flushEdits()) throw new Error(t('bk.pending'));
+      let accountId = account.value;
+      if (accountId === '+') {
+        const handle = nickname.value.trim();
+        if (!handle) throw new Error(t('ai.bad_name'));
+        accountId = addAccount(adapter, handle);
+        account.add(new Option(handle, accountId, true, true));
+        account.onchange();
+        if (!await flushEdits()) throw new Error(t('bk.pending'));
       }
+      const result = await usagePost('link', { previewId: preview.previewId, accountId, baseRev: S.baseRev }, adapter);
+      await syncUsage();
+      if (claude) {
+        // The link is committed even if the settings preview fails or the user closes step 3.
+        try { await lineDialog(trigger, result.source, false, dialog); }
+        catch (e) { dialog.close(); S.usageError = e.message; }
+      } else {
+        step(dialog, stepTitle(adapter, 3), '<p>' + h(t('ai.connected')) + '</p><p>' +
+          (summary(preview.windows) || h(t('ai.wait'))) + '</p>', 'ai.done');
+      }
+    });
+    account.onchange = () => {
+      nickname.required = account.value === '+';
+      nickname.parentElement.hidden = !nickname.required;
     };
-    if (dialog.open) dialog.querySelector('h2').focus();
-  }
-  step(1, consent(tool), 'ai.preview');
-  dialog.showModal();
-  dialog.querySelector('h2').focus();
+    account.onchange();
+  });
 }

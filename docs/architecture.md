@@ -90,23 +90,25 @@ The core [reconciles usage readings](data-model.md#usage-readings-schema-2) in m
 | `POST /api/pair/new` | CLI-only issuance of a fresh bootstrap code |
 | `POST /api/pair` | Exchanges `{ code }` exactly once for a browser credential |
 | `GET /api/logos/<slug>.svg` | Authenticated, validated workspace SVG |
-| `GET /api/info` | Version plus workspace facts (data folder, backup count, `.env` present) |
+| `GET /api/info` | Version, server start time (`startedAt`) and workspace facts (data folder, backup count, `.env` present) |
 | `GET /api/rev` | Current `meta.revision` |
 | `GET /api/db` | The database text, its revision, and validation errors |
 | `POST /api/ops` | Body `{ ops, baseRev, by }`. Returns `{ text, rev, changes }`; 409 on a stale revision, 422 on invalid data, 423 when locked |
 | `GET /api/backups` | The backup list, newest first (`file`, `at`, `revision`, `bytes`), and the keep numbers (last 30, daily 14 days, weekly 8 weeks) |
 | `POST /api/restore` | Body `{ file, baseRev }`, a name from the backup list (anything else is 404). Checks the confirmed revision under the write lock (409 on mismatch), flushes a safety copy, then restores at a higher revision |
 | `POST /api/wipe` | Body `{ confirm: "delete", baseRev }` (400 without it). Checks the confirmed revision under the write lock (409 on mismatch), flushes a safety copy, then writes an empty workspace at the next revision and keeps `settings.lang` |
-| `GET /api/usage` | Tool versions, capabilities, candidate names and IDs, linked sources, local check results and pending account choices |
+| `GET /api/usage` | Tool versions, capabilities, localized `writes` disclosures, candidate names and IDs, linked sources, local check results and pending account choices. Claude Code links include `statusLineInstalled`. |
 | `POST /api/usage/preview` | Pass `{ adapter, candidate }` for Codex or `{ adapter: "claude-code" }`. Returns `{ previewId, display, windows, code }`. |
 | `POST /api/usage/link` | Pass `{ previewId, accountId, baseRev }` to save the link and any initial reading together. |
 | `POST /api/usage/refresh` | Pass `{}` for all active links or `{ source }` for one. Returns `{ results }`. |
 | `POST /api/usage/unlink`, `POST /api/usage/pause` | Both take `{ source, baseRev }`. Pause also takes `on`, false to pause and true to resume. |
 | `POST /api/usage/assign` | Pass `{ unsure, accountId, baseRev }` for a pending reading. |
-| `POST /api/usage/statusline` | Preview with `{ action: "preview" }`. Send the returned action (`install` or `remove`) with `confirm: "install"` to apply. |
+| `POST /api/usage/statusline` | Preview with `{ action: "preview" }`. Send the returned action (`install` or `remove`) with `confirm: "install"` to apply. The page includes the linked `source` ID on both requests. |
 | `POST /api/shutdown` | Stop with the CLI credential, or with a paired browser and `{ confirm: "stop" }`. The response goes out before the server drains active requests. |
 
 Usage requests accept JSON up to 8 KiB. The server lists Codex home names without opening their contents. Only server-issued candidate IDs select a home. A preview runs the user's Codex, which contacts OpenAI using its own login. Email and plan are returned once for display. Only the normalized reading and selected home wait in memory for five minutes. Claude Code pushes readings, so its preview reports `waiting`.
+
+The page saves the Claude Code link before previewing the command because the command includes the source ID. Closing the preview leaves setup available on the link. After confirmation the server records a hash of the installed command in the private workspace state. The page checks that command again before offering removal and unlinks after removal. If the command has changed, the page explains why it left the settings alone and still unlinks.
 
 The private `.stacktally/usage.json` holds local home selections, link fingerprints, check times, result codes and failure counts. Offline status line previews also keep a digest here to detect changes between CLI invocations. A database without the matching local link cannot start a collector. The server checks enabled sources at startup and every 15 minutes. It skips recent Codex checks on restart and backs off to hourly after three consecutive Codex failures. Each tick still accepts new Claude inbox files. Concurrent requests share a collection. A revision race triggers one reconciliation against fresh data. Closing the server aborts running tools.
 

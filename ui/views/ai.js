@@ -74,7 +74,8 @@ export function vAI() {
   rows.sort((a, b) => Number(b === pick) - Number(a === pick) || Number(!!b.u.obs) - Number(!!a.u.obs));
   const html = '<div class="ai-head">' + pageHead(tr('nav.ai'), '', refresh, true) +
     '<p role="status"><strong>' + h(title) + '</strong>' + (detail ? ', ' + h(detail) : '') + '</p></div>' +
-    (S.usageError ? '<div role="alert" class="ai-error">' + h(S.usageError) + '</div>' : '') + questions();
+    (S.usageError ? '<div role="alert" class="ai-error">' + h(S.usageError) + '</div>' : '') +
+    (S.usageNotice ? '<p role="status">' + h(S.usageNotice) + '</p>' : '') + questions();
   const B = [{ id: 'accounts', w: 3, html: blk(3, accountsTable(rows, pick), 'flat hero ai-quota') }];
   if (S.usage?.tools.length) B.push({ id: 'connections', w: 3, html: blk(3, connections(), 'ai-connections') });
   const aiAll = S.db.subscriptions.filter(s => s.category === 'ai'), nCanc = aiAll.filter(s => s.status === 'canceled').length, showCanc = !!S.showCanc?.ai;

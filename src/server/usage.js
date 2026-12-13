@@ -18,6 +18,15 @@ const success = ['new', 'newer', 'duplicate', 'stale', 'account_unsure', 'waitin
 const idPattern = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
 // A restore or a settings edit can reuse an ID. Consent belongs to the original link.
 const binding = s => createHash('sha256').update(JSON.stringify([s.id, s.adapter, s.accountId, s.identity, s.linkedAt])).digest('hex');
+const commandHash = command => createHash('sha256').update(command).digest('hex');
+
+function editLine(edit, options) {
+  try { return edit(options); }
+  catch (e) {
+    if (e instanceof SyntaxError || e.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') fail('invalid_config');
+    throw e;
+  }
+}
 
 function inboxReading(state, id) {
   if (!idPattern.test(id)) return { code: 'invalid' };
@@ -81,8 +90,10 @@ export function usageService(dir, options = {}) {
     const { db } = readDb(dir), entries = local();
     const links = sources(db).map(source => {
       const { id, adapter, accountId, on } = source;
-      const check = entries[id]?.binding === binding(source) && entries[id].last;
-      return { id, adapter, accountId, on, checkedAt: check?.at ?? null, code: check?.code ?? null };
+      const entry = entries[id]?.binding === binding(source) ? entries[id] : null;
+      const line = adapter === claudeCode.id ? { statusLineInstalled: !!entry?.commandHash } : {};
+      return { id, adapter, accountId, on, ...line, checkedAt: entry?.last?.at ?? null,
+        code: entry ? entry.last?.code ?? null : 'unlinked' };
     });
     const unsure = [];
     for (const [id, item] of pending) {
@@ -120,6 +131,7 @@ export function usageService(dir, options = {}) {
     const item = previews.get(previewId);
     if (!item || item.expires <= now()) fail('expired_preview');
     const db = current(baseRev), id = 'src_' + randomUUID();
+    if (!db.accounts.some(a => a.id === accountId && a.status !== 'closed')) fail('invalid_account');
     const source = { id, adapter: item.adapter, accountId, on: true, linkedAt: new Date(now()).toISOString(),
       identity: item.reading?.identity ?? null };
     const ops = core.linkSourceOps(db, source);
@@ -237,14 +249,20 @@ export function usageService(dir, options = {}) {
     pending.delete(id);
     return checked(source.id, result);
   }
-  function statusline(action, confirm) {
+  function statusline(action, confirm, requestedSource) {
     const source = sources(readDb(dir).db).find(s => s.adapter === claudeCode.id);
     // Removal must still work if Node moved or this copy came from npx.
-    const sourceId = source && idPattern.test(source.id) && local()[source.id]?.binding === binding(source) ? source.id : null;
+    const entry = source && local()[source.id];
+    const sourceId = source && idPattern.test(source.id) && entry?.binding === binding(source) ? source.id : null;
+    if (requestedSource !== undefined && (!sourceId || requestedSource !== sourceId)) fail('invalid_source');
     const command = sourceId && (() => wrapperCommand(dir, sourceId));
     const options = { configFile, command, previews: configPreviews };
     if (action === 'preview') {
-      const preview = previewStatusLine(options);
+      configPreview = null;
+      const preview = editLine(previewStatusLine, options);
+      // A hand edit can retain the wrapper marker. Only offer to undo our exact command.
+      if (sourceId && entry.commandHash && (preview.action !== 'remove' || commandHash(preview.before) !== entry.commandHash)) fail('config_changed');
+      if (requestedSource && preview.action === 'remove' && !entry.commandHash) fail('config_changed');
       configPreview = { action: preview.action, sourceId };
       // Separate offline CLI invocations share only a digest, never command text.
       if (offline) remember('statusLinePreview', { action: preview.action, digest: configPreviews.get(configFile) });
@@ -260,7 +278,17 @@ export function usageService(dir, options = {}) {
     }
     if (!configPreview) fail('need_preview');
     if (configPreview.action !== action || sourceId !== configPreview.sourceId) fail('config_changed');
-    const result = action === 'install' ? installStatusLine(options) : removeStatusLine(options);
+    const apply = () => editLine(action === 'install' ? installStatusLine : removeStatusLine, options);
+    let result;
+    // Acquire the sidecar lock before touching settings so a busy workspace leaves both unchanged.
+    if (!sourceId) result = apply();
+    else changeSidecar(file, {}, entries => {
+      if (entries[sourceId]?.binding !== entry.binding) fail('invalid_source');
+      result = apply();
+      if (action === 'install') entries[sourceId].commandHash = commandHash(result.after);
+      else delete entries[sourceId].commandHash;
+      return entries;
+    });
     if (offline) remember('statusLinePreview', null);
     configPreview = null;
     return result;
@@ -275,7 +303,7 @@ export function usageService(dir, options = {}) {
       case 'unlink': return change(body.source, false, body.baseRev, true);
       case 'pause': return change(body.source, body.on, body.baseRev, false);
       case 'assign': return assign(body.unsure, body.accountId, body.baseRev);
-      case 'statusline': return statusline(body.action, body.confirm);
+      case 'statusline': return statusline(body.action, body.confirm, body.source);
       default: fail('invalid');
     }
   }

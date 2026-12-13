@@ -297,6 +297,34 @@ test('Claude settings require preview and confirmation, reject stale or invalid 
   } finally { await close(server); }
 });
 
+test('status line checks the linked source and sidecar lock before editing, and survives a restart', async t => {
+  const { dir, options, configFile, state } = workspace(t);
+  const original = JSON.stringify({ statusLine: { command: 'echo synthetic' } });
+  fs.writeFileSync(configFile, original);
+  let svc = usageService(dir, options);
+  t.after(() => svc.close());
+  const { previewId } = await svc.preview('claude-code', null);
+  assert.throws(() => svc.link(previewId, 'missing', 1), { code: 'invalid_account' });
+  const { source } = svc.link(previewId, accounts[0], 1);
+  const edit = action => svc.request('statusline', { action, source, confirm: 'install' });
+  await assert.rejects(svc.request('statusline', { action: 'preview', source: 'another' }), { code: 'invalid_source' });
+  await edit('preview');
+  const lock = path.join(state, 'usage.json.lock'), token = acquireLock(lock);
+  try { await assert.rejects(edit('install'), { code: 'locked' }); }
+  finally { releaseLock(lock, token); }
+  assert.equal(fs.readFileSync(configFile, 'utf8'), original);
+  assert.equal((await svc.status()).sources[0].statusLineInstalled, false);
+  await edit('install');
+  await svc.close();
+  svc = usageService(dir, options);
+  assert.equal((await svc.status()).sources[0].statusLineInstalled, true);
+  assert.doesNotMatch(fs.readFileSync(path.join(state, 'usage.json'), 'utf8'), /synthetic|--stacktally-command/);
+  assert.equal((await edit('preview')).action, 'remove');
+  fs.writeFileSync(configFile, '{broken');
+  await assert.rejects(edit('remove'), { code: 'invalid_config' });
+  assert.equal(fs.readFileSync(configFile, 'utf8'), '{broken');
+});
+
 test('offline CLI checks the settings digest from an earlier preview without persisting command text', async t => {
   const { options, run, state } = workspace(t);
   const folder = path.join(options.home, '.claude'), file = path.join(folder, 'settings.json');
