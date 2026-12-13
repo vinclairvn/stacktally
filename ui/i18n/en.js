@@ -163,6 +163,7 @@ export default {
   'l.wd.5': 'Friday',
   'l.wd.6': 'Saturday',
   'why.merchant': 'merchant name',
+  'why.matched_before': 'matched before',
   'why.same_card': 'same card',
   'why.orig_amount': 'same original amount',
   'why.amount_close': 'converted amount within 6%',

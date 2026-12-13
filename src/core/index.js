@@ -1157,6 +1157,8 @@ var core = (function () {
   // Words that say nothing about which plan a bank line belongs to.
   var MATCH_STOP = { plan: 1, subscription: 1, subscr: 1, payment: 1, pay: 1, com: 1, www: 1, inc: 1, ltd: 1, llc: 1, the: 1, and: 1, for: 1, monthly: 1, yearly: 1, annual: 1, membership: 1, service: 1, services: 1, online: 1, usd: 1, vnd: 1, card: 1, purchase: 1, debit: 1 };
   function tokensOf(s) { return norm(s).split(' ').filter(function (w) { return w.length >= 3 && !MATCH_STOP[w]; }); }
+  // The steady part of a bank line's merchant text: order and store numbers change from month to month.
+  function merchantKey(s) { return tokensOf(s).filter(function (w) { return !/\d/.test(w); }).join(' '); }
   // A plan that repeats on a calendar: its date n cycles from the stored next date (n = 0 is that date, negative = earlier).
   function repeats(s) { return s.cycle === 'term' ? !!s.termMonths : !!PER_YEAR[s.cycle]; }
   function cycleDate(s, nr, n) { return n === 0 ? nr : nextOf(s, nr, n); }
@@ -1171,19 +1173,27 @@ var core = (function () {
   // Everything matchCandidates needs about the whole workspace, built once. Pass it back in when matching many transactions.
   function matchPrep(db) {
     var ix = index(db), byKey = {};
-    db.transactions.forEach(function (x) { if (x.cycleKey) (byKey[x.cycleKey] || (byKey[x.cycleKey] = [])).push(x); });
-    return { ix: ix, cur: reportCurrencyOf(db), byKey: byKey, plans: db.subscriptions.map(function (s) {
+    // Merchant text a person has already matched to a plan. null: it was matched to more than one, so it says nothing.
+    var known = new Map();
+    db.transactions.forEach(function (x) {
+      if (x.cycleKey) (byKey[x.cycleKey] || (byKey[x.cycleKey] = [])).push(x);
+      var key = x.recon === 'matched' && !x.markedPaid && x.subscriptionId && merchantKey(x.merchant);
+      if (key) known.set(key, known.has(key) && known.get(key) !== x.subscriptionId ? null : x.subscriptionId);
+    });
+    return { known: known, ix: ix, cur: reportCurrencyOf(db), byKey: byKey, plans: db.subscriptions.map(function (s) {
       var prov = ix.providers[s.providerId], names = [prov && prov.name].concat((prov && prov.merchantAliases) || []).filter(Boolean).map(norm).filter(Boolean), pt = {};
       names.forEach(function (n) { tokensOf(n).forEach(function (w) { pt[w] = 1; }); });
       return { s: s, names: names, provTok: pt, nameTok: tokensOf(s.name).filter(function (w) { return !pt[w]; }) }; // words of the plan name that the provider name does not already say
     }) };
   }
-  // Suggest plans for a bank line. Scored by the merchant text (provider name, aliases, plan name words), the card, the amount and the date; the owner confirms.
+  // Suggest plans for a bank line. Scored by earlier confirmed matches, the merchant text (provider name, aliases, plan name words), the card, the amount and the date; the owner confirms.
   function matchCandidates(db, t, prep) {
     var P = prep || matchPrep(db), at = txnTime(t), v = txnAmountTo(db, t, P.cur).amount, out = [];
     var md = norm(t.merchant), mt = tokensOf(t.merchant), mset = {}; mt.forEach(function (w) { mset[w] = 1; });
+    var known = P.known.get(merchantKey(t.merchant));
     P.plans.forEach(function (p) {
       var s = p.s, score = 0, why = [];
+      if (known === s.id) { score += 40; why.push('matched_before'); }
       if (md) {
         if (p.names.some(function (n) { return md.indexOf(n) >= 0 || n.indexOf(md) >= 0; })) { score += 35; why.push('merchant'); }
         else if (mt.some(function (w) { return p.provTok[w]; })) { score += 25; why.push('merchant'); }
@@ -1192,15 +1202,19 @@ var core = (function () {
       }
       if (t.paymentMethodId && s.paymentMethodId === t.paymentMethodId) { score += 20; why.push('same_card'); }
       var exp = s.expectedRenewal || s.price;
-      if (exp && v != null) {
+      if (exp) {
+        // The same currency needs no exchange rate.
         if (t.original && t.original.currency === exp.currency && Math.abs(t.original.amount - exp.amount) < 0.01) { score += 25; why.push('orig_amount'); }
-        else { var ev = convert(db, exp, at, P.cur).amount; if (ev && Math.abs(v - ev) / ev <= 0.06) { score += 15; why.push('amount_close'); } else if (ev) why.push('amount_off'); }
+        else if (v != null) { var ev = convert(db, exp, at, P.cur).amount; if (ev && Math.abs(v - ev) / ev <= 0.06) { score += 15; why.push('amount_close'); } else if (ev) why.push('amount_off'); }
       }
       var nc = nearestCycle(s, at), dist = nc ? nc.dist : Infinity;
       if (nc && dist <= 3 * DAY) { score += 20; why.push('renewal_date'); }
-      if (score >= 35) out.push({ sub: s, score: Math.min(score, 100), why: why, dist: dist });
+      if (score >= 35) out.push({ sub: s, score: score, why: why, dist: dist });
     });
-    return out.sort(function (a, b) { return b.score - a.score || a.dist - b.dist; }).slice(0, 5);
+    // Rank first, cap after: two strong plans both shown as 100 must still keep their order.
+    out = out.sort(function (a, b) { return b.score - a.score || a.dist - b.dist; }).slice(0, 5);
+    out.forEach(function (x) { x.score = Math.min(x.score, 100); });
+    return out;
   }
 
   // ---------- paid, match and undo ----------

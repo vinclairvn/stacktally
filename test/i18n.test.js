@@ -102,7 +102,7 @@ test('every validate code has a sentence in the CLI table and the UI table, in b
 });
 
 test('match hints and CSV headers are codes in the core and words in the CLI', () => {
-  for (const lang of ['en', 'vi']) for (const w of ['merchant', 'same_card', 'orig_amount', 'amount_close', 'amount_off', 'renewal_date']) assert.ok(MESSAGES[lang]['why.' + w]);
+  for (const lang of ['en', 'vi']) for (const w of ['merchant', 'matched_before', 'same_card', 'orig_amount', 'amount_close', 'amount_off', 'renewal_date']) assert.ok(MESSAGES[lang]['why.' + w]);
   assert.equal(fmtWhy(translator('en'), ['same_card', 'merchant']), 'same card, merchant name');
   const db = core.emptyDb();
   assert.equal(core.exportCols(db, 'subscriptions', translator('en'))[0].h, 'Plan');

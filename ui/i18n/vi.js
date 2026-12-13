@@ -163,6 +163,7 @@ export default {
   'l.wd.5': 'Thứ Sáu',
   'l.wd.6': 'Thứ Bảy',
   'why.merchant': 'tên merchant',
+  'why.matched_before': 'đã khớp lần trước',
   'why.same_card': 'cùng thẻ',
   'why.orig_amount': 'đúng số tiền gốc',
   'why.amount_close': 'số tiền quy đổi lệch ≤6%',

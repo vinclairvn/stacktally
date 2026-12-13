@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { core } from '../src/core/index.js';
+import { reviewRows } from '../ui/lib/csvmap.js';
+globalThis.core = core; // ui/lib reads the browser global
 const T = (s) => core.parseT(s);
 const NOW = T('2026-12-06T09:00:00+07:00');
 
@@ -126,7 +128,7 @@ test('ranking: "OPENAI *CHATGPT" puts the plan named ChatGPT first, in any plan 
   const c = core.matchCandidates(db, db.transactions[0]);
   assert.equal(c[0].sub.id, 'sub_plus');
   assert.ok(c[0].why.includes('plan_name') && c[0].why.includes('merchant'));
-  assert.ok(c.find((x) => x.sub.id === 'sub_api').score < c[0].score);
+  assert.equal(c[1].sub.id, 'sub_api'); // both reach the cap of 100; the order is what counts
   const flipped = Object.assign({}, db, { subscriptions: db.subscriptions.slice().reverse() });
   assert.equal(core.matchCandidates(flipped, flipped.transactions[0])[0].sub.id, 'sub_plus');
 });
@@ -232,4 +234,22 @@ test('undo checks written fields, whole created and deleted records, and setting
   assert.equal(Object.hasOwn(apply(after, inverse).settings, 'custom'), false);
   const remove = [{ op: 'delete', c: 'transactions', id: after.transactions[0].id }];
   assert.equal(core.canUndo(apply(after, remove), after, core.invertOps(after, remove)), false);
+});
+
+test('ranking: a merchant confirmed for one plan before is proposed for that plan again, whatever the order number', () => {
+  const line = (id, n, amount) => ({ postedAt: '2026-12-1' + n, merchant: 'PADDLE.NET* TOOLBOX ' + id + '8842' + n, paymentMethodId: null, original: { amount, currency: 'USD' } });
+  let db = bank(seed(), 'txn_old', line('A', 1, 20));
+  const fresh = bank(db, 'txn_new', line('B', 2, 20)).transactions.find((x) => x.id === 'txn_new');
+  assert.equal(core.matchCandidates(db, fresh).some((c) => c.why.includes('matched_before')), false);
+  db = apply(db, core.matchOps(db, 'txn_old', 'sub_plus', {}).ops);
+  const best = core.matchCandidates(db, fresh)[0];
+  assert.equal(best.sub.id, 'sub_plus');
+  assert.ok(best.why.includes('matched_before'));
+  const row = (set) => reviewRows(db, [{ set: { ...fresh, ...set } }], new Map())[0];
+  assert.equal(row({}).plan.id, 'sub_plus');
+  assert.equal(row({ original: { amount: 95, currency: 'USD' } }).plan, null, 'another amount is asked about');
+  // the same text matched to a second plan says nothing any more
+  db = bank(db, 'txn_other', line('C', 3, 20));
+  db = apply(db, core.matchOps(db, 'txn_other', 'sub_api', {}).ops);
+  assert.equal(core.matchCandidates(db, fresh).some((c) => c.why.includes('matched_before')), false);
 });

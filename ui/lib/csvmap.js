@@ -281,7 +281,11 @@ export function reviewRows(db, ops, choices) {
 export function reviewChoice(row, choice = {}) {
   const { tx, candidates } = row;
   const best = candidates[0];
-  const clear = candidates.length === 1 && best.score >= 60 && best.why.some(w => w === 'merchant' || w === 'plan_name');
+  // Only the charge's own words, or an earlier confirmed match, name a plan. The same price or card alone is no rival.
+  const said = (x, ...codes) => !!x && codes.some(code => x.why.includes(code));
+  const named = candidates.filter(x => said(x, 'merchant', 'plan_name', 'matched_before'));
+  const learned = said(best, 'matched_before') && said(best, 'orig_amount', 'amount_close');
+  const clear = learned || (named.length === 1 && named[0] === best && best.score >= 60 && said(best, 'merchant', 'plan_name'));
   const plan = choice.plan === undefined ? (clear ? best.sub : null) : candidates.find(x => x.sub.id === choice.plan)?.sub;
   const selected = !choice.skip;
   const ask = selected && candidates.length > 0 && !plan && choice.plan !== '';
