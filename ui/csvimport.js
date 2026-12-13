@@ -119,7 +119,7 @@ function mappingForm() {
   var c = S.csvi, m = c.map, cards = c.cards || [], saved = profiles();
   var delims = [[',', t('csvin.d_comma')], [';', t('csvin.d_semi')], ['\t', t('csvin.d_tab')], ['|', t('csvin.d_pipe')]];
   var f = [];
-  if (saved.length) f.push(sel('profile', t('csvin.saved'), opt('', t('csvin.saved_auto'), c.profileId) + saved.map(function (p) { return opt(p.id, p.bank || p.id, c.profileId); }).join(''), c.profileId));
+  if (saved.length) f.push(sel('profile', t('csvin.saved'), opt('', t('csvin.saved_auto'), c.profileId) + saved.map(function (p) { return opt(p.id, p.bank || p.id, c.profileId); }).join('')));
   f.push('<label>' + h(t('csvin.f_skip')) + '<input id="csv-skipRows" data-csv="skipRows" type="number" min="0" max="50" step="1" value="' + h(m.skipRows) + '"></label>');
   f.push(sel('delimiter', t('csvin.f_delim'), delims.map(function (d) { return opt(d[0], d[1], m.delimiter); }).join('')));
   f.push(sel('decimal', t('csvin.f_dec'), opt('.', t('csvin.dec_dot'), m.decimal) + opt(',', t('csvin.dec_comma'), m.decimal)));
@@ -166,8 +166,10 @@ function questions() {
     qs.push({ title: t('add.card'), controls: sel('card', t('col.card'), opt('', '—', '') +
       S.db.paymentMethods.map(p => opt(p.id, p.label || p.id, '')).join(''), 'ask') + button('card', t('add.leave')) });
   }
-  for (const held of c.res.reasons) {
-    if (['other_profile', 'currency_mismatch'].includes(held.reason) && !c.dismissed.has(held.line)) qs.push({ held });
+  // One answer covers every row held back for the same reason.
+  for (const reason of ['other_profile', 'currency_mismatch']) {
+    const held = c.res.reasons.filter(r => r.reason === reason);
+    if (held.length && !c.dismissed.has(reason)) qs.push({ held });
   }
   for (const row of c.review) if (row.ask) qs.push({ row });
   return qs;
@@ -177,9 +179,10 @@ function questionBlock(qs) {
   const { held, row } = qs[0];
   let { title, controls } = qs[0], detail = '';
   if (held) {
-    title = t(held.reason === 'other_profile' ? 'add.copy' : 'add.mismatch', { n: held.line });
-    detail = reasonLine(held);
-    controls = button('columns', t('add.columns')) + button('dismiss', t('add.leave'), held.line);
+    const reason = held[0].reason;
+    title = tn(reason === 'other_profile' ? 'add.copy' : 'add.mismatch', held.length);
+    detail = held.slice(0, 5).map(reasonLine).join('') + (held.length > 5 ? '<p class="csv-note">' + h(t('add.held_more', { n: held.length - 5 })) + '</p>' : '');
+    controls = button('dismiss', t('add.skip'), reason) + button('columns', t('add.columns'));
   }
   if (row) {
     const { tx, candidates } = row, one = candidates.length === 1;
@@ -363,7 +366,7 @@ export function csvAct(act, el) {
   if (act === 'csv-more') { c.limit += 50; paint(); document.getElementById('csv-row' + (c.limit - 50))?.focus(); }
   if (act === 'csv-date') { c.dateAnswered = true; c.map.dateFormat = value; recalc(); paint(true); }
   if (act === 'csv-card') { c.cardAnswered = true; paint(true); }
-  if (act === 'csv-dismiss') { c.dismissed.add(+value); paint(true); }
+  if (act === 'csv-dismiss') { c.dismissed.add(value); paint(true); }
   if (act === 'csv-plan') {
     const [index, i] = value.split(':');
     setChoice(index, { plan: c.review[index].candidates[i]?.sub.id || '', price: null });

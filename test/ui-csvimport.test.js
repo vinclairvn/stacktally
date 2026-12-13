@@ -99,12 +99,12 @@ test('Import writes through the normal path, keeps the evidence, saves the profi
   assert.equal(S.csvi.res.nNew, 0);
   set('profile', ''); set('card', 'pm_demo'); set('currency', 'USD');
   assert.equal(S.csvi.res.otherProfile, 3);
-  assert.match(C.csvModal(), /Is row 2 already here/);
+  assert.match(C.csvModal(), /3 rows may already be here/);
   set('profile', 'my-us-bank');
   assert.match(C.csvModal(), /3 duplicates/);
   set('currency', 'EUR');
   assert.equal(S.csvi.res.currencyMismatch, 3);
-  assert.match(C.csvModal(), /Row 2 has a different currency/);
+  assert.match(C.csvModal(), /3 rows are already here in another currency/);
   set('profile', ''); set('card', 'pm_demo'); set('currency', 'EUR');
   set('profName', 'Other Bank');
   assert.equal(S.csvi.res.nNew, 3);

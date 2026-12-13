@@ -57,6 +57,7 @@ export async function stopApp() {
   S.stopped = S.offline = true;
   S.mode = 'none';
   document.title = t('run.stopped');
+  document.querySelectorAll('.toast').forEach(el => el.remove()); // nothing can be undone after the server has stopped
   $app.innerHTML = stoppedPage();
   $app.querySelector('h1')?.focus();
 }
