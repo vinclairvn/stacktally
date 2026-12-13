@@ -14,6 +14,18 @@ const { S } = await import('../ui/state.js');
 const F = await import('../ui/lib/format.js');
 const E = await import('../ui/editor.js');
 
+test('datetime editor saves the displayed workspace time', () => {
+  const previous = core.configure();
+  try {
+    for (const tzOffsetMin of [-210, 0, 345]) {
+      core.configure({ tzOffsetMin });
+      const instant = Date.parse('2026-12-01T01:15:00Z');
+      const displayed = core.isoVN(instant).slice(0, 16);
+      assert.equal(core.parseT(E.readForm({ observedAt: displayed }, 'usageObs', null).observedAt), instant);
+    }
+  } finally { core.configure(previous); }
+});
+
 const EV = { op: 'upsert', c: 'evidence', id: 'ev_ui_manual', set: { type: 'manual', ref: 'test', capturedAt: '2026-12-07' } }; // what uiEvidence() adds on a fresh workspace
 function dbWith(extra) {
   let db = core.emptyDb();

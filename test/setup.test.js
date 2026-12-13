@@ -108,7 +108,9 @@ test('the setup operations pass validate and carry the source "typed by you in s
   const net = db.subscriptions.find((s) => s.name === 'Netflix'), elec = db.subscriptions.find((s) => s.name === 'electricity'), dog = db.subscriptions.find((s) => s.name === 'Dog food box');
   assert.equal(net._meta.status, 'verified');
   assert.deepEqual(net._meta.sources, ['ev_setup']);
-  assert.equal(net._meta.fields.price.status, 'verified');
+  assert.equal(net._meta.fields.price.status, 'unverified');
+  assert.equal(net._meta.fields.nextRenewalAt.status, 'unverified');
+  assert.equal(dog._meta.fields.price.status, 'verified');
   assert.equal(net.nextRenewalAt, '2027-01-03', 'a template date is counted from today');
   assert.equal(net.paymentMethodId, db.paymentMethods[0].id);
   assert.equal(elec.priceVaries, true);
@@ -120,8 +122,7 @@ test('the setup operations pass validate and carry the source "typed by you in s
   assert.deepEqual(secretFree(ops), [], 'no field named like a secret');
   assert.equal(ops.filter((o) => o.op === 'upsert').every((o) => o.c === 'evidence' || o.status === 'verified'), true);
   assert.equal(db.evidence[0].ref, 'setup.ev_ref', 'the source says the person typed it');
-  // the records are the person's own input: nothing of them waits in the verify queue, and Today has no "verify" chip to show
-  assert.deepEqual(core.verificationQueue(db, NOW).map((x) => x.c + ':' + x.rec.id), []);
+  assert.deepEqual(core.verificationQueue(db, NOW).map((x) => x.rec.id), db.subscriptions.map(s => s.id));
   // the wizard is over: nothing sets it up again
   assert.equal(S.needsSetup(db), false);
   // every record the plans point to is there
@@ -327,14 +328,18 @@ test('typing in the search box: a suggestion adds its plan once; text with no ma
   assert.deepEqual(core.validate(res.db).errors, []);
 });
 
-test('a fresh setup leaves nothing to verify, and the to-do list has no verify chip for the providers and plans it made', () => {
+test('fresh setup queues only suggested fields, keeping typed values verified', () => {
   const c = ctx(), d = S.newDraft(c); d.currency = 'USD'; d.done = { 2: true, 3: true, 4: true, 5: true };
   for (const id of ['netflix', 'spotify']) { const tp = T.findTemplate(id); d.rows.push(S.templateRow(tp, tp.name, c, 'USD')); }
   d.rows.push(Object.assign(S.blankRow('apps', c, 'USD', 1), { name: 'Pet insurance' }));
+  d.rows[0].amount = '17';
+  d.rows[1].date = '2027-03-02';
   d.cards.push({ id: 'c1', label: 'Visa', network: 'visa', last4: '4242', expMonth: 9, expYear: 2028 });
   const db = core.applyOps(c.db, S.buildSetupOps(d, c), 'ui').db;
   assert.equal(db.providers.length, 3); assert.equal(db.subscriptions.length, 3);
-  assert.deepEqual(core.verificationQueue(db, NOW), []);
+  assert.deepEqual(core.verificationQueue(db, NOW).map(x => x.reasons.map(r => r.field)), [['nextRenewalAt'], ['price'], ['nextRenewalAt']]);
+  assert.equal(db.subscriptions[0]._meta.fields.price.status, 'verified');
+  assert.equal(db.subscriptions[1]._meta.fields.nextRenewalAt.status, 'verified');
   for (const r of [].concat(db.providers, db.subscriptions, db.paymentMethods)) assert.equal(r._meta.status, 'verified', r.id);
   const ev = db.evidence[0]; assert.equal(ev.type, 'manual'); assert.equal(ev.ref, 'setup.ev_ref');
 });

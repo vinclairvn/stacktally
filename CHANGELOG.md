@@ -2,6 +2,14 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Linked refunds now reduce the original invoice payment without hiding it.
+- CSV imports report matching rows from other profiles and currency conflicts on existing keys. Each stored transaction holds back one matching row.
+- The editor saves date and time fields in the workspace time zone.
+- Setup leaves suggested prices and renewal dates unverified until you enter or change them.
+
 ## [0.2.3] - 2026-12-10
 
 ### Security

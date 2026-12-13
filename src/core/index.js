@@ -175,7 +175,7 @@ var core = (function () {
     return out;
   }
 
-  // ---------- time (VN wall clock, fixed +07:00) ----------
+  // ---------- time (workspace wall clock) ----------
   function parseT(s) {
     if (s == null || s === '') return null;
     if (typeof s === 'number') return s;
@@ -688,7 +688,7 @@ var core = (function () {
   // Each item also carries what the ledger filters on: provider, category, scope, domain, website, projects.
   // paymentMethodId falls back to the plan's card (pmFromPlan=true) so card totals include invoices without a bank line.
   function paidItems(db) {
-    var out = [], covered = {}, ix = index(db), webByDom = {}, cur = reportCurrencyOf(db);
+    var out = [], covered = new Set(), refunds = new Set(), ix = index(db), webByDom = {}, cur = reportCurrencyOf(db);
     db.websites.forEach(function (w) { if (w.domainId) webByDom[w.domainId] = w; });
     function enrich(p, providerId, domainId, original, label) {
       var s = p.subscriptionId && ix.subscriptions[p.subscriptionId], d = domainId && ix.domains[domainId], w = d && webByDom[d.id];
@@ -704,13 +704,17 @@ var core = (function () {
       return p;
     }
     db.transactions.forEach(function (t) {
-      if (t.invoiceId) covered[t.invoiceId] = 1;
+      if (t.invoiceId && t.type === 'charge') covered.add(t.invoiceId);
+      if (t.invoiceId && t.type === 'refund') refunds.add(t.invoiceId);
       var v = txnAmountTo(db, t, cur);
       out.push(enrich({ at: txnTime(t), amount: v.amount == null ? null : (t.type === 'refund' ? -v.amount : v.amount), estimated: v.estimated, subscriptionId: t.subscriptionId || null, scope: t.scope || null, paymentMethodId: t.paymentMethodId || null, src: t, fromInvoice: false, recon: t.recon || null },
         t.providerId, t.domainId, t.original, t.merchant));
     });
     db.invoices.forEach(function (iv) {
-      if (iv.status !== 'paid' || iv.transactionId || covered[iv.id]) return;
+      var linked = iv.transactionId && ix.transactions[iv.transactionId];
+      if (covered.has(iv.id) || linked?.type === 'charge') return;
+      // A refunded invoice supplies the original payment only when a refund is in the ledger.
+      if (iv.status !== 'paid' && !(iv.status === 'refunded' && (refunds.has(iv.id) || linked?.type === 'refund'))) return;
       var at = parseT(iv.date), v = convert(db, iv.total, at, cur), s = iv.subscriptionId && ix.subscriptions[iv.subscriptionId];
       out.push(enrich({ at: at, amount: v.amount, estimated: v.estimated, subscriptionId: iv.subscriptionId || null, scope: null, paymentMethodId: iv.paymentMethodId || null, src: iv, fromInvoice: true, recon: null },
         iv.providerId, iv.domainId, iv.total, (s && s.name ? s.name : '') + (iv.plan && (!s || iv.plan !== s.name) ? (s ? ' · ' : '') + iv.plan : '')));
@@ -1139,7 +1143,7 @@ var core = (function () {
   // sign (only for a single `amount` column): 'debit-positive' (a charge is +, a negative row is a refund), 'debit-negative' (a charge is -,
   // a positive row is money coming in, so it is skipped), or 'auto' (the default): debit-negative when negative rows outnumber positive ones
   // (at least two of them), else debit-positive. With separate debit and credit columns the sign is not used.
-  // Returns { ops, skipped (line numbers, as before), skippedReasons: [{line, reason: 'unreadable' | 'income'}], sign (the one used, or null) }.
+  // Returns { ops, skipped (line numbers), skippedReasons: [{line, reason}], sign (the one used, or null) }.
   function csvSign(profile, amts) {
     var want = profile.sign || 'auto';
     if (want === 'debit-negative' || want === 'debit-positive') return want;
@@ -1149,17 +1153,31 @@ var core = (function () {
   function csvToOps(db, text, profile, evId) {
     var skip = profile.skipRows ?? 1; // 0 = a file without a header row
     var rows = parseCSV(text, profile.delimiter).slice(skip), ops = [], col = profile.cols, skipped = [], reasons = [];
-    var existing = {}, seen = {}; db.transactions.forEach(function (t) { if (t.importKey) existing[t.importKey] = 1; });
+    var existing = new Map(), seen = {}, other = new Map();
+    // The card suffix lives only in the import key. Ignore the occurrence number here.
+    function identity(t) {
+      var card = /\|card:(pm_[a-z0-9_-]+|\d{4})(?:\|#\d+)?$/i.exec(t.importKey);
+      return JSON.stringify([t.txnAt, t.merchant, t.type === 'refund' ? -t.original.amount : t.original.amount,
+        t.bankRef || '', card ? card[1] : '', t.original.currency, t.paymentMethodId || null]);
+    }
+    db.transactions.forEach(function (t) {
+      if (typeof t.importKey !== 'string' || !t.importKey) return;
+      existing.set(t.importKey, t.original?.currency);
+      if (t.importKey.startsWith(profile.id + '|') || !t.original || !['charge', 'refund'].includes(t.type)) return;
+      var content = identity(t);
+      other.set(content, (other.get(content) || 0) + 1);
+    });
     var single = col.amount != null;
     function line(r, k) { return col[k] == null ? null : r[col[k]]; }
     function amountOf(r) { return single ? num(line(r, 'amount'), profile.decimal) : (num(line(r, 'debit'), profile.decimal) || -(num(line(r, 'credit'), profile.decimal) || 0)); }
     var sign = single ? csvSign(profile, rows.filter(function (r) { return csvDate(line(r, 'date'), profile.dateFormat); }).map(amountOf).filter(function (a) { return a != null; })) : null;
     rows.forEach(function (r, i) {
       function g(k) { return line(r, k); }
+      function hold(reason) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: reason }); }
       var date = csvDate(g('date'), profile.dateFormat), posted = csvDate(g('posted'), profile.dateFormat) || date;
       var raw = amountOf(r);
-      if (!date || raw == null || raw === 0) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: 'unreadable' }); return; }
-      if (sign === 'debit-negative' && raw > 0) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: 'income' }); return; }
+      if (!date || raw == null || raw === 0) return hold('unreadable');
+      if (sign === 'debit-negative' && raw > 0) return hold('income');
       var amt = sign === 'debit-negative' ? -raw : raw; // from here on: positive = charge, negative = refund
       var key = [profile.id, date, g('merchant'), raw, g('ref') || ''].join('|');
       var card = (g('last4') || g('cardId') || '').trim();
@@ -1170,11 +1188,17 @@ var core = (function () {
       // finds every key and adds nothing; the first row keeps the key it always had.
       seen[key] = (seen[key] || 0) + 1;
       if (seen[key] > 1) key = key + '|#' + seen[key];
-      if (existing[key]) return; existing[key] = 1;
       var type = amt < 0 ? 'refund' : 'charge', cur = ((g('currency') || '').trim() || (profile.currency || '').trim() || 'VND').toUpperCase();
+      if (existing.has(key)) {
+        if (existing.get(key) && existing.get(key) !== cur) hold('currency_mismatch');
+        return;
+      }
       var id = 'txn_' + date.replace(/-/g, '') + '_' + Math.abs(hash(key)).toString(36);
       var set = { type: type, txnAt: date, postedAt: posted, merchant: (g('merchant') || '').trim(), original: { amount: Math.abs(amt), currency: cur },
         chargedVND: cur === 'VND' ? Math.abs(amt) : null, paymentMethodId: profile.paymentMethodId || null, recon: 'unmatched', bankRef: g('ref') || null, importKey: key };
+      var content = identity(set), count = other.get(content);
+      if (count) { other.set(content, count - 1); hold('other_profile'); return; }
+      existing.set(key, cur);
       ops.push({ op: 'upsert', c: 'transactions', id: id, set: set, status: 'verified', ev: evId ? [evId] : [], note: 'import CSV ' + profile.id });
     });
     return { ops: ops, skipped: skipped, skippedReasons: reasons, sign: sign };

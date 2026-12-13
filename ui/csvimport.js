@@ -106,6 +106,8 @@ function resultBlock() {
   var chips = '<span class="chip green">' + h(t('csvin.n_new', { n: r.nNew })) + '</span><span class="chip">' + h(tn('csvin.dup', r.nDup)) + '</span><span class="chip' + (r.skipped + r.otherCard ? ' amber' : '') + '">' + h(t('csvin.n_skipped', { n: r.skipped + r.otherCard })) + '</span>';
   var why = [];
   if (r.income) why.push(t('csvin.r_income', { n: r.income }));
+  if (r.otherProfile) why.push(t('csvin.r_other_profile', { n: r.otherProfile }));
+  if (r.currencyMismatch) why.push(t('csvin.r_currency_mismatch', { n: r.currencyMismatch }));
   if (r.unreadable) why.push(t('csvin.r_unreadable', { n: r.unreadable }));
   if (r.otherCard) why.push(t('csvin.r_card', { n: r.otherCard }));
   var cards = c.cards || [], warn = [];
@@ -176,7 +178,19 @@ export function csvField(e) {
   if (k === 'file') { if (el.files && el.files[0]) readFile(el.files[0]); return true; }
   if (c.busy || c.uncertain || !m) return true;
   if (e.type === 'input' && k !== 'profName') return true; // selects and numbers act on "change"; the name box also follows typing
-  if (k === 'profName') { c.profName = el.value; return true; } // no repaint: this box loses focus when the Import button is pressed, and a new button would swallow the click. Import counts again.
+  if (k === 'profName') {
+    var before = currentId(), prev = c.res;
+    c.profName = el.value;
+    // A new key can turn duplicates into held rows. Avoid replacing the button on blur.
+    var after = currentId();
+    if (before !== after && prev && S.db.transactions.some(function (tx) {
+      return typeof tx.importKey === 'string' && (tx.importKey.startsWith(before + '|') || tx.importKey.startsWith(after + '|'));
+    })) {
+      recalc();
+      if (!c.res || prev.nDup !== c.res.nDup || prev.otherProfile !== c.res.otherProfile || prev.currencyMismatch !== c.res.currencyMismatch) paint();
+    }
+    return true;
+  }
   if (k === 'save') c.save = el.checked;
   else if (k === 'profile') {
     var p = profiles().filter(function (x) { return x.id === el.value; })[0]; c.profileId = el.value;
@@ -212,7 +226,7 @@ async function csvImport() {
     try { await csvSnapshot(); } catch { c.busy = false; paint(); return; }
     c.busy = false; c.uncertain = false; reconcile();
   }
-  recalc(); var r = c.res; if (!r || !r.nNew) { paint(); return; } // the name box does not repaint, so the key may have changed since the last count
+  recalc(); var r = c.res; if (!r || !r.nNew) { paint(); return; }
   var prof = profileNow(), date = core.isoVN(now()).slice(0, 10), evId = evIdNow();
   if (c.save && !c.profName.trim() && !c.id) { c.err = t('csvin.err_name'); paint(); var nm = document.getElementById('csv-profName'); if (nm) nm.focus(); return; }
   var first = uiEvidence().concat([{ op: 'upsert', c: 'evidence', id: evId, set: { type: 'csv', ref: 'imports/' + c.name, capturedAt: date, note: 'CSV ' + (prof.bank || prof.id) } }]);

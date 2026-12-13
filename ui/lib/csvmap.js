@@ -218,12 +218,15 @@ export function dryRun(db, text, profile, opt) {
   var res = core.csvToOps(db, use, profile, opt.evId || null), total = Math.max(0, rows.length - skip);
   var income = 0, unreadable = 0, cc = opt.creditCol, two = profile.cols.amount == null && profile.cols.credit == null && cc != null, dc = profile.cols.debit;
   var filled = function (v) { v = String(v == null ? '' : v).trim(); return v !== '' && NUM_RE.test(v) && /[1-9]/.test(v); };
+  var otherProfile = 0, currencyMismatch = 0;
   res.skippedReasons.forEach(function (r) {
+    if (r.reason === 'other_profile') { otherProfile++; return; }
+    if (r.reason === 'currency_mismatch') { currencyMismatch++; return; }
     var row = rows[r.line - 1];
     if (r.reason === 'income' || (two && row && !(dc != null && filled(row[dc])) && filled(row[cc]) && isDateCell(String(row[profile.cols.date] || '')))) income++; else unreadable++;
   });
   var skipped = res.skippedReasons.length;
-  return { ops: res.ops, total: total, nNew: res.ops.length, nDup: Math.max(0, total - skipped - res.ops.length), skipped: skipped, income: income, unreadable: unreadable, otherCard: other, sign: res.sign };
+  return { ops: res.ops, total: total, nNew: res.ops.length, nDup: Math.max(0, total - skipped - res.ops.length), skipped: skipped, income: income, unreadable: unreadable, otherProfile: otherProfile, currencyMismatch: currencyMismatch, otherCard: other, sign: res.sign };
 }
 
 // ops -> batches of at most maxOps operations and about maxBytes of JSON each (the server refuses a request over 5 MB)

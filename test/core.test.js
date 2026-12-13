@@ -4,6 +4,30 @@ import assert from 'node:assert/strict';
 import { core } from '../src/core/index.js';
 const T = (s) => core.parseT(s);
 
+test('only a charge covers an invoice in either link direction', () => {
+  const db = core.emptyDb();
+  db.settings.reportCurrency = 'USD';
+  const iv = { id: 'inv_a', status: 'paid', date: '2026-12-01', total: { amount: 100, currency: 'USD' } };
+  const refund = { id: 'txn_r', type: 'refund', invoiceId: iv.id, txnAt: iv.date, original: { amount: 20, currency: 'USD' } };
+  db.invoices.push(iv);
+  db.transactions.push(refund);
+  const total = () => core.paidItems(db).reduce((sum, p) => sum + p.amount, 0);
+  assert.equal(total(), 80);
+  delete refund.invoiceId;
+  iv.transactionId = refund.id;
+  assert.equal(total(), 80);
+  iv.status = 'refunded';
+  refund.original.amount = 100;
+  assert.equal(total(), 0);
+  delete iv.transactionId;
+  refund.invoiceId = iv.id;
+  assert.equal(total(), 0);
+  db.transactions.push({ ...refund, id: 'txn_c', type: 'charge' });
+  assert.equal(total(), 0);
+  db.transactions.length = 0;
+  assert.equal(total(), 0);
+});
+
 function seed() {
   const db = core.emptyDb();
   const ops = [

@@ -87,6 +87,16 @@ test('Import writes through the normal path, keeps the evidence, saves the profi
   assert.equal(core.csvToOps(server, US, prof, null).ops.length, 0, 'the saved profile finds the rows already imported');
   // again: a saved profile is offered, and everything is a duplicate
   C.csvAct('csv-open'); await pick('us.csv', US);
+  set('card', 'pm_demo');
+  assert.match(C.csvModal(), /3 rows match transactions imported with another profile/);
+  set('profName', 'My US Bank');
+  assert.match(C.csvModal(), /3 duplicates/);
+  set('currency', 'EUR');
+  assert.match(C.csvModal(), /3 rows have a different currency from the previous import/);
+  set('profName', 'Other Bank');
+  assert.equal(S.csvi.res.nNew, 3);
+  set('profName', 'My US Bank');
+  assert.equal(S.csvi.res.currencyMismatch, 3);
   set('profile', 'my-us-bank');
   assert.equal(S.csvi.id, 'my-us-bank');
   assert.match(C.csvModal(), /Saved profile/);

@@ -233,8 +233,9 @@ export function setupField(e) {
   if (w === 'assign') { if (isChange) { var rw = d.rows.find(function (r) { return r.key === el.dataset.k; }); if (rw) rw.cardId = el.value || null; } return true; }
   if (w === 'row') {
     var r = d.rows.find(function (x) { return x.key === el.dataset.k; }); if (!r) return true;
-    if (f === 'date') { if (!isChange) return true; var iso = parseDateText(el.value, getLang()); if (iso) { r.date = iso; el.value = fmtD(iso); el.removeAttribute('aria-invalid'); } else { el.setAttribute('aria-invalid', 'true'); } return true; }
+    if (f === 'date') { if (!isChange) return true; var iso = parseDateText(el.value, getLang()); if (iso) { r.date = iso; delete r.suggestedDate; el.value = fmtD(iso); el.removeAttribute('aria-invalid'); } else { el.setAttribute('aria-invalid', 'true'); } return true; }
     if (f === 'varies') r.varies = el.checked; else if (f === 'group') { r.group = el.value; if (isChange) render(); return true; } else r[f] = el.value;
+    if (f === 'amount') { delete r.suggestedAmount; r.approx = false; }
     if (f === 'amount' || f === 'currency') r.typical = false;
     if (f === 'currency' || f === 'cycle' || f === 'amount' || f === 'name') patchSum();
     return true;

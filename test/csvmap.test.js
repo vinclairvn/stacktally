@@ -165,8 +165,36 @@ test('duplicates: two identical rows in one file are both new; a second import f
   const once = apply(db, M.dryRun(db, 'Date,Desc,Amount\n02/12/2026,COFFEE,4.5\n', prof(m, { id: 'b' })).ops);
   const r = M.dryRun(once, csv, prof(m, { id: 'b' }));
   assert.deepEqual([r.nNew, r.nDup], [2, 1]);
-  // a different profile id is a different key: the same file is new again (the import key starts with the profile id)
-  assert.equal(M.dryRun(after, csv, prof(m, { id: 'other' })).nNew, 3);
+  const other = prof(m, { id: 'other' }), held = M.dryRun(after, csv, other);
+  assert.deepEqual([held.nNew, held.skipped, held.otherProfile, held.unreadable], [0, 3, 3, 0]);
+  const partial = M.dryRun(once, csv, other);
+  assert.deepEqual([partial.nNew, partial.otherProfile], [2, 1]);
+  assert.equal(M.dryRun(apply(once, partial.ops), csv, other).nNew, 0);
+});
+
+test('CSV identity includes payment method, card, reference, signed amount and currency', () => {
+  const p = { id: 'one', cols: { date: 0, merchant: 1, amount: 2, ref: 3, last4: 4, currency: 5 }, skipRows: 0, sign: 'debit-positive' };
+  const row = '2026-12-02,SHOP,20,abc,1234,USD';
+  const db = apply(emptyDb(), M.dryRun(emptyDb(), row, p).ops);
+  const other = { ...p, id: 'two' };
+  assert.deepEqual(core.csvToOps(db, row, other).skippedReasons, [{ line: 1, reason: 'other_profile' }]);
+  for (const [before, after] of Object.entries({ ',20,': ',-20,', '1234': '5678', abc: 'def', USD: 'EUR', SHOP: 'STORE', '12-02': '12-03' })) {
+    const text = row.replace(before, after);
+    assert.equal(M.dryRun(db, text, other).nNew, 1, text);
+  }
+  db.transactions[0].paymentMethodId = 'pm_one';
+  assert.equal(M.dryRun(db, row, { ...other, paymentMethodId: 'pm_two' }).nNew, 1);
+  assert.equal(M.dryRun(db, row, { ...other, paymentMethodId: 'pm_one' }).otherProfile, 1);
+});
+
+test('a currency conflict on an existing CSV key is reported separately', () => {
+  const p = { id: 'bank', cols: { date: 0, merchant: 1, amount: 2 }, skipRows: 0, currency: 'USD' };
+  const row = '2026-12-02,SHOP,20', db = apply(emptyDb(), M.dryRun(emptyDb(), row, p).ops);
+  const eur = { ...p, currency: 'EUR' };
+  assert.deepEqual(core.csvToOps(db, row, eur).skippedReasons, [{ line: 1, reason: 'currency_mismatch' }]);
+  const r = M.dryRun(db, row, eur);
+  assert.deepEqual([r.nNew, r.nDup, r.skipped, r.currencyMismatch, r.unreadable], [0, 0, 1, 1, 0]);
+  assert.equal(db.transactions[0].original.currency, 'USD');
 });
 
 test('unreadable rows are counted with their reason', () => {

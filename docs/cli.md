@@ -84,6 +84,8 @@ A file with very few rows can fool `auto` (one lone refund, or one lone debit). 
 
 Skipped rows are reported in `skipped` (line numbers, counted from the first line of the file) and in `skippedReasons`: `{ "line": 4, "reason": "income" }` for a row that is money in, or `"reason": "unreadable"` for a row without a readable date or amount (or with amount 0). `--json` also returns `sign`: the one that was used. The text output says how many rows were skipped as incoming money.
 
+The preview and CLI count two more reasons for holding rows back. `other_profile` means another profile imported the same date, merchant, signed amount, reference, card and currency with the same payment method or with neither method set. Each stored transaction accounts for one occurrence. `currency_mismatch` means the import key already exists with a different currency. Neither case changes the stored transaction.
+
 Example profile for a US bank:
 
 ```json

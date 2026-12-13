@@ -1347,6 +1347,8 @@ export default {
   'csvin.dup.other': '{n} duplicates',
   'csvin.n_skipped': '{n} skipped',
   'csvin.r_income': 'Money in (not a charge): {n}',
+  'csvin.r_other_profile': '{n} rows match transactions imported with another profile',
+  'csvin.r_currency_mismatch': '{n} rows have a different currency from the previous import',
   'csvin.day_md': '{d} {mon}',
   'csvin.date_ambig': '{ex} can be {a} or {b}. Check the date format.',
   'csvin.r_unreadable': 'No readable date or amount: {n}',

@@ -1347,6 +1347,8 @@ export default {
   'csvin.dup.other': '{n} trùng',
   'csvin.n_skipped': '{n} bị bỏ qua',
   'csvin.r_income': '{n} dòng là tiền vào, không tính là khoản chi',
+  'csvin.r_other_profile': '{n} dòng trùng với giao dịch bạn đã nhập bằng mẫu khác',
+  'csvin.r_currency_mismatch': '{n} dòng có loại tiền khác với lần nhập trước',
   'csvin.day_md': 'ngày {d} {mon}',
   'csvin.date_ambig': '{ex} có thể là {a} hoặc {b}. Bạn xem lại cách viết ngày.',
   'csvin.r_unreadable': 'Không đọc được ngày hoặc số tiền: {n}',

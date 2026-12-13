@@ -94,10 +94,12 @@ export function templateRow(tpl, name, ctx, currency) {
     typical = false; cur = currency;
     if (v && v.amount != null && !v.missingFx) { amount = roundTo(v.amount, currency); approx = true; } else { amount = ''; hint = tpl.usd; }
   }
-  return { key: tpl.id, tpl: tpl.id, group: tpl.group, cat: tpl.cat, name: name, amount: amount, currency: cur, typical: typical, approx: approx, hint: hint, cycle: tpl.cycle, date: isoDay(ctx.now + tpl.days * DAY), varies: tpl.varies === true, cardId: null };
+  var date = isoDay(ctx.now + tpl.days * DAY);
+  return { key: tpl.id, tpl: tpl.id, group: tpl.group, cat: tpl.cat, name: name, amount: amount, currency: cur, typical: typical, approx: approx, hint: hint, cycle: tpl.cycle, date: date, suggestedDate: date, suggestedAmount: amount, varies: tpl.varies === true, cardId: null };
 }
 export function blankRow(group, ctx, currency, n) {
-  return { key: 'x' + n, tpl: null, group: group, cat: GROUP_CAT[group] || null, name: '', amount: '', currency: currency || 'USD', typical: false, cycle: 'monthly', date: isoDay(ctx.now + 30 * DAY), varies: false, cardId: null };
+  var date = isoDay(ctx.now + 30 * DAY);
+  return { key: 'x' + n, tpl: null, group: group, cat: GROUP_CAT[group] || null, name: '', amount: '', currency: currency || 'USD', typical: false, cycle: 'monthly', date: date, suggestedDate: date, varies: false, cardId: null };
 }
 function roundTo(n, cur) { var k = Math.pow(10, core.currencyDigits(cur)); return Math.round(n * k) / k; }
 // ---------- the search box of step 4: adding a plan by typing ----------
@@ -160,7 +162,7 @@ export function cardFromForm(f, netName) {
 }
 
 // ---------- the operations ----------
-// Every record is the person's own input: status "verified" (so none of them waits in the verify queue) and the source "typed by you in setup" (ev_setup, a manual source). Ids never take an existing one: a second run adds, it does not overwrite.
+// Setup verifies the record. Untouched suggestions still need field-level verification.
 // opt.forceCurrency: build as if the report currency were this one (the footer total of step 4).
 export function buildSetupOps(d, ctx, opt) {
   opt = opt || {};
@@ -185,8 +187,8 @@ export function buildSetupOps(d, ctx, opt) {
     var amt = Number(r.amount), set = { name: name, providerId: provId, category: cust ? 'other' : r.tpl ? r.cat : (GROUP_CAT[r.group] || r.cat), scope: 'personal', status: 'active', cycle: r.cycle, autoRenew: true };
     if (cust) set.groupId = r.group;
     var fs = {};
-    if (r.amount !== '' && r.amount != null && isFinite(amt) && amt >= 0) { set.price = { amount: amt, currency: r.currency }; fs.price = 'verified'; }
-    if (core.parseT(r.date) != null) { set.nextRenewalAt = r.date; fs.nextRenewalAt = 'verified'; }
+    if (r.amount !== '' && r.amount != null && isFinite(amt) && amt >= 0) { set.price = { amount: amt, currency: r.currency }; fs.price = r.amount === r.suggestedAmount ? 'unverified' : 'verified'; }
+    if (core.parseT(r.date) != null) { set.nextRenewalAt = r.date; fs.nextRenewalAt = r.date === r.suggestedDate ? 'unverified' : 'verified'; }
     if (r.varies) set.priceVaries = true;
     var pm = r.cardId != null && d.done[5] ? cardIds[r.cardId] : null; if (pm) set.paymentMethodId = pm;
     ops.push({ op: 'upsert', c: 'subscriptions', id: uniq('subscriptions', 'sub_' + slugOf(name)), set: set, ev: ev, status: 'verified', fieldStatus: fs, note: T('setup.note') });

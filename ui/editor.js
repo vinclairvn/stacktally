@@ -80,7 +80,7 @@ export function readForm(form, c, old) {
     else if (ty === 'check') { v = fd.get(k) === '1' ? true : null; }
     else if (ty === 'number') { v = fd.get(k); v = v === '' ? null : Number(v); }
     else if (ty === 'list') { v = String(fd.get(k) || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
-    else if (ty === 'datetime') { v = fd.get(k); v = v ? v + ':00+07:00' : null; }
+    else if (ty === 'datetime') { v = fd.get(k); v = v ? v + ':00' + core.tzStr() : null; }
     else if (ty === 'enum' && c === 'usageObs' && k === 'resetWeekday') { v = fd.get(k); v = v === '' ? null : Number(v); }
     else { v = fd.get(k); v = v === '' ? null : v; }
     if (k === 'last4' && v != null) v = String(v);

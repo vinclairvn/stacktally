@@ -292,10 +292,15 @@ async function main(argv) {
     const [profileId, file] = rest, profile = (db.settings.csvProfiles || []).find((x) => x.id === profileId);
     if (!profile) throw new Error(t('noProfile', { id: profileId }));
     const res = core.csvToOps(db, readInput(dir, file).replace(new RegExp('^' + String.fromCharCode(0xfeff)), ''), profile, a.flags.ev || null);
-    const income = res.skippedReasons.filter((x) => x.reason === 'income').length, incomeNote = income ? ' ' + t('csvIncome', { n: income }) : '';
-    if (a.flags.dry || !res.ops.length) return say({ newTransactions: res.ops.length, skipped: res.skipped, skippedReasons: res.skippedReasons, sign: res.sign, dry: true }, t('csvDry', { n: res.ops.length, skipped: res.skipped.join(',') || t('csvNone') }) + incomeNote);
+    const reasonKeys = { income: 'csvIncome', other_profile: 'csvOtherProfile', currency_mismatch: 'csvCurrencyMismatch' };
+    let skipNote = '';
+    for (const [reason, key] of Object.entries(reasonKeys)) {
+      const n = res.skippedReasons.filter(x => x.reason === reason).length;
+      if (n) skipNote += ' ' + t(key, { n });
+    }
+    if (a.flags.dry || !res.ops.length) return say({ newTransactions: res.ops.length, skipped: res.skipped, skippedReasons: res.skippedReasons, sign: res.sign, dry: true }, t('csvDry', { n: res.ops.length, skipped: res.skipped.join(',') || t('csvNone') }) + skipNote);
     const w = await write(dir, res.ops, 'cli', db.meta.revision, t);
-    return say({ newTransactions: res.ops.length, skipped: res.skipped, skippedReasons: res.skippedReasons, sign: res.sign, revision: w.rev }, t('csvWritten', { n: res.ops.length, rev: w.rev }) + incomeNote);
+    return say({ newTransactions: res.ops.length, skipped: res.skipped, skippedReasons: res.skippedReasons, sign: res.sign, revision: w.rev }, t('csvWritten', { n: res.ops.length, rev: w.rev }) + skipNote);
   }
   if (cmd === 'match') {
     const out = db.transactions.filter((x) => ['unmatched', 'possible', 'amount_mismatch'].includes(x.recon)).map((x) => ({ id: x.id, merchant: x.merchant, amount: core.txnAmount(db, x).amount, candidates: core.matchCandidates(db, x).map((m) => ({ score: m.score, subscriptionId: m.sub.id, why: m.why })) }));
