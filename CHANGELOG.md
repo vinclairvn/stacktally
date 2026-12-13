@@ -17,7 +17,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Fixed
 - Invalid weekly percentages in old workspaces now show a warning. New entries must be between 0 and 100 percent.
 - Linked refunds now reduce the original invoice payment without hiding it.
-- CSV imports report matching rows from other profiles and currency conflicts on existing keys. Each stored transaction holds back one matching row.
+- CSV imports report matching rows from other profiles and currency conflicts on existing keys. Each stored transaction holds back one matching row. A missing bank reference or card column in one layout no longer hides the match.
 - The editor saves date and time fields in the workspace time zone.
 - Setup leaves suggested prices and renewal dates unverified until you enter or change them.
 

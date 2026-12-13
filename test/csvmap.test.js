@@ -332,3 +332,17 @@ test('card-filtered imports keep distinct occurrences and recognize a cardless l
   db.transactions = [{ id: 'txn_old', importKey: 'demo|2027-01-31|SHOP|10|' }];
   assert.equal(M.dryRun(db, 'Date,Merchant,Amount\n2027-01-31,SHOP,10\n', profile).nDup, 1);
 });
+
+test('another layout that adds a bank reference or a card column still finds the copies', () => {
+  const plain = { id: 'a', skipRows: 0, sign: 'debit-negative', cols: { date: 0, merchant: 1, amount: 2 }, currency: 'USD', dateFormat: 'YYYY-MM-DD', paymentMethodId: null };
+  const rich = { ...plain, id: 'b', cols: { ...plain.cols, ref: 3, last4: 4 } };
+  const save = (db, text, profile) => core.applyOps(db, core.csvToOps(db, text, profile).ops, 'test').db;
+  const count = (db, text, profile) => core.csvToOps(db, text, profile).ops.length;
+  const old = save(core.emptyDb(), '2026-12-09,Shop,-22', plain);
+  assert.equal(count(old, '2026-12-09,Shop,-22,R1,4242', rich), 0);
+  assert.equal(count(old, '2026-12-09,Shop,-22,R1,4242\n2026-12-09,Shop,-22,R2,4242', rich), 1, 'one stored charge holds back one row');
+  const known = save(core.emptyDb(), '2026-12-09,Shop,-22,R1,4242', rich);
+  assert.equal(count(known, '2026-12-09,Shop,-22', plain), 0);
+  assert.equal(count(known, '2026-12-09,Shop,-22,R2,4242', { ...rich, id: 'c' }), 1, 'two different references are two charges');
+  assert.equal(count(known, '2026-12-09,Shop,-22,R1,5454', { ...rich, id: 'c' }), 1, 'two different cards are two charges');
+});

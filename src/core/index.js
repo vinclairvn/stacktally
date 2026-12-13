@@ -1417,18 +1417,27 @@ var core = (function () {
     var skip = profile.skipRows ?? 1; // 0 = a file without a header row
     var rows = parseCSV(text, profile.delimiter).slice(skip), ops = [], col = profile.cols, skipped = [], reasons = [];
     var existing = new Map(), seen = {}, other = new Map();
-    // The card suffix lives only in the import key. Ignore the occurrence number here.
-    function identity(t) {
+    // Another layout may lack the bank reference or the card column. Only values present on both sides can tell two charges apart.
+    function content(t) { return JSON.stringify([t.txnAt, t.merchant, t.type === 'refund' ? -t.original.amount : t.original.amount, t.original.currency]); }
+    function marks(t) {
       var card = /\|card:(pm_[a-z0-9_-]+|\d{4})(?:\|#\d+)?$/i.exec(t.importKey);
-      return JSON.stringify([t.txnAt, t.merchant, t.type === 'refund' ? -t.original.amount : t.original.amount,
-        t.bankRef || '', card ? card[1] : '', t.original.currency, t.paymentMethodId || null]);
+      return [t.bankRef || '', card ? card[1] : '', t.paymentMethodId || ''];
+    }
+    function takeCopy(t) {
+      var stored = other.get(content(t)) || [], own = marks(t);
+      function find(same) { return stored.findIndex(function (m) { return m.every(function (v, k) { return same(v, own[k]); }); }); }
+      var at = find(function (a, b) { return a === b; });
+      if (at < 0) at = find(function (a, b) { return !a || !b || a === b; });
+      if (at >= 0) stored.splice(at, 1); // each stored charge holds back one row
+      return at >= 0;
     }
     db.transactions.forEach(function (t) {
       if (typeof t.importKey !== 'string' || !t.importKey) return;
       existing.set(t.importKey, t.original?.currency);
       if (t.importKey.startsWith(profile.id + '|') || !t.original || !['charge', 'refund'].includes(t.type)) return;
-      var content = identity(t);
-      other.set(content, (other.get(content) || 0) + 1);
+      var key = content(t);
+      if (!other.has(key)) other.set(key, []);
+      other.get(key).push(marks(t));
     });
     var single = col.amount != null;
     function line(r, k) { return col[k] == null ? null : r[col[k]]; }
@@ -1459,8 +1468,7 @@ var core = (function () {
       var id = 'txn_' + date.replace(/-/g, '') + '_' + Math.abs(hash(key)).toString(36);
       var set = { type: type, txnAt: date, postedAt: posted, merchant: (g('merchant') || '').trim(), original: { amount: Math.abs(amt), currency: cur },
         chargedVND: cur === 'VND' ? Math.abs(amt) : null, paymentMethodId: profile.paymentMethodId || null, recon: 'unmatched', bankRef: g('ref') || null, importKey: key };
-      var content = identity(set), count = other.get(content);
-      if (count) { other.set(content, count - 1); hold('other_profile'); return; }
+      if (takeCopy(set)) { hold('other_profile'); return; }
       existing.set(key, cur);
       ops.push({ op: 'upsert', c: 'transactions', id: id, set: set, status: 'verified', ev: evId ? [evId] : [], note: 'import CSV ' + profile.id });
     });
