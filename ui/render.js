@@ -5,7 +5,7 @@ import { balanceToday } from './lib/rail.js';
 import { editor } from './editor.js';
 import { updateMeta } from './lib/pagemeta.js';
 import { afterWizard, currentFid, ensureWizard, wizard } from './wizard.js';
-import { shell, tabState, welcome } from './shell.js';
+import { shell, stoppedPage, tabState, welcome } from './shell.js';
 import { $app, LS, S, lfState } from './state.js';
 import { vAccounts } from './views/accounts.js';
 import { vAI } from './views/ai.js';
@@ -21,6 +21,7 @@ import { vVerify } from './views/verify.js';
 export var VIEWS = { today: vToday, ai: vAI, accounts: vAccounts, subs: vSubs, domains: vDomains, ledger: vLedger, projects: vProjects, verify: vVerify, settings: vSettings };
 export var ALIAS = { cards: 'ledger', txns: 'ledger' };
 export function render() {
+  if (S.stopped) { $app.innerHTML = stoppedPage(); return; }
   var active = document.activeElement, keepId = active && active.id && active.tagName === 'INPUT' && active.type !== 'checkbox' ? active.id : null, caret = keepId ? active.selectionStart : 0;
   var fid = currentFid(), scrollY = window.scrollY, dscroll = document.querySelector('.drawer-b') ? document.querySelector('.drawer-b').scrollTop : 0;
   if (!S.db) { $app.innerHTML = '<div class="content">' + welcome() + '</div>'; document.title = 'stacktally'; return; }

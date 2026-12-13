@@ -65,6 +65,24 @@ export function extBtn(url, title) { url = core.safeUrl(url); return url ? '<a c
 export function copyable(text) { return '<span class="copyable"><span title="' + h(text) + '">' + h(text) + '</span>' + copyBtn(text, t('dom.copy_x', { text: text })) + '</span>'; } // muted, each at least 6:1 on white
 export function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
 // ---------- glance building blocks ----------
+// Keep a multi-step dialog alive across autosave renders. The native modal handles
+// focus containment, Escape and inert background controls.
+export function openDialog(trigger, cls) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'modal local-dialog ' + cls;
+  dialog.setAttribute('aria-labelledby', 'local-title');
+  document.body.appendChild(dialog);
+  dialog.addEventListener('keydown', e => e.stopPropagation());
+  dialog.addEventListener('cancel', e => { if (dialog.busy) e.preventDefault(); });
+  dialog.addEventListener('click', e => {
+    if (!dialog.busy && (e.target.closest('[data-dismiss]') || (e.target === dialog && !dialog.matches(':hover')))) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (!trigger.isConnected && trigger.id && !S.modal) (document.getElementById(trigger.id) || document.getElementById('ai-refresh'))?.focus();
+  });
+  return dialog;
+}
 // Section header: icon tile + title + count pill (colour = meaning) + hairline + action. One anatomy on every page.
 var SC = { wallet: 'money', trend: 'money', ledger: 'money', subs: 'money', ai: 'g-ai', txns: 'money', cal: 'up', list: 'todo', alert: 'todo', search: 'todo', domains: 'g-domains', globe: 'g-domains', accounts: 'acct', cards: 'acct', projects: 'acct', refresh: 'claude', gauge: 'g-ai', check: 'save', doc: 'data', settings: 'data', folder: 'data', download: 'data', sun: 'data' };
 export function sectionHead(icon, title, count, tone, right, id, sc) {
@@ -77,8 +95,11 @@ export function shLink(href, text) { return '<a class="sh-a" href="' + h(href) +
 export function g3(inner, cls) { return '<div class="g3 ' + (cls || '') + '">' + inner + '</div>'; }
 export function blk(span, inner, cls, attrs) { return '<section class="blk s' + span + ' ' + (cls || '') + '"' + (attrs || '') + '>' + inner + '</section>'; }
 // Every page head carries the "Arrange page" button; in arrange mode a sticky bar sits above the head: Reset, "Done" (the page's only amber primary) and "Add block" (see ui/arrange.js).
-export function pageHead(title, lede, acts) {
-  var on = S.arrange && S.arrange === S.view, btn = S.db && !on ? '<button class="btn" data-act="arrange">' + ic('arrange') + t('arr.button') + '</button>' : '';
+export function arrangeButton() {
+  return S.db && S.arrange !== S.view ? '<button class="btn" data-act="arrange">' + ic('arrange') + t('arr.button') + '</button>' : '';
+}
+export function pageHead(title, lede, acts, arrangeBelow = false) {
+  var on = S.arrange && S.arrange === S.view, btn = arrangeBelow ? '' : arrangeButton();
   var bar = on ? '<div class="ab-top" role="region" aria-label="' + h(t('arr.title')) + '"><span class="ab-top-ic">' + ic('arrange') + '</span><div class="ab-top-t"><b>' + t('arr.title') + '</b><small>' + t('arr.hint') + '</small></div><div class="ab-top-a"><button class="btn quiet" data-act="ab-reset">' + t('arr.reset') + '</button><button class="btn pri" data-act="ab-done">' + ic('check') + t('arr.done') + '</button><button class="btn" data-act="ab-open">' + ic('plus') + t('arr.add_block') + '</button></div></div>' : '';
   if (on && acts) acts = plainPrimary(acts);
   return bar + '<div class="ph"><div><h1>' + h(title) + '</h1>' + (lede ? '<p class="lede">' + lede + '</p>' : '') + '</div>' + (acts || btn ? '<div class="acts">' + (acts || '') + btn + '</div>' : '') + '</div>';

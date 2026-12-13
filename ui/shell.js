@@ -1,12 +1,12 @@
-import { dataName } from './lib/api.js';
-import { h, ic } from './lib/dom.js';
-import { fmtDate, now, wdName } from './lib/format.js';
+import { api, dataName, flushEdits } from './lib/api.js';
+import { h, ic, openDialog } from './lib/dom.js';
+import { d2, fmtDate, now, wdName } from './lib/format.js';
 import { t, tn } from './lib/i18n.js';
 import { provTile } from './lib/logos.js';
 import { RES_IC, counts, label } from './lib/records.js';
 import { todoGroups } from './lib/todo.js';
 import { groupIcon, groupName, groupTile, groupsOff, groupsOn } from './lib/tracking.js';
-import { COLL_NAME, S } from './state.js';
+import { $app, COLL_NAME, S } from './state.js';
 
 // ---------- shell: sidebar, banners, search, first-run welcome ----------
 // The sidebar follows what the user tracks: Today, Plans, Accounts, Ledger, Projects and Settings are always there; AI and Domains only when that group is on;
@@ -34,16 +34,72 @@ var NAV_OF = { verify: 'today', cards: 'ledger', txns: 'ledger' };
 function tasksNow(c, groups) { return (groups || todoGroups()).reduce(function (s, g) { return s + g.items.length; }, 0) + (c.verify ? 1 : 0) + (c.unmatched ? 1 : 0); }
 // For the browser tab: how many to-dos are open, and whether one is red (a red to-do group or a red concentration risk).
 export function tabState() { if (!S.db) return { n: 0, red: false }; var g = todoGroups(); return { n: tasksNow(counts(), g), red: g.some(function (x) { return x.tone === 'red' && x.items.length > 0; }) }; }
+function statusLine() {
+  const off = S.offline || S.mode === 'none', ro = S.mode === 'ro';
+  const text = off ? t('shell.off') : ro ? t('shell.ro') : t('shell.running', { name: dataName() });
+  return '<button class="conn" id="run-status" data-act="run-menu" aria-haspopup="dialog" aria-label="' + h(text) +
+    '" title="' + h(text) + '"><span class="dot ' + (off ? 'bad' : ro ? 'warn' : 'ok') + '"></span><span class="lbl">' + h(text) + '</span></button>';
+}
+export function updateStatus() {
+  const line = document.getElementById('run-status');
+  if (line) line.outerHTML = statusLine();
+  const dialog = document.querySelector('.run-dialog');
+  if (dialog && !dialog.busy) dialog.close();
+}
+export function stoppedPage() {
+  return '<main class="content stopped" role="status"><img src="assets/brand/stacktally.svg" alt="" width="64" height="64">' +
+    '<h1 tabindex="-1">' + h(t('run.stopped')) + '</h1><p>' + h(t('run.data')) + '</p><p>' + h(t('run.reopen')) + '</p></main>';
+}
+export async function stopApp() {
+  if (S.usageBusy || !await flushEdits()) throw new Error(t('bk.pending'));
+  const j = await api('/api/shutdown', { method: 'POST', body: { confirm: 'stop' }, signal: AbortSignal.timeout(10000) }).catch(() => null);
+  if (!j || j._status < 200 || j._status >= 300 || j.ok === false) throw new Error(t('run.failed'));
+  S.stopped = S.offline = true;
+  S.mode = 'none';
+  document.title = t('run.stopped');
+  $app.innerHTML = stoppedPage();
+  $app.querySelector('h1')?.focus();
+}
+const pageOpened = Date.now();
+export function runMenu(trigger) {
+  const dialog = openDialog(trigger, 'run-dialog'), at = core.parseT(S.info?.startedAt);
+  const v = core.vn(at || pageOpened);
+  const since = t(at ? 'run.since' : 'run.page_since', { time: d2(v.h) + ':' + d2(v.mi) });
+  dialog.innerHTML = '<div class="run-body"><div class="row"><span class="dot ' + (S.offline ? 'bad' : 'ok') +
+    '"></span><h2 id="local-title">' + h(t(S.offline ? 'shell.off' : 'run.title')) + '</h2></div><p>' + h(since) + '</p>' +
+    '<button class="btn" data-close-page>' + ic('copy') + h(t('run.close')) + '</button><p role="status">' +
+    h(t(S.offline ? 'run.tab' : 'run.keeps')) + '</p><button class="btn" data-stop' + (S.offline ? ' disabled' : '') +
+    '>' + ic('power_off') + h(t('run.stop')) + '</button><p>' + h(t('run.reminders')) + '</p>' +
+    '<div role="alert" class="ai-error"></div></div>';
+  dialog.querySelector('[data-close-page]').onclick = () => {
+    window.close();
+    if (!window.closed) dialog.querySelector('[role=status]').textContent = t('run.tab');
+  };
+  dialog.querySelector('[data-stop]').onclick = async () => {
+    dialog.busy = true;
+    for (const b of dialog.querySelectorAll('button')) b.disabled = true;
+    try {
+      await stopApp();
+      dialog.close();
+      $app.querySelector('h1')?.focus();
+    } catch (e) {
+      if (S.modal?.kind === 'conflict') dialog.close();
+      else dialog.querySelector('[role=alert]').textContent = e.message;
+      for (const b of dialog.querySelectorAll('button')) b.disabled = false;
+    } finally { dialog.busy = false; }
+  };
+  dialog.showModal();
+}
+
 export function shell(inner) {
   var c = S.db ? counts() : null, theme = document.documentElement.dataset.theme;
   var nav = navItems().map(function (n) {
     var nT = c && n[0] === 'today' ? tasksNow(c) : 0, b = nT ? '<span class="badge">' + nT + '</span>' : c && n[0] === 'ledger' && c.unmatched ? '<span class="badge">' + c.unmatched + '</span>' : '';
     return '<a href="' + h(n[3]) + '" title="' + h(n[1]) + '" class="' + (n[4] ? 'on' : '') + '"' + (n[4] ? ' aria-current="page"' : '') + '>' + ic(n[2]) + '<span>' + h(n[1]) + '</span>' + b + '</a>';
   }).join('');
-  var conn = S.mode === 'rw' ? '<span class="dot ok" title="' + h(t('shell.running_title')) + '"></span><span class="lbl">' + h(t('shell.running', { name: dataName() })) + '</span>' : S.mode === 'ro' ? '<span class="dot warn" title="' + h(t('shell.ro_title')) + '"></span><span class="lbl">' + h(t('shell.ro')) + '</span>' : '<span class="dot bad" title="' + h(t('shell.off_title')) + '"></span><span class="lbl">' + h(t('shell.off')) + '</span>';
   var saveState = !S.db ? '' : S.saving ? '<span class="muted">' + t('shell.saving') + '</span>' : S.pending.length ? (S.mode === 'rw' ? '<span class="chip amber">' + tn('shell.pending', S.pending.length) + '</span><button class="btn sm' + (S.arrange ? '' : ' pri') + '" data-act="save">' + t('shell.save') + '</button>' : '<span class="chip amber">' + tn('shell.unwritten', S.pending.length) + '</span><button class="btn sm pri" data-act="export">' + ic('download') + t('shell.export') + '</button>') : '<span class="chip green"><span class="dot ok"></span>' + t('shell.saved') + '</span>';
   return '<div class="shell"><aside class="side"><div class="brand"><img class="mark" src="assets/brand/stacktally.svg" alt=""><div><b>stack<em>tally</em></b><small>' + t('brand.tagline') + '</small></div></div><nav class="nav">' + nav + hiddenLine() + '</nav>' +
-    '<div class="side-foot"><div class="conn">' + conn + '</div>' +
+    '<div class="side-foot">' + statusLine() +
     '<div class="seg"><button data-act="theme" data-v="light" class="' + (theme !== 'dark' ? 'on' : '') + '">' + ic('sun') + '<span class="lbl">' + t('theme.light') + '</span></button><button data-act="theme" data-v="dark" class="' + (theme === 'dark' ? 'on' : '') + '">' + ic('moon') + '<span class="lbl">' + t('theme.dark') + '</span></button></div><div class="vin" title="' + h(t('brand.by')) + ' VINCLAIR"><img src="assets/brand/vinclair.png" alt="VINCLAIR"><span class="lbl">' + t('brand.by') + ' <b>VINCLAIR</b></span>' + (S.info && S.info.version ? '<span class="ver" title="stacktally ' + h(S.info.version) + '">v' + h(S.info.version) + '</span>' : '') + '</div></div></aside>' +
     '<div class="main"><header class="top"><div class="search">' + ic('search') + '<input id="q" placeholder="' + h(t('shell.search')) + '" value="' + h(S.q) + '" autocomplete="off"><kbd>Ctrl K</kbd>' + searchResults() + '</div>' +
     '<span class="today-date">' + wdName(core.vn(now()).wd) + ' ' + fmtDate(now()) + '</span><div class="savebox">' + saveState + '</div></header><div class="content">' + banners() + inner + '</div></div></div>';

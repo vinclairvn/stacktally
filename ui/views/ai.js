@@ -1,26 +1,88 @@
 import { arrange } from '../arrange.js';
-import { claudeCard } from '../lib/claude.js';
-import { blk, h, ic, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
-import { countdown, d2, fmtDate, wdName } from '../lib/format.js';
+import { connections, questions, toolName } from '../connections.js';
+import { arrangeButton, blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
+import { countdown, d2, fmtDate, now } from '../lib/format.js';
 import { t as tr } from '../lib/i18n.js';
-import { logoImg } from '../lib/logos.js';
-import { claudeAccounts } from '../lib/records.js';
+import { logoImg, provTile } from '../lib/logos.js';
+import { ago, usageBar, usageRows, windowLabel } from '../lib/rail.js';
 import { toolbar } from '../lib/table.js';
 import { S } from '../state.js';
 import { subsTable } from './subs.js';
 
-// ---------- AI: row 1 = Claude accounts (1 each); row 2 = rotation (2) + resets (1); row 3 = all AI plans (3) ----------
+function resetTime(ms) {
+  const v = core.vn(ms);
+  return fmtDate(ms, false) + ' ' + d2(v.h) + ':' + d2(v.mi);
+}
+export function recommendation(rows) {
+  const pick = rows.filter(r => r.state === 'ready' || r.state === 'low')
+    .sort((x, y) => (x.state === y.state ? x.u.pct - y.u.pct : x.state === 'ready' ? -1 : 1))[0];
+  if (pick) {
+    const left = Number((100 - Number(pick.tight.value)).toFixed(2));
+    const label = windowLabel(pick.tight.key);
+    return { pick, title: tr('ai.use', { name: pick.name }),
+      detail: [pick.plan, tr('ai.left', { pct: left, window: pick.tight.key === 'week' ? label.toLowerCase() : label })].filter(Boolean).join(', ') };
+  }
+  // If two windows block an account, both must reset before it comes back.
+  let first;
+  for (const r of rows.filter(r => r.state === 'limit')) {
+    const limits = r.u.windows.filter(w => w.state === 'limit');
+    if (!r.u.resetAt || limits.some(w => !w.resetsAt)) continue;
+    const at = Math.max(r.u.resetAt, ...limits.map(w => w.resetsAt));
+    if (!first || at < first.at) first = { name: r.name, at };
+  }
+  if (first) return { title: tr('ai.back', { name: first.name, time: resetTime(first.at) }) };
+  const readings = rows.filter(r => r.u.obs);
+  return { title: tr(!readings.length ? 'ai.empty' : readings.every(r => r.u.stale || r.tight?.expected) ? 'ai.all_old' : 'ai.none') };
+}
+
+function windowCell(w, small = false) {
+  if (!w) return h(tr('ai.missing'));
+  if (w.expected) return h(tr('ai.due'));
+  const at = Number(w.resetsAt);
+  const reset = !at ? '' : w.key === '5h' ? tr('aiq.resets_in', { cd: '<span data-until="' + at + '">' + h(countdown(at)) + '</span>' }) :
+    '<span data-reset="' + at + '">' + h(tr('ai.reset', { time: resetTime(at) })) + '</span>';
+  const pct = w.value == null ? h(tr('ai.missing')) : h(Number(w.value)) + '%';
+  const meta = [w.stale && h(tr('ai.old')), reset].filter(Boolean).join(' · ');
+  if (small) return [pct, meta].filter(Boolean).join(' · ');
+  return '<b class="ai-pct num">' + pct + '</b>' + (w.value == null ? '' : usageBar(w)) + meta;
+}
+function accountRow(r, pick) {
+  const { a, u } = r, typed = !u.source || u.source === 'manual';
+  const logo = a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
+  const label = !u.obs ? tr('ai.missing') : tr(typed ? 'ai.typed' : 'ai.read_by', { tool: toolName(u.source), ago: ago(u.observedAt).replaceAll(' ', '\u00a0') });
+  const extra = u.windows.filter(w => !['5h', 'week'].includes(w.key)).map(w =>
+    '<small>' + h(windowLabel(w.key)) + ' · ' + windowCell(w, true) + '</small>').join('');
+  return '<tr><th scope="row"><div class="ai-who">' + logo + '<div><a href="#/ai" data-open="accounts:' + h(a.id) + '">' + h(r.name) +
+    '</a>' + (r.plan ? '<div>' + h(r.plan) + '</div>' : '') + (r === pick ? '<span class="chip use">' + h(tr('cl.use_this')) + '</span>' : '') +
+    '</div>' + r.chip + '</div></th>' +
+    ['5h', 'week'].map(key => '<td><span class="ai-label">' + h(windowLabel(key)) + '</span>' +
+      windowCell(u.windows.find(w => w.key === key)) + (key === 'week' ? extra : '') + '</td>').join('') +
+    '<td><div class="ai-read">' + ic(typed ? 'pen' : 'monitor') + '<span>' + h(label) + '</span>' +
+    (typed ? '<button class="btn sm" data-act="new-obs" data-v="' + h(a.id) + '">' + h(tr('ai.update')) + '</button>' : '') + '</div></td></tr>';
+}
+function accountsTable(rows, pick) {
+  if (!rows.length) return '<div class="empty"><button class="btn" data-act="new" data-c="accounts">' + ic('plus') + h(tr('ai.new')) + '</button></div>';
+  const heads = ['ai.account', 'ai.hours', 'ai.week', 'ai.read'].map(key => '<th scope="col">' + h(tr(key)) + '</th>').join('');
+  return '<table class="ai-table" aria-label="' + h(tr('nav.ai')) + '"><thead><tr>' + heads + '</tr></thead><tbody>' +
+    rows.map(r => accountRow(r, pick)).join('') + '</tbody></table>';
+}
+
 export function vAI() {
-  var cls = claudeAccounts(), ready = cls.filter(function (x) { return x.st.state === 'ready'; }).length, aiAll = S.db.subscriptions.filter(function (s) { return s.category === 'ai'; }), nCanc = aiAll.filter(function (s) { return s.status === 'canceled'; }).length, showCanc = !!(S.showCanc && S.showCanc.ai);
-  var subs = aiAll.filter(function (s) { return s.status !== 'expired' && (showCanc || s.status !== 'canceled'); }); // canceled plans stay one click away; their cost is not in any total
-  var html = pageHead(tr('nav.ai'), h(tr('ai.lede', { ready: ready, n: cls.length })), '<button class="btn" data-act="new-obs">' + ic('plus') + tr('cl.new_obs') + '</button><button class="btn pri" data-act="new" data-c="subscriptions">' + ic('plus') + tr('ai.add_plan') + '</button>');
-  var B = [{ id: 'accounts', w: 3, html: '<div class="s3">' + sectionHead(logoImg('anthropic'), tr('aiq.title'), cls.length, '') + '</div>' }].concat(cls.map(function (x, i) { return { id: 'c:' + x.a.id, w: 1, stretch: true, html: '<div class="s1 fill">' + claudeCard(x, i === 0 && x.st.state === 'ready') + '</div>' }; }));
-  var rot = cls.filter(function (x) { return x.a.notes && /rotat|lu\u00e2n phi\u00ean/i.test(x.a.notes); });
-  var rs = cls.filter(function (x) { return x.st.resetAt; }).sort(function (a, b) { return a.st.resetAt - b.st.resetAt; });
-  var resets = sectionHead('refresh', tr('ai.resets'), rs.length || null, '', null, null, 'claude') + (rs.length ? rs.map(function (x) { var r = x.st.resetAt, v = core.vn(r); return lrow(logoImg('claude'), h(x.email ? x.email.address.replace(/@.*/, '') : x.a.handle), h(wdName(v.wd) + ' ' + fmtDate(r, false) + ' ' + d2(v.h) + ':' + d2(v.mi) + (x.st.estimated ? ' (' + tr('cl.estimated') + ')' : '')), h(countdown(r)), 'accounts:' + x.a.id); }).join('') : okLine(tr('ai.no_resets')));
-  if (rot.length) B.push({ id: 'rotation', w: 2, html: blk(2, sectionHead('refresh', tr('ai.rotation'), rot.length, '', null, null, 'claude') + rot.map(function (x) { return lrow(logoImg('claude'), h(x.email ? x.email.address : x.a.handle), h(x.a.notes), '', 'accounts:' + x.a.id); }).join('')) }, { id: 'resets', w: 1, html: blk(1, resets) });
-  else B.push({ id: 'resets', w: 3, html: blk(3, resets) });
-  var t = subsTable('ai', subs);
-  B.push({ id: 'all', w: 3, html: blk(3, sectionHead('ai', tr('ai.all'), subs.length, '', nCanc ? '<button class="linkbtn" data-act="showcanc" data-v="ai">' + h(showCanc ? tr('cancel.hide') : tr('cancel.show', { n: nCanc })) + '</button>' : '') + toolbar('ai', [], 'tb.u.plan') + t, 'flat') });
-  return html + arrange('ai', B);
+  const rows = usageRows(true), { pick, title, detail } = recommendation(rows);
+  const refresh = '<button id="ai-refresh" class="btn' + (S.pending.length ? '' : ' pri') + '" data-act="usage-refresh"' +
+    (S.usageBusy ? ' disabled' : '') + '>' + ic('refresh') + h(tr('ai.refresh')) + '</button>';
+  rows.sort((a, b) => Number(b === pick) - Number(a === pick) || Number(!!b.u.obs) - Number(!!a.u.obs));
+  const html = '<div class="ai-head">' + pageHead(tr('nav.ai'), '', refresh, true) +
+    '<p role="status"><strong>' + h(title) + '</strong>' + (detail ? ', ' + h(detail) : '') + '</p></div>' +
+    (S.usageError ? '<div role="alert" class="ai-error">' + h(S.usageError) + '</div>' : '') + questions();
+  const B = [{ id: 'accounts', w: 3, html: blk(3, accountsTable(rows, pick), 'flat hero ai-quota') }];
+  if (S.usage?.tools.length) B.push({ id: 'connections', w: 3, html: blk(3, connections(), 'ai-connections') });
+  const aiAll = S.db.subscriptions.filter(s => s.category === 'ai'), nCanc = aiAll.filter(s => s.status === 'canceled').length, showCanc = !!S.showCanc?.ai;
+  const subs = aiAll.filter(s => s.status !== 'expired' && (showCanc || s.status !== 'canceled'));
+  const actions = '<div class="row"><button class="btn sm" data-act="new-obs">' + ic('plus') + h(tr('cl.new_obs')) +
+    '</button><button class="btn sm" data-act="new" data-c="subscriptions">' + ic('plus') + h(tr('ai.add_plan')) + '</button></div>';
+  const toggle = nCanc ? '<button class="linkbtn" data-act="showcanc" data-v="ai">' + h(showCanc ? tr('cancel.hide') : tr('cancel.show', { n: nCanc })) + '</button>' : '';
+  const table = subsTable('ai', subs);
+  B.push({ id: 'all', w: 3, html: blk(3, sectionHead('ai', tr('ai.all'), subs.length, '', toggle + actions) + toolbar('ai', [], 'tb.u.plan') + table, 'flat ai-plans') });
+  return html + arrange('ai', B) + '<div class="row ai-layout">' + arrangeButton() + '</div>';
 }

@@ -11,34 +11,71 @@ import { L, S } from '../state.js';
 
 // ---------- the right-hand column of Today: AI quota; with no usage readings, the next block that has data ----------
 // order of fallbacks: payment cards, domains expiring, savings hints. Rows of the second block are trimmed by fitRail() to the height of the hero.
-function ago(ms) {
+export function ago(ms) {
   var m = Math.max(0, Math.round((now() - ms) / 60000));
   return m < 1 ? tr('aiq.ago_now') : m < 60 ? tr('aiq.ago_m', { n: m }) : m < 48 * 60 ? tr('aiq.ago_h', { n: Math.round(m / 60) }) : tr('aiq.ago_d', { n: Math.round(m / 1440) });
 }
-var ORDER = { ready: 0, low: 1, unknown: 2, limit: 3 };
-// products that have their own mark and name; any other provider is shown by its provider name and logo
-var PRODUCT = { claude: 'Claude', chatgpt: 'ChatGPT' };
-function quotaRows() {
-  var t = now(), by = {}, order = [];
-  core.usageAccounts(S.db).forEach(function (a) {
-    var u = core.usageStatus(S.db, a.id, t), key = PRODUCT[a.platform] ? 'platform:' + a.platform : a.providerId || 'none';
-    if (!by[key]) { by[key] = { prov: get('providers', a.providerId), platform: a.platform, key: key, rows: [] }; order.push(key); }
-    var em = get('emails', a.loginEmailId), sub = S.db.subscriptions.find(function (s) { return s.accountId === a.id && ['active', 'trial', 'canceling'].indexOf(s.status) >= 0; });
-    by[key].rows.push({ a: a, u: u, name: em ? em.address.replace(/@.*/, '') : (a.handle || a.id), plan: sub ? (sub.tier || sub.plan || sub.name) : null });
+const ORDER = { ready: 0, low: 1, unknown: 2, limit: 3 };
+const PRODUCT = { claude: 'Claude', chatgpt: 'ChatGPT' };
+
+export function windowLabel(key) {
+  const [duration, model] = String(key).split(':').reverse();
+  const label = duration === '5h' ? tr('ai.hours') : duration === 'week' ? tr('ai.week') :
+    /^m\d+$/.test(duration) ? tr('ai.minutes', { n: Number(duration.slice(1)) }) : tr('ai.unknown_window');
+  return [model, label].filter(Boolean).join(' · ');
+}
+export function accountName(a) {
+  const email = get('emails', a.loginEmailId);
+  if (a.handle && !S.db.accounts.some(other => other !== a && other.handle === a.handle)) return a.handle;
+  return email ? email.address.replace(/@.*/, '') : a.handle || a.id;
+}
+// The core orders windows by severity and usage. A separate denial may have no window at all.
+export function usageRows(includeEmpty = false) {
+  const at = now(), seen = new Set(core.usageAccounts(S.db).map(a => a.id));
+  return S.db.accounts.filter(a => seen.has(a.id) || (includeEmpty && a.status !== 'closed' &&
+    (Object.hasOwn(PRODUCT, a.platform) || get('providers', a.providerId)?.kind === 'ai' ||
+     S.db.subscriptions.some(s => s.accountId === a.id && s.category === 'ai') ||
+     S.usage?.sources.some(s => s.accountId === a.id)))).map(a => {
+    const u = core.usageStatus(S.db, a.id, at);
+    const tight = u.windows.find(w => w.observedAt === u.observedAt && (w.value === u.pct || w.expected));
+    const plans = S.db.subscriptions.filter(s => s.accountId === a.id && ['active', 'trial', 'canceling'].includes(s.status));
+    const sub = plans.find(s => s.category === 'ai') || plans[0];
+    const state = u.stale || tight?.expected ? 'unknown' : u.state;
+    const text = tight?.expected ? tr('ai.due') : u.stale ? tr('ai.old') : L.cl[u.detail];
+    return { a, u, tight, state, name: accountName(a), plan: sub?.tier || sub?.plan || sub?.name,
+      chip: statusChip(tone(state), h(text)) };
   });
-  return order.map(function (k) { var g = by[k]; g.rows.sort(function (x, y) { return (ORDER[x.u.state] - ORDER[y.u.state]) || ((x.u.resetAt || 0) - (y.u.resetAt || 0)); }); return g; });
+}
+function tone(state) {
+  return state === 'ready' ? 'green' : state === 'low' ? 'amber' : state === 'limit' ? 'red' : '';
+}
+export function usageBar(w) {
+  const pct = Math.max(0, Math.min(100, Number(w?.value) || 0));
+  return '<div class="bar ' + tone(w?.state) + '"><i style="width:' + pct + '%"></i></div>';
+}
+function quotaRows() {
+  const by = new Map();
+  for (const r of usageRows()) {
+    const a = r.a, key = Object.hasOwn(PRODUCT, a.platform) ? 'platform:' + a.platform : a.providerId;
+    if (!by.has(key)) by.set(key, { prov: get('providers', a.providerId), platform: a.platform, rows: [] });
+    by.get(key).rows.push(r);
+  }
+  for (const g of by.values()) g.rows.sort((x, y) => ORDER[x.state] - ORDER[y.state] || (x.u.resetAt || 0) - (y.u.resetAt || 0));
+  return Array.from(by.values());
 }
 function quotaRow(r) {
-  var u = r.u, tone = u.state === 'ready' ? 'green' : u.state === 'low' ? 'amber' : u.state === 'limit' ? 'red' : '', pct = u.pct != null && isFinite(Number(u.pct)) ? Number(u.pct) : null, until = Number(u.resetAt); // numbers are coerced, a stored value never reaches the HTML as text
-  var full = [u.observedAt != null ? tr('aiq.recorded', { ago: ago(u.observedAt) }) : null, u.resetAt ? tr('aiq.resets_in', { cd: countdown(u.resetAt) }) : null].filter(Boolean).join(' · ');
-  var meta = [u.resetAt ? tr('aiq.resets_in', { cd: '<span class="cd num" data-until="' + (isFinite(until) ? until : 0) + '">' + h(countdown(u.resetAt)) + '</span>' }) : null, u.observedAt != null ? h(tr('aiq.ago_meta', { ago: ago(u.observedAt) })) : null].filter(Boolean).map(function (x) { return '<span class="nowrap">' + x + '</span>'; }).join(' · '); // each part stays on one line; the line breaks at the dot
-  // line 1: who + plan, state chip; line 2: % bar, the % itself, when it resets and how old the reading is
-  return '<div class="aq-r" data-open="accounts:' + h(r.a.id) + '" title="' + h(full) + '"><div class="aq-who"><b title="' + h(r.name) + '">' + h(r.name) + '</b>' + (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div>' + statusChip(tone, h(L.cl[u.detail] || u.state)) +
-    '<div class="aq-l2"><div class="bar ' + tone + '"><i style="width:' + (pct == null ? 0 : Math.max(0, Math.min(100, pct))) + '%"></i></div><span class="num aq-pct">' + (pct == null ? '—' : h(pct + '%')) + '</span><small class="aq-meta">' + meta + '</small></div></div>';
+  const { u, tight } = r, until = Number(tight?.resetsAt);
+  const meta = [tight && h(windowLabel(tight.key)),
+    until > now() ? tr('aiq.resets_in', { cd: '<span class="cd num" data-until="' + until + '">' + h(countdown(until)) + '</span>' }) : '',
+    u.observedAt != null && h(tr('aiq.ago_meta', { ago: ago(u.observedAt) }))].filter(Boolean).join(' · ');
+  return '<div class="aq-r" data-open="accounts:' + h(r.a.id) + '"><div class="aq-who"><b title="' + h(r.name) + '">' + h(r.name) + '</b>' +
+    (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div>' + r.chip +
+    '<div class="aq-l2">' + (u.pct == null ? '' : usageBar(tight) + '<span class="num aq-pct">' + h(Number(u.pct)) + '%</span>') +
+    '<small class="aq-meta">' + meta + '</small></div></div>';
 }
 function quotaBlock() {
   var groups = quotaRows(); if (!groups.length) return null;
-  var n = groups.reduce(function (s, g) { return s + g.rows.length; }, 0), ready = groups.reduce(function (s, g) { return s + g.rows.filter(function (r) { return r.u.state === 'ready'; }).length; }, 0);
+  var n = groups.reduce(function (s, g) { return s + g.rows.length; }, 0), ready = groups.reduce(function (s, g) { return s + g.rows.filter(function (r) { return r.state === 'ready'; }).length; }, 0);
   var body = groups.map(function (g) {
     var name = PRODUCT[g.platform] || (g.prov ? g.prov.name.replace(' API Platform', '') : '?');
     return '<div class="aq-g"><div class="aq-p">' + (g.platform === 'claude' ? logoImg('claude') : provTile(g.prov ? g.prov.id : null, g.platform)) + '<b>' + h(name) + '</b></div>' + g.rows.map(quotaRow).join('') + '</div>';

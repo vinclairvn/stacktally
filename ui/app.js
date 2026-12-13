@@ -1,5 +1,7 @@
 import { api, connectBrowser, loadFromServer, loadText, poll } from './lib/api.js';
 import { countdown, now } from './lib/format.js';
+import { loadUsage } from './connections.js';
+import { updateStatus } from './shell.js';
 import { locale, t } from './lib/i18n.js';
 import { loadIllustrations } from './lib/ill.js';
 import { ALIAS, VIEWS, render } from './render.js';
@@ -9,12 +11,28 @@ import './events.js';
 
 // ---------- ticking: countdowns, notifications, file polling ----------
 setInterval(function () {
-  document.querySelectorAll('[data-until]').forEach(function (el) { var u = +el.dataset.until; el.textContent = countdown(u); if (u <= now()) { render(); } });
+  let due = false;
+  document.querySelectorAll('[data-until]').forEach(function (el) { var u = +el.dataset.until; el.textContent = countdown(u); if (u <= now()) due = true; });
+  document.querySelectorAll('.ai-table [data-reset]').forEach(el => { if (+el.dataset.reset <= now()) due = true; });
+  if (due && !S.modal && !S.setup) render();
 }, 1000);
 setInterval(function () {
   poll();
-  if (S.db && S.view === 'settings') reminderStatus();
+  if (!S.stopped && S.db && S.view === 'settings') reminderStatus();
 }, 5000);
+function checkUsage() {
+  if (!S.db || S.stopped || S.offline || S.modal || S.arrange || S.usageBusy || S.mode === 'none') return;
+  if (S.view === 'ai') loadUsage();
+}
+window.addEventListener('stacktally-status', updateStatus);
+window.addEventListener('hashchange', checkUsage);
+setInterval(function () {
+  if (S.db && !S.modal && !S.arrange && !S.stopped && !S.drawer &&
+      !document.activeElement?.closest('input,select,textarea,details,dialog')) {
+    if (S.view === 'today' || S.view === 'ai') render();
+    checkUsage();
+  }
+}, 60000);
 setInterval(notify, 60000);
 async function notify() {
   if (!S.db || S.mode !== 'rw' || S.offline || !window.Notification || Notification.permission !== 'granted') return;
@@ -56,6 +74,6 @@ window.addEventListener('hashchange', () => { if (location.hash.startsWith('#pai
   var hm = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = hm[1] || lsGet(LS.view); v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today';
   if (S.view === 'subs' && hm[2]) S.subsGroup = hm[2] === 'all' ? '' : hm[2]; // a Plans page opened by its address keeps its group
   loadIllustrations(render); render();
-  loadFromServer().then(function () { notify(); });
+  loadFromServer().then(function () { notify(); checkUsage(); });
 })();
 window.stacktallyUI = { S: S, loadText: loadText, render: render };

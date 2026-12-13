@@ -11,6 +11,7 @@ const authKey = 'stacktally:browser-auth';
 export async function apiRequest(path, opts = {}) {
   if (typeof path !== 'string' || !/^\/api\/(?:[a-z0-9-]+\/)*[a-z0-9-]+(?:\.svg)?$/.test(path)) throw new TypeError('Invalid API path');
   var init = { method: opts.method || 'GET', headers: { 'x-stacktally': '1' }, mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store' };
+  if (opts.signal) init.signal = opts.signal;
   const credential = path === '/api/pair' ? null : localStorage.getItem(authKey);
   if (credential) init.headers['x-stacktally-auth'] = credential;
   if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
@@ -51,10 +52,13 @@ export function loadText(text, mod, mode) {
   recompute(); render();
 }
 function recompute() { S.db = S.pending.length ? core.applyOps(S.base, S.pending, 'ui').db : S.base; S._ix = null; core.configure(S.db.settings || {}); setReportCurrency(core.reportCurrencyOf(S.db)); setLang(pickLang(S.db.settings && S.db.settings.lang, navigator.language)); }
-export function loadFromServer() {
+export function loadFromServer(background = false) {
+  const before = S.baseRev;
   // /api/info first: it lists the logo files the server has, so the page asks for no other logo. A failure here is not fatal (the db call below reports a lost server).
   return api('/api/info').then(function (i) { if (i._status === 200) { S.info = i; return setLogoSet(i.logos, i.workspaceLogos, apiRequest); } }).catch(function () { }).then(function () { return api('/api/db'); }).then(function (j) {
     if (j._status !== 200) { S.err = j.error || t('api.unreadable'); render(); return; }
+    // A poll can finish after the next edit, save or shutdown has already started.
+    if (S.stopped || (background && (S.baseRev !== before || S.pending.length || S.saving || S.modal))) return;
     S.offline = false; var keep = S.drawer; loadText(j.text, j.rev, 'rw'); S.drawer = keep; render();
   }).catch(function () { S.offline = true; S.err = t('api.offline'); render(); });
 }
@@ -85,8 +89,27 @@ export function undoable(ops, msg, opt) {
   el.appendChild(b); document.body.appendChild(el); setTimeout(function () { el.remove(); }, 9000);
   return true;
 }
-export async function save(resolved) {
-  if (S.mode !== 'rw' || S.saving || !S.pending.length) return;
+let saving;
+export function save(resolved) {
+  if (S.saving) return saving;
+  if (S.mode !== 'rw' || !S.pending.length) return;
+  saving = writePending(resolved);
+  return saving;
+}
+// A shutdown or revision-bound operation must wait for edits made during an earlier save too.
+export async function flushEdits() {
+  if (S.saving) {
+    await saving;
+    if (S.err && S.pending.length) return false;
+  }
+  while (S.pending.length && !S.saving && S.mode === 'rw' && S.modal?.kind !== 'conflict') {
+    clearTimeout(saveTimer);
+    await save();
+    if (S.err) return false;
+  }
+  return !S.saving && !S.pending.length;
+}
+async function writePending(resolved) {
   S.saving = true; render();
   try {
     var ops = resolved || S.pending, j = await api('/api/ops', { method: 'POST', body: { baseRev: S.baseRev, ops: ops } });
@@ -127,13 +150,22 @@ export function resolveConflicts(choice) {
   ops = ops.filter(function (o) { return !o._drop; });
   S.modal = null; S.pending = ops; save(ops);
 }
-export function poll() {
-  if (!S.db || S.saving || S.offline) return;
-  api('/api/rev').then(function (j) {
-    if (j._status !== 200 || j.rev === S.baseRev) return;
-    if (!S.pending.length) return loadFromServer().then(function () { toast(t('api.reloaded')); });
-    S.changedOnDisk = true; render();
-  }).catch(function () { });
+export async function poll() {
+  if (!S.db || S.saving || S.stopped || S.mode === 'none' || S.polling) return;
+  S.polling = true;
+  let j;
+  try { j = await api('/api/rev', { signal: AbortSignal.timeout(5000) }); }
+  catch { /* A missed heartbeat changes the indicator. Keep checking for recovery. */ }
+  finally { S.polling = false; }
+  if (S.stopped || S.mode === 'none') return;
+  const offline = j?._status !== 200;
+  if (!!S.offline !== offline) {
+    S.offline = offline;
+    window.dispatchEvent(new Event('stacktally-status'));
+  }
+  if (offline || j.rev === S.baseRev || S.saving || S.modal || S.usageBusy) return;
+  if (!S.pending.length) return loadFromServer(true).then(function () { toast(t('api.reloaded')); });
+  S.changedOnDisk = true; render();
 }
 export function exportFile() {
   var blob = new Blob([core.exportJson(S.db)], { type: 'application/json' }), a = document.createElement('a');
