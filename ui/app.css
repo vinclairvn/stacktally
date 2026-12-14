@@ -1426,23 +1426,34 @@ button.cal-d:hover{background:var(--hover)}
 .ai-who .chip,.ai-reset{white-space:nowrap}
 .ai-reset{font-size:var(--fs)}
 .ai-read{flex-wrap:nowrap}
-.ai-read span,.ai-source>span:not(.chip){flex:1 1 90px;min-width:0}
+.ai-read span,.ai-source .ai-acct{flex:1 1 90px;min-width:0}
 .ai-who .logo,.ai-who .tile{flex:none;width:52px;height:52px}
 .ai-who .logo img{width:36px;height:36px}
 .ai-who a{color:var(--text);font-size:var(--fs-h3);font-weight:900;text-decoration:none}
 .ai-who a:hover{text-decoration:underline}
 .ai-question .btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ai-who .use{background:var(--amber);color:var(--side)}
-.ai-tool{display:grid;grid-template-columns:36% 1fr;align-items:center;padding:8px 0;gap:10px;overflow-wrap:anywhere}
+.ai-tool{display:grid;grid-template-columns:36% 1fr;align-items:start;padding:10px 0;gap:10px;overflow-wrap:anywhere}
 .ai-tool b{font-size:var(--fs-md);font-weight:900;gap:16px}
 .ai-tool .logo{width:36px;height:36px}
 .ai-tool .logo img{width:24px;height:24px}
+.ai-source{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:4px 12px}
+.ai-source .ai-acct{font-weight:700;overflow-wrap:normal}
+.ai-tool>b{min-height:42px}
+.ai-source>.ai-state,.ai-source>.ai-acct{align-self:center}
+.ai-source .ai-reset{margin-left:6px;color:var(--text-2);font-weight:600;display:inline-block}
+.ai-source .ai-note{grid-column:1/-1;margin:2px 0 4px;text-wrap:pretty}
 .ai-source+.ai-source{margin-top:10px}
 .ai-source details[open]{display:flex;flex-wrap:wrap}
 .ai-source summary{list-style:none;margin-left:auto}
 .ai-source .row{margin-top:6px;gap:6px}
 .ai-error{color:var(--red);font-weight:800}
-.ai-question{margin-top:14px;overflow-wrap:anywhere}
+.ai-why{display:inline-block;max-width:100%}
+.ai-old{font-size:var(--fs);color:var(--text-2);font-weight:700;white-space:nowrap}
+.ai-missing{color:var(--text-2);font-weight:600}
+.ai-question{margin:18px 0 22px}
+.ai-question h2{margin:0;font-size:var(--fs-h2);font-weight:900;line-height:1.2}
+.ai-question p{margin:4px 0 10px;font-size:var(--fs-md);color:var(--text-2)}
 .ai-question .btn{max-width:100%}
 .ai-plans .sh{flex-wrap:wrap}
 .ai-plans .row{gap:6px}
@@ -1457,7 +1468,11 @@ button.cal-d:hover{background:var(--hover)}
 }
 @container (max-width:540px){
   .ai-tool{grid-template-columns:minmax(0,1fr)}
-  .ai-source .ai-error{flex-basis:100%}
+  .ai-source{grid-template-columns:minmax(0,1fr) auto}
+  .ai-source .ai-acct{grid-row:1;grid-column:1}
+  .ai-source details{grid-row:1;grid-column:2}
+  .ai-source .ai-state{grid-row:2;grid-column:1/-1}
+  .ai-source .ai-reset{margin-left:0}
   .ai-who .logo{width:36px;height:36px}
   .ai-who .logo img{width:24px;height:24px}
 }

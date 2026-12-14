@@ -41,17 +41,17 @@ export function recommendation(rows) {
 }
 
 function windowCell(w, small = false) {
-  if (!w) return h(tr('ai.missing'));
+  if (!w) return '<span class="ai-missing">' + h(tr('ai.missing')) + '</span>';
   if (w.expected) return h(tr('ai.due'));
   const at = Number(w.resetsAt);
   const reset = !at ? '' : '<span class="ai-reset" data-reset="' + at + '">' +
     h(w.key === '5h' ? tr('aiq.resets_in', { cd: timeLeft(at) }) : tr('ai.reset', { time: resetTime(at) })) + '</span>';
   const pct = w.value == null ? h(tr('ai.missing')) : h(Number(w.value)) + '%';
-  const meta = [w.stale && h(tr('ai.old')), reset].filter(Boolean).join(' · ');
+  const old = w.stale ? ' <span class="ai-old">' + h(tr('ai.old')) + '</span>' : '', meta = old + reset;
   if (small) return [pct, meta].filter(Boolean).join(' · ');
-  return '<b class="ai-pct num">' + pct + '</b>' + (w.value == null ? '' : usageBar(w)) + meta;
+  return '<b class="ai-pct num">' + pct + '</b>' + old + (w.value == null ? '' : usageBar(w)) + reset;
 }
-function accountRow(r, pick) {
+function accountRow(r, pick, keys) {
   const { a, u } = r, typed = !u.source || u.source === 'manual';
   const logo = a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
   const label = !u.obs ? tr('ai.missing') : tr(typed ? 'ai.typed' : 'ai.read_by', { tool: toolName(u.source), ago: ago(u.observedAt).replaceAll(' ', '\u00a0') });
@@ -59,16 +59,18 @@ function accountRow(r, pick) {
     '<small>' + h(windowLabel(w.key)) + ' · ' + windowCell(w, true) + '</small>').join('');
   return '<tr' + (u.obs ? '' : ' class="ai-blank"') + '><th scope="row"><div class="ai-who">' + logo + '<div><a href="#/ai" title="' + h(r.name) + '" data-open="accounts:' + h(a.id) + '">' + h(r.name) +
     '</a>' + (r.plan ? '<div class="ai-plan" title="' + h(r.plan) + '">' + h(r.plan) + '</div>' : '') + (u.obs ? r.chip : '') + (r === pick ? '<span class="chip use">' + h(tr('cl.use_this')) + '</span>' : '') +
-    '</div></div></th>' + (u.obs ? ['5h', 'week'].map(key => '<td><span class="ai-label">' + h(windowLabel(key)) + '</span>' +
+    '</div></div></th>' + (u.obs ? keys.map(key => '<td><span class="ai-label">' + h(windowLabel(key)) + '</span>' +
       windowCell(u.windows.find(w => w.key === key)) + (key === 'week' ? extra : '') + '</td>').join('') : '') +
-    '<td' + (u.obs ? '' : ' colspan="3"') + '><div class="ai-read">' + (u.obs ? ic(typed ? 'pen' : 'monitor') : '') + '<span>' + h(u.obs ? label : tr('ai.none_yet')) + '</span>' +
+    '<td' + (u.obs ? '' : ' colspan="' + (keys.length + 1) + '"') + '><div class="ai-read">' + (u.obs ? ic(typed ? 'pen' : 'monitor') : '') + '<span>' + h(u.obs ? label : tr('ai.none_yet')) + '</span>' +
     (typed ? '<button class="btn sm" data-act="new-obs" data-v="' + h(a.id) + '">' + h(tr('ai.update')) + '</button>' : '') + '</div></td></tr>';
 }
 function accountsTable(rows, pick) {
   if (!rows.length) return '<div class="empty"><button class="btn" data-act="new" data-c="accounts">' + ic('plus') + h(tr('ai.new')) + '</button></div>';
-  const heads = ['ai.account', 'ai.hours', 'ai.week', 'ai.read'].map(key => '<th scope="col">' + h(tr(key)) + '</th>').join('');
+  // A window that no account has ever reported gets no column.
+  const keys = ['5h', 'week'].filter(key => key === 'week' || rows.some(r => r.u.windows.some(w => w.key === key)));
+  const heads = ['ai.account', ...(keys.length > 1 ? ['ai.hours'] : []), 'ai.week', 'ai.read'].map(key => '<th scope="col">' + h(tr(key)) + '</th>').join('');
   return '<table class="ai-table" aria-label="' + h(tr('nav.ai')) + '"><thead><tr>' + heads + '</tr></thead><tbody>' +
-    rows.map(r => accountRow(r, pick)).join('') + '</tbody></table>';
+    rows.map(r => accountRow(r, pick, keys)).join('') + '</tbody></table>';
 }
 
 export function vAI() {
@@ -77,7 +79,7 @@ export function vAI() {
     (S.usageBusy ? ' disabled' : '') + '>' + ic('refresh') + h(tr('ai.refresh')) + '</button>';
   rows.sort((a, b) => Number(b === pick) - Number(a === pick) || Number(!!b.u.obs) - Number(!!a.u.obs));
   const html = '<div class="ai-head">' + pageHead(tr('nav.ai'), '', refresh, true) +
-    '<p role="status"><strong>' + h(title) + '</strong>' + (detail ? ', ' + h(detail) : '') + '</p></div>' +
+    '<p role="status"><strong>' + h(title) + '</strong>' + (detail ? ' <span class="ai-why">' + h(detail) + '</span>' : '') + '</p></div>' +
     (S.usageError ? '<div role="alert" class="ai-error">' + h(S.usageError) + '</div>' : '') +
     (S.usageNotice ? '<p role="status">' + h(S.usageNotice) + '</p>' : '') + questions();
   const B = [{ id: 'accounts', w: 3, html: blk(3, accountsTable(rows, pick), 'flat hero ai-quota') }];

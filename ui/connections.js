@@ -31,27 +31,30 @@ function summary(windows) {
     h(windowLabel(w.key)) + ' ' + h(t('aiq.used', { pct: Number(w.value) }))).join(' · ');
 }
 export function questions() {
-  return (S.usage?.unsure || []).map(item => '<div class="row ai-question"><b>' + h(t('ai.which')) + '</b><span>' +
-    h(toolName(item.adapter)) + ' · ' + summary(item.windows) + '</span>' +
+  return (S.usage?.unsure || []).map(item => '<section class="ai-question"><h2>' + h(t('ai.which')) + '</h2><p>' +
+    h(toolName(item.adapter)) + ' · ' + summary(item.windows) + '</p><div class="row">' +
     item.accountIds.map(id => {
       const a = get('accounts', id);
         return !a ? '' : '<button class="btn sm" data-act="usage-assign" data-v="' + h(item.id) + '" data-account="' + h(id) + '" title="' + h(label('accounts', a)) + '"><span>' +
           h(accountName(a)) + '</span></button>';
-    }).join('') + '</div>').join('');
+    }).join('') + '</div></section>').join('');
 }
 function sourceControls(s) {
   const a = get('accounts', s.accountId), checked = core.parseT(s.checkedAt);
   const id = h(s.id);
   const unfinished = s.adapter === 'claude-code' && s.statusLineInstalled === false && s.code !== 'unlinked';
-  const state = !s.on ? statusChip('', h(t('ai.paused'))) : failed(s.code) ? '<span class="ai-error">' + h(failure(s.adapter, s.code)) + '</span>' :
-    unfinished ? '' : statusChip('green', h(t('ai.connected')));
-  const next = unfinished ? '<span>' + h(t('ai.incomplete')) + '</span><button class="btn sm" data-act="usage-install" data-v="' + id +
-    '">' + h(t('ai.continue')) + '</button>' : s.on && s.code === 'waiting' ? '<span>' + h(t('ai.wait')) + '</span>' : '';
-  return '<div class="ai-source">' + state + '<span>' + h(a ? accountName(a) : s.accountId) +
-    (checked == null ? '' : ' · ' + h(t('ai.checked', { ago: ago(checked) }))) + '</span>' + next +
+  // Every row reads the same way: one chip, the account, the menu; what to do, if anything, on its own line below.
+  const bad = failed(s.code), waiting = s.code === 'waiting' || s.code === 'account_unsure';
+  const state = !s.on ? statusChip('', h(t('ai.paused'))) : bad ? statusChip('red', h(t('ai.attention'))) :
+    unfinished ? statusChip('amber', h(t('ai.unfinished'))) : waiting ? statusChip('', h(t('ai.waiting'))) : statusChip('green', h(t('ai.connected')));
+  const todo = !s.on ? '' : bad ? h(failure(s.adapter, s.code)) : unfinished ? h(t('ai.incomplete')) + ' <button class="btn sm" data-act="usage-install" data-v="' + id +
+    '">' + h(t('ai.continue')) + '</button>' : s.code === 'waiting' ? h(t('ai.wait')) : s.code === 'account_unsure' ? h(t('ai.answer')) : '';
+  return '<div class="ai-source"><span class="ai-state">' + state + '</span><span class="ai-acct">' + h(a ? accountName(a) : s.accountId) +
+    (checked == null ? '' : ' <span class="ai-reset">' + h(t('ai.checked', { ago: ago(checked) })) + '</span>') + '</span>' +
     '<details><summary class="ib" aria-label="' + h(t('ai.manage', { tool: toolName(s.adapter) })) + '">' + ic('settings') + '</summary>' +
     '<div class="row"><button class="btn sm" data-act="usage-pause" data-v="' + id + '">' + h(t(s.on ? 'ai.pause' : 'ai.resume')) +
-    '</button><button class="btn sm danger" data-act="usage-unlink" data-v="' + id + '">' + h(t('ai.disconnect')) + '</button></div></details></div>';
+    '</button><button class="btn sm danger" data-act="usage-unlink" data-v="' + id + '">' + h(t('ai.disconnect')) + '</button></div></details>' +
+    (todo ? '<p class="ai-note' + (bad ? ' ai-error' : '') + '">' + todo + '</p>' : '') + '</div>';
 }
 export function connections() {
   return sectionHead('monitor', t('ai.connections'), null, '', '', null, 'g-ai') + S.usage.tools.map((tool, i) => {

@@ -93,7 +93,7 @@ test('nothing recorded, old and expired readings never recommend a ready account
 });
 test('escape account HTML, include other models and one question per reading, keep typed Update tied to the account', () => {
   S.db.accounts[1].handle = '<img onerror="bad">';
-  read('home', [win('model:m60', 8)]);
+  read('home', [win('model:m60', 8)], 0.5); // well inside the 60 minutes after which it is old
   S.usage.unsure.push({ id: 'r1', adapter: 'codex', accountIds: ['acct_work', 'acct_home'], windows: [win('5h', 34)] });
   const html = vAI();
   assert.match(html, /Use &lt;img onerror=&quot;bad&quot;&gt; now/);
