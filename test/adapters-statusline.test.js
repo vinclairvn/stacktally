@@ -20,6 +20,10 @@ function settings(t) {
   return { home, configFile, command };
 }
 
+function reviewed(opts) {
+  return { ...opts, digest: previewStatusLine(opts).digest };
+}
+
 function execute(shell, home, command, input) {
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   delete env.MSYSTEM;
@@ -51,13 +55,13 @@ for (const [name, shell] of [['Git Bash', bash], ['Windows PowerShell', ps]]) {
     fs.writeFileSync(path.join(home, 'status line.txt'), prefix);
     const text = JSON.stringify({ statusLine: { type: 'command', command: original } });
     fs.writeFileSync(configFile, text);
-    const installed = installStatusLine(opts);
+    const installed = installStatusLine(reviewed(opts));
     assert.deepEqual(execute(shell, home, installed.after, input), { status: 7, stdout: Buffer.concat([Buffer.from(prefix), input]) });
-    removeStatusLine(opts);
+    removeStatusLine(reviewed(opts));
     assert.equal(fs.readFileSync(configFile, 'utf8'), text);
     fs.unlinkSync(configFile);
-    assert.deepEqual(execute(shell, home, installStatusLine(opts).after, input), { status: 0, stdout: Buffer.alloc(0) });
-    removeStatusLine(opts);
+    assert.deepEqual(execute(shell, home, installStatusLine(reviewed(opts)).after, input), { status: 0, stdout: Buffer.alloc(0) });
+    removeStatusLine(reviewed(opts));
     assert.equal(fs.readFileSync(configFile, 'utf8'), '{}');
   });
 }
@@ -68,38 +72,40 @@ test('add and remove just the missing entry, including BOM, CRLF, LF and empty o
     '{\n "x" : "a\\u0041", "y": 12.00\n}\n', '{"statusLine":{"command":""}}']) {
     fs.writeFileSync(configFile, text);
     const before = text.includes('"command"') ? '' : null;
-    const preview = previewStatusLine(opts);
+    const { digest, ...preview } = previewStatusLine(opts);
     assert.equal(preview.before, before);
-    assert.deepEqual(installStatusLine(opts), preview);
+    assert.deepEqual(installStatusLine({ ...opts, digest }), preview);
     const config = JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, ''));
     assert.equal(config.statusLine.command, preview.after);
     if (before === null) assert.equal(config.statusLine.type, 'command');
-    assert.equal(removeStatusLine(opts).after, before);
+    assert.equal(removeStatusLine(reviewed(opts)).after, before);
     assert.deepEqual(fs.readFileSync(configFile), Buffer.from(text));
   }
 });
 
 test('refuse stale creation, invalid entries and removal of user-added fields', t => {
   const opts = settings(t), { configFile } = opts;
-  assert.equal(previewStatusLine(opts).before, null);
+  const first = previewStatusLine(opts);
+  assert.equal(first.before, null);
+  assert.throws(() => installStatusLine(opts), { code: 'need_preview' });
   assert.equal(fs.existsSync(configFile), false);
   fs.writeFileSync(configFile, '{}');
-  assert.throws(() => installStatusLine(opts), { code: 'config_changed' });
+  assert.throws(() => installStatusLine({ ...opts, digest: first.digest }), { code: 'config_changed' });
   for (const text of ['[]', 'null', '{"statusLine":null}', '{"statusLine":{},"statusLine":{"command":"x"}}']) {
     fs.writeFileSync(configFile, text);
     assert.throws(() => previewStatusLine(opts));
     assert.equal(fs.readFileSync(configFile, 'utf8'), text);
   }
   fs.unlinkSync(configFile);
-  previewStatusLine(opts);
-  const installed = installStatusLine(opts);
+  const installed = installStatusLine(reviewed(opts));
+  const removal = reviewed(opts);
   const text = JSON.stringify({ statusLine: { type: 'command', command: installed.after, padding: 5 } });
   fs.writeFileSync(configFile, text);
-  assert.throws(() => removeStatusLine(opts), { code: 'config_changed' });
+  assert.throws(() => removeStatusLine(removal), { code: 'config_changed' });
   assert.equal(fs.readFileSync(configFile, 'utf8'), text);
   const added = JSON.stringify({ command: installed.after, type: 'command' }, null, 2);
   fs.writeFileSync(configFile, '{"other": 1.00, "statusLine": ' + added + '}');
-  removeStatusLine({ configFile, command: () => assert.fail('removal must not resolve Node') });
+  removeStatusLine(reviewed({ configFile, command: () => assert.fail('removal must not resolve Node') }));
   assert.equal(fs.readFileSync(configFile, 'utf8'), '{"other": 1.00 }');
 });
 

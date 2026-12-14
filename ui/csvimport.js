@@ -318,7 +318,7 @@ async function readFile(file) {
       S.csvi = null; S.modal = null;
       previewStacktally(file.name, input.data); return;
     }
-    c.name = file.name; c.kind = input.kind; c.text = input.text || '';
+    c.name = core.maskCardNumbers(file.name); c.kind = input.kind; c.text = input.text || '';
     if (c.kind === 'csv') {
       applyLayout(null);
       const p = await matchingLayout(profiles(), c.rows, c.map.delimiter);

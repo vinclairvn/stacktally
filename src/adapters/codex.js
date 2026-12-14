@@ -33,7 +33,7 @@ function reading(result, expectedIdentity, { userId, display }) {
   // Without an account id the login's user id stands in, so a switched login is still noticed.
   const provider = accountId ?? (userId && 'user:' + userId);
   const identity = !provider ? null : createHash('sha256').update(id + provider).digest('hex').slice(0, 32);
-  if (expectedIdentity != null && expectedIdentity !== identity) return error('identity_changed');
+  if (expectedIdentity !== undefined && expectedIdentity !== identity) return error('identity_changed');
   check(map == null || object(map));
   const buckets = map && Object.keys(map).length ? Object.entries(map) : [[rateLimits?.limitId ?? 'codex', rateLimits]];
   const windows = [];

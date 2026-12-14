@@ -179,7 +179,7 @@ test('Claude Code links only ids, then asks for confirmation of the exact change
       S.usage.sources.push({ id: source, adapter, on: true, accountId: 'acct_work', statusLineInstalled: false, code: 'waiting' });
       return reply({ source, code: 'waiting' });
     }
-    if (path.endsWith('/statusline')) return reply({ action: 'install', before: 'old', after: 'new' });
+    if (path.endsWith('/statusline')) return reply({ action: 'install', previewId: 'line-once', before: 'old', after: 'new' });
     if (path === '/api/usage') return reply(S.usage);
     if (path === '/api/db') return reply({ text: core.serialize(S.db) });
     return reply({});
@@ -200,7 +200,7 @@ test('Claude Code links only ids, then asks for confirmation of the exact change
   assert.match(vAI(), /status line has not been added.*usage-install/);
   await act('install', source);
   await page.submit();
-  assert.deepEqual(calls.filter(c => c[1]).at(-1), ['/api/usage/statusline', { action: 'install', source, confirm: 'install' }]);
+  assert.deepEqual(calls.filter(c => c[1]).at(-1), ['/api/usage/statusline', { action: 'install', source, confirm: 'install', previewId: 'line-once' }]);
   assert.match(page.dialog.innerHTML, /Waiting for a reading.*Refresh/);
   assert.doesNotMatch(page.dialog.innerHTML + JSON.stringify(calls), /Private plan/);
 });
@@ -382,4 +382,11 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
   assert.equal(S.stopped, true);
   await closed;
   assert.match(app.innerHTML, /has stopped/);
+});
+
+test('F3 preview discloses the embedded command and private sibling backup', () => {
+  setLang('en');
+  assert.match(lineBody({ before: 'old', after: 'new' }), /old command.*new line.*private copy.*beside/);
+  setLang('vi');
+  assert.match(lineBody({ before: 'old', after: 'new' }), /lệnh cũ.*dòng mới.*Bản sao riêng.*cùng thư mục/);
 });

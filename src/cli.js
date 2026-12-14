@@ -18,7 +18,7 @@ const { addLogo, findLogo, slugOf } = await normal('./server/logos.js');
 const { buildDemo, demoDir, isDemoWorkspace, DemoError } = await normal('./demo.js');
 const { translator, fmtMoney, fmtError, fmtImportError, fmtWhy } = await normal('./i18n/cli.js');
 
-const VALUE_FLAGS = ['data', 'port', 'by', 'ev', 'from', 'to', 'card', 'out', 'slug', 'file', 'color', 'source', 'candidate', 'account', 'adapter'];
+const VALUE_FLAGS = ['data', 'port', 'by', 'ev', 'from', 'to', 'card', 'out', 'slug', 'file', 'color', 'source', 'preview', 'candidate', 'account', 'adapter'];
 
 async function statusLine() {
   const { runStatusLine } = await import('./adapters/claude-code.js');
@@ -28,15 +28,20 @@ async function statusLine() {
   const quote = arg => "'" + arg.replaceAll("'", powershell ? "''" : "'\\''") + "'";
   const command = args[0] === '--stacktally-command' ? JSON.parse(Buffer.from(args[1], 'base64url').toString()) ?? ''
     : args.length === 1 ? args[0] : (powershell ? '& ' : '') + args.map(quote).join(' ');
-  const result = await runStatusLine({ command, input: fs.readFileSync(0), async onReading(reading) {
+  const result = await runStatusLine({ command, input: process.stdin, async onReading(reading) {
     if (!sourceId || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(sourceId)) return;
-    const { defaultDataDir, paths } = await import('./server/store.js');
-    const { ensurePrivateDir, safeStat, writePrivateFile } = await import('./server/private-fs.js');
+    const { defaultDataDir, paths, acquireLock, releaseLock } = await import('./server/store.js');
+    const { ensurePrivateDir, readPrivateFile, safeStat, writePrivateFile } = await import('./server/private-fs.js');
     const p = paths(flags.data || defaultDataDir());
     if (!safeStat(p.data)?.isFile() || !safeStat(p.state)?.isDirectory()) return;
-    const inbox = path.join(p.state, 'usage-inbox');
-    ensurePrivateDir(inbox);
-    writePrivateFile(path.join(inbox, sourceId + '.json'), JSON.stringify({ sourceId, reading }));
+    const file = path.join(p.state, 'usage.json'), lock = file + '.lock';
+    const token = acquireLock(lock);
+    try {
+      if (JSON.parse(readPrivateFile(file))[sourceId]?.push !== true) return;
+      const inbox = path.join(p.state, 'usage-inbox');
+      ensurePrivateDir(inbox);
+      writePrivateFile(path.join(inbox, sourceId + '.json'), JSON.stringify({ sourceId, reading }));
+    } finally { releaseLock(lock, token); }
   } });
   process.stdout.write(result.stdout);
   process.exitCode = result.exitCode ?? 1;
@@ -442,25 +447,22 @@ async function usage(dir, [action, arg, account], flags, t, say) {
         candidate = (flags.candidate ? tool.candidates.find(c => [c.name, c.id].includes(flags.candidate)) : tool.candidates[0])?.id;
         if (!candidate) throw new Error('invalid_candidate');
         console.error(t('usageCodexWrites'));
-      }
+      } else if (adapter === 'claude-code') console.error(t('usageClaudeWrites'));
       const preview = await call('preview', { adapter, candidate });
       if (!preview.previewId) throw new Error(preview.code);
       out = await call('link', { previewId: preview.previewId, accountId, baseRev });
     } else if (action === 'statusline') {
-      const preview = () => call('statusline', { action: 'preview' });
+      const source = flags.source;
       if (flags.yes && arg !== 'preview') {
-        const change = () => call('statusline', { action: arg || 'install', confirm: 'install' });
-        try { out = await change(); }
-        catch (e) {
-          if ((e.cause || e.code) !== 'need_preview') throw e;
-          await preview();
-          out = await change();
-        }
-      } else out = await preview();
+        out = await call('statusline', { action: arg || 'install', source, previewId: flags.preview, confirm: 'install' });
+      } else {
+        out = await call('statusline', { action: 'preview', source });
+        out.notice = t('usageLineNotice');
+      }
       if (arg && arg !== 'preview' && arg !== out.action) throw new Error('invalid_command');
-      return say(out, t('usageCommand', { ...out, before: out.before ?? '—', after: out.after ?? '—' }));
+      return say(out, (out.previewId ? out.notice + '\n' + t('usagePreview', { id: out.previewId }) + '\n' : '') + t('usageCommand', { ...out, before: out.before ?? '—', after: out.after ?? '—' }));
     } else throw new Error('invalid_command');
-    return say(out, (out.results || [out]).map(r => [r.source, r.code, r.accountId].filter(Boolean).join(' ')).join('\n') || t('usageEmpty'));
+    return say(out, (out.results || [out]).map(r => [r.source, r.code, r.accountId, r.code === 'identity_changed' && t('usageReconnect')].filter(Boolean).join(' ')).join('\n') || t('usageEmpty'));
   } catch (e) {
     const reason = e.cause || e.code || e.message;
     const code = /^[a-z_]+$/.test(reason) ? reason : 'unavailable';

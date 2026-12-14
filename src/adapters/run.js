@@ -123,7 +123,10 @@ export async function run(tool, args = [], { input = '', home, timeout = 15000, 
       });
       function send(message) { child.stdin.write(JSON.stringify(message) + '\n'); }
       if (protocol) protocol(null, send);
-      else child.stdin.end(input);
+      else if (passthrough && input?.pipe) {
+        input.once('error', () => fail('unavailable'));
+        input.pipe(child.stdin);
+      } else child.stdin.end(input);
     });
   } catch { return { ok: false, code: 'unavailable' }; }
   finally {

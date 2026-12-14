@@ -357,3 +357,36 @@ test('files over the size cap never enter the reader', () => {
   assert.match(S.csvi.err, /40 MB/);
   assert.equal(posts.length, 0);
 });
+
+test('F1 bill filenames are masked before evidence and audit', async () => {
+  load(); C.openCsv();
+  const card = '4' + '1'.repeat(15), prefix = 'order'.repeat(12);
+  await pick(prefix + card + '.txt', 'Order: example\nDate: 2026-12-01\nTotal: USD 13.50');
+  const form = document.getElementById('csvform'), original = globalThis.FormData;
+  form.reportValidity = () => true;
+  globalThis.FormData = class extends Map { constructor() { super([['txnAt', '2026-12-01'], ['original.amount', '13.50'], ['original.currency', 'USD']]); } };
+  try {
+    act('go');
+    await (await import('../ui/lib/api.js')).save();
+    assert.equal(server.evidence.at(-1).ref, 'imports/' + prefix + '1111.txt');
+    assert.equal(core.serialize(server).includes(card), false);
+  } finally { globalThis.FormData = original; delete form.reportValidity; }
+});
+
+test('F10 a saved layout follows the selected card even with shared last four digits', async () => {
+  for (const statement of [table, table.replace('Currency', 'Currency\tLast4').replaceAll('USD', 'USD\t4242')]) {
+    load([{ op: 'upsert', c: 'paymentMethods', id: 'pm_second', set: { label: 'Second', last4: '4242' } }]);
+    C.openCsv(); await pick('demo.txt', statement);
+    set('card', 'pm_demo');
+    const count = S.csvi.res.nNew;
+    assert.equal(count, 2);
+    act('go'); await wait(() => S.modal === null);
+    C.openCsv(); await pick('again.txt', statement);
+    assert.ok(S.csvi.profileId);
+    set('card', 'pm_second');
+    assert.equal(S.csvi.res.nNew, 2);
+    set('card', 'pm_demo');
+    assert.equal(S.csvi.res.nDup, 2);
+    act('close');
+  }
+});

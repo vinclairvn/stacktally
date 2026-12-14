@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -37,4 +38,20 @@ test('preserve failing command bytes and exit before callbacks, including reject
   }
   await setImmediate();
   assert.equal(calls, 1);
+});
+
+test('F7 stream large inputs to the command but cap collection', async () => {
+  const file = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));
+  const command = '"' + process.execPath + '" "' + file + '" count';
+  let calls = 0;
+  for (const size of [256 * 1024, 256 * 1024 + 1, 1024 * 1024, 3 * 1024 * 1024]) {
+    const stream = Readable.from((function* () {
+      yield Buffer.from(input);
+      for (let n = size - input.length; n > 0; n -= 8192) yield Buffer.alloc(Math.min(n, 8192), 32);
+    })());
+    const result = await runStatusLine({ input: stream, command, onReading() { calls++; } });
+    assert.equal(result.stdout.toString(), String(size));
+    await setImmediate();
+    assert.equal(calls, 1);
+  }
 });

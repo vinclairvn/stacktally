@@ -169,8 +169,12 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   srvNoRoute: 'No such route.',
   srvNeedConfirm: 'This deletes all data. Send confirm: "delete" to go ahead.',
   srvStopConfirm: 'Confirm that you want to stop this server.',
-  usageCodexWrites: 'Your Codex contacts OpenAI with your login to read quota limits. It may update login state, local databases, logs and session metadata in its home folder.',
-  usageClaudeWrites: 'After you confirm, stacktally backs up existing Claude Code settings and adds a status line command. It saves quota windows locally and runs your existing command.',
+  usageReconnect: 'The login changed. Disconnect and connect again.',
+  usagePreview: 'Preview ID {id}. Confirm within five minutes with --preview {id} --yes.',
+  usageLineNotice: 'When you add the wrapper, it keeps your old command inside the new line. Anyone who can see the line can read it. A private copy of the settings file stays beside the original.',
+  usageNoLink: 'This workspace has no Claude Code link. In Claude Code settings, remove the stacktally statusLine entry by hand or restore your old command. ({code})',
+  usageCodexWrites: 'Stacktally runs codex --version and codex app-server. Your Codex contacts OpenAI with your login to read quota limits. It may update login state, local databases, logs and session metadata in its home folder.',
+  usageClaudeWrites: 'Stacktally runs claude --version. After you confirm, stacktally backs up existing Claude Code settings and adds a status line command. It saves quota windows locally and runs your existing command.',
   usageWindow: '{key} {value}%   resets {reset}   {ageMinutes} min ago   {source}',
   usageEmpty: 'No usage to show.',
   usageCommand: '{action}\nBefore  {before}\nAfter   {after}',
@@ -356,6 +360,7 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
   'err.bad_sources': 'Check the usage source and its linked account',
   'err.duplicate_cycle_key': 'transaction {other} already counts the bill {key}; this one counts it again',
   'err.secret_key': 'SECRET: this field name is not allowed',
+  'err.card_reference': 'This reference may contain a card number. Check it before sharing your data.',
   'err.secret_value': 'SECRET: {what}',
   'errwhat.card': 'looks like a full card number',
   'errwhat.api_key': 'looks like an API key',
@@ -562,8 +567,12 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   srvNoRoute: 'Không có đường này.',
   srvNeedConfirm: 'Việc này xóa toàn bộ dữ liệu. Gửi confirm: "delete" để tiếp tục.',
   srvStopConfirm: 'Hãy xác nhận bạn muốn tắt máy chủ này.',
-  usageCodexWrites: 'Codex dùng phiên đăng nhập của bạn để hỏi OpenAI về hạn mức. Codex có thể cập nhật trạng thái đăng nhập, cơ sở dữ liệu, nhật ký và thông tin phiên trong thư mục của mình.',
-  usageClaudeWrites: 'Sau khi bạn xác nhận, stacktally sao lưu cài đặt Claude Code hiện có và thêm lệnh hiển thị trạng thái. Lệnh này lưu mức sử dụng theo từng khoảng thời gian trên máy và chạy lệnh cũ của bạn.',
+  usageReconnect: 'Tài khoản đăng nhập đã thay đổi. Bạn hãy ngắt kết nối rồi kết nối lại.',
+  usagePreview: 'Mã xem trước {id}. Bạn có 5 phút để xác nhận bằng --preview {id} --yes.',
+  usageLineNotice: 'Khi bạn thêm dòng trạng thái, stacktally giữ lệnh cũ trong dòng mới. Ai thấy dòng này cũng có thể đọc lệnh. Bản sao riêng của tệp cài đặt nằm cùng thư mục với bản gốc.',
+  usageNoLink: 'Bạn chưa liên kết Claude Code ở đây. Hãy mở cài đặt Claude Code và tự xóa mục statusLine của stacktally hoặc đặt lại lệnh cũ. ({code})',
+  usageCodexWrites: 'stacktally chạy codex --version và codex app-server. Codex dùng phiên đăng nhập của bạn để hỏi OpenAI về hạn mức. Codex có thể cập nhật trạng thái đăng nhập, cơ sở dữ liệu, nhật ký và thông tin phiên trong thư mục của mình.',
+  usageClaudeWrites: 'stacktally chạy claude --version. Sau khi bạn xác nhận, stacktally sao lưu cài đặt Claude Code hiện có và thêm lệnh hiển thị trạng thái. Lệnh này lưu mức sử dụng theo từng khoảng thời gian trên máy và chạy lệnh cũ của bạn.',
   usageWindow: '{key} {value}%   đặt lại lúc {reset}   {ageMinutes} phút trước   {source}',
   usageEmpty: 'Chưa có dữ liệu sử dụng.',
   usageCommand: '{action}\nTrước  {before}\nSau    {after}',
@@ -745,6 +754,7 @@ Ngôn ngữ: settings.lang trong file dữ liệu, không có thì STACKTALLY_LA
   'err.bad_sources': 'Hãy kiểm tra nguồn dữ liệu và tài khoản đã liên kết',
   'err.duplicate_cycle_key': 'giao dịch {other} đã tính lần thanh toán {key}, giao dịch này tính lần nữa',
   'err.secret_key': 'BÍ MẬT: tên trường bị cấm',
+  'err.card_reference': 'Mã tham chiếu này có thể chứa số thẻ. Bạn hãy kiểm tra trước khi chia sẻ dữ liệu.',
   'err.secret_value': 'BÍ MẬT: {what}',
   'errwhat.card': 'giống số thẻ đầy đủ',
   'errwhat.api_key': 'giống API key',
@@ -813,6 +823,7 @@ const fill = (s, p) => String(s).replace(/\{(\w+)\}/g, (m, k) => (p && p[k] != n
 export function translator(lang) {
   const table = MESSAGES[lang] || en;
   return (key, params) => {
+    if (key === 'usageError' && params?.code === 'no_local_link') key = 'usageNoLink';
     if (key === 'usageError' && params?.code === 'temporary_install') key = 'usageTemporaryInstall';
     if (key === 'usageError' && params?.code === 'node_not_on_path') key = 'usageNodePath';
     return fill(table[key] != null ? table[key] : en[key] != null ? en[key] : key, params);

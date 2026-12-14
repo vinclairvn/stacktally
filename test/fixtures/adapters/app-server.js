@@ -14,6 +14,10 @@ if (command === '--version') {
     console.log(JSON.stringify({ pid: child.pid, cwd: process.cwd(), value: process.env.STACKTALLY_TEST_PRIVATE }));
     child.unref();
   }
+} else if (mode === 'count') {
+  let size = 0;
+  for await (const chunk of process.stdin) size += chunk.length;
+  process.stdout.write(String(size));
 } else if (mode === 'echo') {
   process.stdin.pipe(process.stdout);
   process.exitCode = 7;

@@ -8,7 +8,6 @@ const marker = ' -- --stacktally-command ';
 // PowerShell -Command maps a native failure to 1 unless told to return its
 // code. In Git Bash LASTEXITCODE is unset, so bare exit keeps node's status.
 const forwardExit = '; exit $LASTEXITCODE';
-const directPreviews = new Map();
 const fail = code => { throw new StoreError(code, code); };
 const fingerprint = text => createHash('sha256').update(text).digest('hex');
 
@@ -85,7 +84,7 @@ function removeEntry(text, { start, end, generatedShape }) {
   return left.replace(/,(\s*)$/, '$1') + right;
 }
 
-function edit({ configFile, command, dry = false, previews = directPreviews }, action) {
+function edit({ configFile, command, dry = false, digest }, action) {
   const stat = safeStat(configFile);
   if (stat ? !stat.isFile() : !safeStat(path.dirname(configFile))?.isDirectory()) fail('invalid_config');
   const text = stat ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(configFile)) : '{}';
@@ -110,17 +109,15 @@ function edit({ configFile, command, dry = false, previews = directPreviews }, a
   }
   const after = JSON.parse(replacement);
   next ??= text.slice(0, token.index) + replacement + text.slice(token.index + token.raw.length);
-  const key = fingerprint((stat ? text : '') + '\0' + next);
-  if (dry) previews.set(configFile, key);
-  else {
-    if (previews.has(configFile) && previews.get(configFile) !== key) fail('config_changed');
-    if (stat) {
-      writePrivateFile(configFile + '.stacktally-' + randomUUID(), text, { exclusive: true });
-      if (fs.readFileSync(configFile, 'utf8') !== text) fail('config_changed');
-    }
-    writePrivateFile(configFile, next, { exclusive: !stat });
-    previews.delete(configFile);
+  const key = fingerprint(configFile + '\0' + (stat ? text : '') + '\0' + next);
+  if (dry) return { action, before, after, digest: key };
+  if (!digest) fail('need_preview');
+  if (digest !== key) fail('config_changed');
+  if (stat) {
+    writePrivateFile(configFile + '.stacktally-' + randomUUID(), text, { exclusive: true });
+    if (fs.readFileSync(configFile, 'utf8') !== text) fail('config_changed');
   }
+  writePrivateFile(configFile, next, { exclusive: !stat });
   return { action, before, after };
 }
 

@@ -15,6 +15,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Automatic usage history is bounded. Collector-only usage writes preserve the existing financial backups.
 
 ### Fixed
+- Refunds linked to both a charge and an invoice reduce spending once. Bank imports distinguish purchases on different selected cards and mask card-like digits in references, filenames and import keys.
+- Opening AI accounts no longer runs version checks. Status line changes require a local link and a single-use preview ID. The wrapper streams input to your command and skips collection above 256 KiB or while disconnected or paused.
+- Restored and imported sources start paused. Reconnect when an unidentified login gains an identity.
 - Invalid weekly percentages in old workspaces now show a warning. New entries must be between 0 and 100 percent.
 - Linked refunds now reduce the original invoice payment without hiding it.
 - CSV imports report matching rows from other profiles and currency conflicts on existing keys. Each stored transaction holds back one matching row. A missing bank reference or card column in one layout no longer hides the match.

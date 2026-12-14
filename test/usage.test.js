@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { core } from '../src/core/index.js';
 import { createServer, requestControl } from '../src/server/server.js';
 import { usageService } from '../src/server/usage.js';
-import { acquireLock, releaseLock, ensureWorkspace, applyAndWrite, readDb } from '../src/server/store.js';
+import { restoreBackup, replaceImport, wipeData, acquireLock, releaseLock, ensureWorkspace, applyAndWrite, readDb } from '../src/server/store.js';
 import { claudeCode } from '../src/adapters/index.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));
@@ -32,8 +32,16 @@ function workspace(t) {
   fs.mkdirSync(path.join(home, '.codex-work'));
   fs.mkdirSync(path.join(home, '.codexother'));
   const configFile = path.join(home, 'settings.json');
-  const options = { home, codexHome, configFile, tools: { codex: tool('multi'), 'claude-code': null } };
+  const options = { home, codexHome, configFile, tools: { codex: tool('multi'), 'claude-code': { file: process.execPath, args: ['-e', 'console.log("2.1.337")', '--'] } } };
   const env = { ...process.env, USERPROFILE: home, HOME: home, LOCALAPPDATA: home, CODEX_HOME: codexHome };
+  // Offline CLI tests get a disposable version probe ahead of every other tool.
+  if (process.platform === 'win32') {
+    fs.mkdirSync(path.join(home, 'node_modules'));
+    fs.writeFileSync(path.join(home, 'node_modules', 'version.js'), 'console.log("2.1.337")');
+    fs.writeFileSync(path.join(home, 'claude.cmd'), '"%dp0%\\node_modules\\version.js" %*');
+  } else fs.writeFileSync(path.join(home, 'claude'), '#!/bin/sh\necho 2.1.337\n', { mode: 0o700 });
+  const search = Object.keys(env).find(key => key.toLowerCase() === 'path');
+  env[search] = home + path.delimiter + env[search];
   const run = async (...args) => JSON.parse((await exec(process.execPath, [cli, 'usage', ...args, '--json', '--data', dir], { env })).stdout);
   return { ...p, options, env, run, configFile, db: () => readDb(dir).db };
 }
@@ -239,21 +247,26 @@ test('status line preserves output and exit with no workspace or a held lock, in
   assert.deepEqual(db().settings.sources, []);
 });
 
+const linePreview = (run, source) => run('statusline', 'preview', '--source', source);
+const confirmLine = (run, source, preview) => run('statusline', preview.action, '--source', source, '--preview', preview.previewId, '--yes');
+
 test('offline link creates missing settings only after confirmation and collects without a visible line', async t => {
   const { options, dir, run, env, state } = workspace(t);
   const folder = path.join(options.home, '.claude'), file = path.join(folder, 'settings.json');
   fs.mkdirSync(folder);
   const { source } = await run('link', 'claude-code', accounts[0]);
-  const preview = await run('statusline', 'preview');
+  const preview = await linePreview(run, source);
   assert.equal(preview.before, null);
   assert.equal(fs.existsSync(file), false);
-  assert.deepEqual(await run('statusline', 'install', '--yes'), preview);
+  assert.match(preview.notice, /private copy|Bản sao riêng/);
+  await assert.rejects(run('statusline', 'install', '--source', source, '--yes'), e => e.stdout.includes('need_preview'));
+  assert.deepEqual(await confirmLine(run, source, preview), { action: 'install', before: null, after: preview.after });
   const input = payload(1900000000);
   assert.deepEqual(await wrapper(dir, env, source, input, preview.after), { code: 0, stdout: '', stderr: '' });
   const inbox = fs.readFileSync(path.join(state, 'usage-inbox', source + '.json'), 'utf8');
   assert.doesNotMatch(inbox, /session_id|ignored/);
   assert.equal(JSON.parse(inbox).reading.windows[0].value, 30);
-  assert.equal((await run('statusline', 'remove', '--yes')).after, null);
+  assert.equal((await confirmLine(run, source, await linePreview(run, source))).after, null);
   assert.equal(fs.readFileSync(file, 'utf8'), '{}');
 });
 
@@ -267,21 +280,22 @@ test('Claude settings require preview and confirmation, reject stale or invalid 
   const server = createServer(dir, { usage: options });
   await server.start(0);
   try {
-    const edit = (action, confirm) => requestControl(dir, '/api/usage/statusline', { action, confirm });
+    const edit = (action, confirm, previewId) => requestControl(dir, '/api/usage/statusline', { source, action, confirm, previewId });
     assert.equal((await edit('install', 'install')).status, 409);
-    assert.equal((await edit('preview')).data.before, command);
+    const first = (await edit('preview')).data;
+    assert.equal(first.before, command);
     assert.equal((await edit('install')).status, 422);
     fs.writeFileSync(configFile, original + ' ');
-    assert.equal((await edit('install', 'install')).status, 409);
-    await assert.rejects(run('statusline', 'install', '--yes'), e => e.stdout.includes('config_changed'));
+    assert.equal((await edit('install', 'install', first.previewId)).data.code, 'config_changed');
+    await assert.rejects(confirmLine(run, source, first), e => e.stdout.includes('need_preview'));
     assert.equal(fs.readFileSync(configFile, 'utf8'), original + ' ');
     fs.writeFileSync(configFile, '{broken');
     assert.equal((await edit('preview')).status, 422);
     fs.writeFileSync(configFile, original);
-    const preview = await run('statusline', 'install');
+    const preview = await run('statusline', 'install', '--source', source);
     assert.equal(fs.readFileSync(configFile, 'utf8'), original);
-    const installed = await run('statusline', 'install', '--yes');
-    assert.deepEqual(installed, preview);
+    const installed = await confirmLine(run, source, preview);
+    assert.deepEqual(installed, { action: 'install', before: preview.before, after: preview.after });
     const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
     assert.equal(config.statusLine.command, installed.after);
     assert.equal(config.statusLine.padding, 1);
@@ -292,7 +306,7 @@ test('Claude settings require preview and confirmation, reject stale or invalid 
     const copies = fs.readdirSync(options.home).filter(name => name.startsWith('settings.json.stacktally-'));
     assert.equal(copies.length, 1);
     assert.equal(fs.readFileSync(path.join(options.home, copies[0]), 'utf8'), original);
-    assert.equal((await run('statusline', 'remove', '--yes')).after, command);
+    assert.equal((await confirmLine(run, source, await linePreview(run, source))).after, command);
     assert.deepEqual(fs.readFileSync(configFile), Buffer.from(original));
   } finally { await close(server); }
 });
@@ -306,7 +320,12 @@ test('status line checks the linked source and sidecar lock before editing, and 
   const { previewId } = await svc.preview('claude-code', null);
   assert.throws(() => svc.link(previewId, 'missing', 1), { code: 'invalid_account' });
   const { source } = svc.link(previewId, accounts[0], 1);
-  const edit = action => svc.request('statusline', { action, source, confirm: 'install' });
+  let current;
+  const edit = async action => {
+    const result = await svc.request('statusline', { action, source, confirm: 'install', previewId: current });
+    current = result.previewId;
+    return result;
+  };
   await assert.rejects(svc.request('statusline', { action: 'preview', source: 'another' }), { code: 'invalid_source' });
   await edit('preview');
   const lock = path.join(state, 'usage.json.lock'), token = acquireLock(lock);
@@ -331,14 +350,107 @@ test('offline CLI checks the settings digest from an earlier preview without per
   fs.mkdirSync(folder);
   const original = JSON.stringify({ statusLine: { command: 'echo fictional' } });
   fs.writeFileSync(file, original);
-  await run('link', 'claude-code', accounts[0]);
-  await run('statusline', 'preview');
+  const { source } = await run('link', 'claude-code', accounts[0]);
+  const preview = await linePreview(run, source);
   assert.doesNotMatch(fs.readFileSync(path.join(state, 'usage.json'), 'utf8'), /fictional/);
   fs.writeFileSync(file, original + ' ');
-  await assert.rejects(run('statusline', 'install', '--yes'), e => e.stdout.includes('config_changed'));
+  await assert.rejects(confirmLine(run, source, preview), e => e.stdout.includes('config_changed'));
   assert.equal(fs.readFileSync(file, 'utf8'), original + ' ');
-  await run('statusline', 'preview');
-  await run('statusline', 'install', '--yes');
-  await run('statusline', 'remove', '--yes');
+  await confirmLine(run, source, await linePreview(run, source));
+  await confirmLine(run, source, await linePreview(run, source));
   assert.equal(fs.readFileSync(file, 'utf8'), original + ' ');
+});
+
+test('F2 paused and unlinked wrappers only pass through output', async t => {
+  const { dir, env, options, state, run, db } = workspace(t);
+  const { source } = await run('link', 'claude-code', accounts[0]);
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  const input = payload(1900000000), inbox = path.join(state, 'usage-inbox', source + '.json');
+  for (const on of [false, true, null]) {
+    if (on === null) await run('unlink', source);
+    else await svc.request('pause', { source, on, baseRev: db().meta.revision });
+    assert.deepEqual(await wrapper(dir, env, source, input), { code: 7, stdout: input, stderr: '' });
+    assert.equal(fs.existsSync(inbox), !!on);
+    if (on) fs.unlinkSync(inbox);
+  }
+});
+
+test('F4 no workspace link cannot remove a foreign wrapper', async t => {
+  const { options, configFile, dir } = workspace(t);
+  const text = JSON.stringify({ statusLine: { command: 'edited -- --stacktally-command ' + Buffer.from('"old"').toString('base64url') } });
+  fs.writeFileSync(configFile, text);
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  for (const action of ['preview', 'remove']) {
+    await assert.rejects(svc.request('statusline', { action, confirm: 'install' }), { code: 'no_local_link' });
+    assert.equal(fs.readFileSync(configFile, 'utf8'), text);
+  }
+});
+
+test('F5 status only looks for files and connect checks the selected version', async t => {
+  const { dir, options } = workspace(t);
+  const mark = path.join(dir, 'started');
+  options.tools['claude-code'] = { file: process.execPath, args: ['-e',
+    'require("fs").appendFileSync(' + JSON.stringify(mark) + ',"x"); console.log("1.0.0")', '--'] };
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  const { tools } = await svc.status();
+  assert.equal(fs.existsSync(mark), false);
+  assert.ok(tools.every(tool => tool.installed && !('version' in tool) && !('supported' in tool)));
+  assert.equal((await svc.preview('claude-code')).code, 'unsupported_version');
+  assert.equal(fs.readFileSync(mark, 'utf8'), 'x');
+});
+
+test('F6 confirmation belongs to one source and one unexpired preview', async t => {
+  const { dir, options, configFile } = workspace(t);
+  let now = Date.now();
+  const svc = usageService(dir, { ...options, now: () => now });
+  t.after(() => svc.close());
+  const { source } = svc.link((await svc.preview('claude-code')).previewId, accounts[0], 1);
+  const edit = (action, previewId) => svc.request('statusline', { action, source, previewId, confirm: 'install' });
+  const set = command => fs.writeFileSync(configFile, JSON.stringify({ statusLine: { command } }));
+  set('first');
+  const a = await edit('preview');
+  set('second');
+  const b = await edit('preview');
+  await assert.rejects(edit('install', a.previewId));
+  assert.equal(JSON.parse(fs.readFileSync(configFile)).statusLine.command, 'second');
+  await assert.rejects(edit('install'));
+  await assert.rejects(svc.request('statusline', { action: 'install', confirm: 'install', previewId: b.previewId }));
+  now += 300001;
+  await assert.rejects(edit('install', b.previewId), { code: 'expired_preview' });
+  const c = await edit('preview');
+  assert.equal((await edit('install', c.previewId)).before, 'second');
+  await assert.rejects(edit('install', c.previewId), { code: 'need_preview' });
+  const d = await edit('preview');
+  await assert.rejects(edit('remove'));
+  assert.equal((await edit('remove', d.previewId)).after, 'second');
+});
+
+test('F11 wipe, restore and replace never restart collection', async t => {
+  const { dir, db, options, env, state } = workspace(t);
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  svc.link((await svc.preview('codex', svc.candidates()[0].id)).previewId, accounts[0], 1);
+  const { source } = svc.link((await svc.preview('claude-code')).previewId, accounts[1], 2);
+  const before = db();
+  const replacement = core.mergeOps(core.emptyDb(), before, true).replacement;
+  assert.deepEqual(replacement.settings.sources.map(s => s.on), [false, false]);
+  assert.deepEqual(before.settings.sources.map(s => s.on), [true, true]);
+  const { saved } = wipeData(dir, { baseRev: 3 });
+  const check = async () => {
+    await wrapper(dir, env, source, payload(1900000000));
+    assert.equal(fs.existsSync(path.join(state, 'usage-inbox', source + '.json')), false);
+    assert.deepEqual(await svc.refresh(), []);
+  };
+  await check();
+  restoreBackup(dir, saved);
+  for (const replace of [false, true]) {
+    if (replace) replaceImport(dir, before, db().meta.revision);
+    assert.deepEqual(db().settings.sources.map(s => s.on), [false, false]);
+    await check();
+    await svc.request('pause', { source, on: true, baseRev: db().meta.revision });
+    assert.equal((await svc.refresh(source))[0].code, 'waiting');
+  }
 });

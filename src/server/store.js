@@ -356,6 +356,7 @@ function replaceWorkspace(dir, db, name, baseRev) {
     const out = JSON.parse(JSON.stringify(db)), rev = Math.max(curRev, db.meta.revision || 0) + 1, at = core.isoVN(Date.now());
     // Opening a backup must not silently turn an old network destination back on.
     delete out.settings.notifications;
+    for (const source of out.settings.sources || []) source.on = false;
     out.meta.revision = rev; out.meta.updatedAt = at; out.meta.updatedBy = 'restore';
     const ids = new Set(out.audit.map((entry) => entry.id));
     let seq = 1;
@@ -364,7 +365,7 @@ function replaceWorkspace(dir, db, name, baseRev) {
     const v = core.validate(out);
     if (!v.ok) throw new StoreError('restore_invalid', t('stRestoreInvalid', { file: name, list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
     if (saved) syncDir(p.backups);
-    replaceData(p, core.serialize(out));
+    saveWithSources(p, core.serialize(out));
     rotateBackups(dir);
     return { newRevision: rev, saved };
   } finally { releaseLock(p.lock, token); }
@@ -382,11 +383,36 @@ export function wipeData(dir, { baseRev } = {}) {
     out.audit.push({ id: `au_${rev}_1`, at, by: 'wipe', op: 'wipe', entity: 'workspace', ref: saved, before: null, after: null, note: null });
     const v = core.validate(out);
     if (!v.ok) throw new StoreError('invalid', t('stInvalid', { list: v.errors.slice(0, 5).map((e) => fmtError(t, e)).join('; ') }), { errors: v.errors });
-    replaceData(p, core.serialize(out));
+    saveWithSources(p, core.serialize(out));
     if (fs.existsSync(p.sent)) changeSidecar(p.sent, [], () => []);
     rotateBackups(dir);
     return { saved, newRevision: rev };
   } finally { releaseLock(p.lock, token); }
+}
+
+// Consent is tied to this link, even when a replacement reuses a source id.
+export const binding = s => crypto.createHash('sha256').update(JSON.stringify([s.id, s.adapter, s.accountId, s.identity, s.linkedAt])).digest('hex');
+
+// The wrapper reads only this small sidecar. Serialize changes with inbox delivery.
+// Revoke before replacing the database, enable only after the database is saved.
+function saveWithSources(p, text, sources = []) {
+  const file = path.join(p.state, 'usage.json');
+  if (!safeStat(file)) return replaceData(p, text);
+  changeSidecar(file, {}, entries => {
+    const source = sources.find(s => s.adapter === 'claude-code' && s.on);
+    const enabled = source && entries[source.id]?.binding === binding(source) ? entries[source.id] : null;
+    let revoked = false;
+    for (const entry of Object.values(entries)) {
+      if (entry?.push && entry !== enabled) { delete entry.push; revoked = true; }
+      if (entry?.preview) { delete entry.preview; revoked = true; }
+    }
+    if (revoked) replaceData({ data: file }, JSON.stringify(entries));
+    replaceData(p, text);
+    if (enabled && !enabled.push) {
+      enabled.push = true;
+      return entries;
+    }
+  });
 }
 
 // Apply ops on top of the current file. expectRevision mismatch -> StoreError('conflict') carrying the current text.
@@ -410,7 +436,8 @@ export function applyAndWrite(dir, ops, by, expectRevision) {
       saveCopy(p, curText, cur.meta.revision);
     }
     const text = core.serialize(res.db);
-    replaceData(p, text);
+    if (res.changes.some(c => c.op === 'setting' && c.key === 'sources')) saveWithSources(p, text, res.db.settings.sources);
+    else replaceData(p, text);
     if (backup) rotateBackups(dir); // only after the new file is in place
     return { db: res.db, text, changes: res.changes };
   } finally {

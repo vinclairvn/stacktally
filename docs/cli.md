@@ -24,19 +24,19 @@ A workspace from before the rename holds `data/acc.json`. The first command that
 
 | Command | Effect |
 |---|---|
-| `usage link codex <account-id> [--candidate .codex-work]` | Use the default Codex home or choose a folder by name. Your Codex contacts OpenAI with your login and may update its own files. |
-| `usage link claude-code <account-id>` | Create a link that waits for a status line reading. |
-| `usage statusline preview` | Show the proposed change to the Claude Code status line. A missing command appears as `null` in JSON. |
-| `usage statusline install --yes` | Wrap your command or add a silent status line. Stacktally keeps a private copy of any existing settings file beside it. |
-| `usage statusline remove --yes` | Restore the original command or remove the entry Stacktally added. Do this before unlinking Claude Code or moving Stacktally. |
+| `usage link codex <account-id> [--candidate .codex-work]` | Check the Codex version. Use the default Codex home or choose a folder by name. Your Codex contacts OpenAI with your login and may update its own files. |
+| `usage link claude-code <account-id>` | Check the Claude Code version and create a link that waits for a status line reading. |
+| `usage statusline preview --source <id>` | Show the preview ID and proposed change to the Claude Code status line. A missing command appears as `null` in JSON. |
+| `usage statusline install --source <id> --preview <preview-id> --yes` | Wrap your command or add a silent status line. Stacktally keeps a private copy of any existing settings file beside it. |
+| `usage statusline remove --source <id> --preview <preview-id> --yes` | Restore the original command or remove the entry Stacktally added. Do this before unlinking Claude Code or moving Stacktally. |
 | `usage refresh [--source <id>]` | Collect now, including any waiting Claude reading. |
 | `usage unlink <id>` | Stop collecting and remove the link. Existing readings remain. |
 
-Without `--yes`, status line changes are previews. Stacktally can create `settings.json` in an existing `.claude` folder. If you had no status line, the link collects quotas silently. Removing it leaves any other settings intact and an otherwise new file contains `{}`. Invalid settings or a change during confirmation stops the edit. Claude Code reloads the file when it changes.
+Without `--yes`, status line changes are previews. Use the source ID from `usage link` or `usage`. Each preview replaces the previous one for that link and works once within five minutes. Preview again before removal. The preview shows the old command, and the new line contains a reversible copy. Keep both private. If the link is gone, remove the stacktally entry by hand in Claude Code settings or restore your previous command. Stacktally can create `settings.json` in an existing `.claude` folder. If you had no status line, the link collects quotas silently. Removing it leaves any other settings intact and an otherwise new file contains `{}`. Invalid settings or a change during confirmation stops the edit. Claude Code reloads the file when it changes.
 
 Use the downloaded ZIP or a clone for this link. Stacktally refuses to install from the temporary npx cache (`temporary_install`). On Windows, put the same Node.js installation first on PATH (`node_not_on_path`). The wrapper uses Git Bash when launched by Git Bash and PowerShell otherwise.
 
-For manual setup use `stacktally usage statusline --source <id> [--data <dir>] -- <command>`. The wrapper passes input to your command and returns its output and exit status even if the workspace is unavailable. It never adds CLI output. Only the latest reading waits in the local inbox.
+For manual setup use `stacktally usage statusline --source <id> [--data <dir>] -- <command>`. The wrapper passes input to your command and returns its output and exit status even if the workspace is unavailable. It never adds CLI output. Only the latest reading waits in the local inbox. Paused and missing links drop readings. Input over 256 KiB goes only to your command. Restore and replacement import leave all sources paused. Resume them on the AI accounts page.
 
 ## Language
 
@@ -113,7 +113,7 @@ Example profile for a US bank:
   "cols": { "date": 0, "merchant": 1, "amount": 2 }, "paymentMethodId": "pm_visa" }
 ```
 
-The import key of a row uses the amount exactly as written in the file, so importing the same file again still adds nothing.
+The import key uses the signed amount from the file and the selected payment method alongside any card column. Older keys still match for the same card or an unknown card. Card-like digit runs in references and keys become their last four digits. Two otherwise identical rows from separate files can then match if these digits coincide.
 
 ## Backup and restore
 

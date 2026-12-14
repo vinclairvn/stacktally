@@ -393,10 +393,10 @@ var core = (function () {
     'bad_meta_status', 'missing_source', 'no_meta', 'bad_last4', 'bad_renew_decision', 'bad_date', 'bad_setting', 'secret_key', 'secret_value',
     'bad_tracking', 'bad_tracking_custom', 'duplicate_tracking_group', 'unknown_tracking_group', 'dangling_group', 'bad_price_varies',
     'bad_currency', 'bad_day_of_month', 'bad_exp_month', 'bad_exp_year', 'bad_amount', 'bad_tz_offset', 'bad_boolean', 'duplicate_cycle_key',
-    'bad_usage', 'bad_week_pct', 'bad_sources'];
+    'bad_usage', 'bad_week_pct', 'bad_sources', 'card_reference'];
   function issue(code, at, params) { return { code: code, at: at || null, params: params || {} }; }
   var SECRET_KEYS = /^(password|passwd|pass|pwd|cvv|cvc|pin|secret|token|accessToken|refreshToken|apiKey|api_key|cookie|sessionCookie|recoveryCode|recoveryCodes|privateKey|ssh|cardNumber|pan)$/i;
-  // Other secret shapes are matched on the value alone. A card number is not (see cardIn): any 13-19 digits would also match bank references and phone numbers.
+  // Other secret shapes are matched on the value alone. A card number is not (see maskCardNumbers): any 13-19 digits would also match bank references and phone numbers.
   var SECRET_VALUES = [
     { re: /\bsk-[A-Za-z0-9_-]{16,}/, what: 'api_key' },
     { re: /\b(?:ghp|gho|xox[abp])_[A-Za-z0-9]{16,}/, what: 'token' },
@@ -409,34 +409,40 @@ var core = (function () {
     for (var i = digits.length - 1; i >= 0; i--) { var n = digits.charCodeAt(i) - 48; if (dbl) { n *= 2; if (n > 9) n -= 9; } sum += n; dbl = !dbl; }
     return sum % 10 === 0;
   }
-  // Does the text hold a card number: 13 to 19 digits (single spaces or dashes between digit groups allowed), standing alone between non-digits, that pass the Luhn check?
-  function cardIn(str) {
-    var runs = str.match(/\d+(?:[ -]\d+)*/g) || [];
-    for (var r = 0; r < runs.length; r++) {
-      var groups = runs[r].split(/[ -]/);
-      for (var i = 0; i < groups.length; i++) {
-        var digits = '';
-        for (var j = i; j < groups.length && digits.length + groups[j].length <= 19; j++) {
-          digits += groups[j];
-          if (digits.length >= 13 && luhn(digits)) return true;
+  // Use the same 13–19 digit check for imports and validation. A date or another
+  // number beside the card can be separated from it by just a space or dash.
+  function maskCardNumbers(str) {
+    if (str.length < 13) return str;
+    return str.replace(/\d+(?:[ -]\d+)*/g, function (run) {
+      if (run.length < 13) return run;
+      var parts = run.split(/([ -])/), out = '';
+      for (var i = 0; i < parts.length; i += 2) {
+        var digits = '', last = i, replacement = parts[i];
+        for (var j = i; j < parts.length && digits.length + parts[j].length <= 19; j += 2) {
+          digits += parts[j];
+          if (digits.length >= 13 && luhn(digits)) { last = j; replacement = digits.slice(-4); }
         }
+        out += replacement + (parts[last + 1] || '');
+        i = last;
       }
-    }
-    return false;
+      return out;
+    });
   }
   // returns [{code: 'secret_key' | 'secret_value', at: path, params: {what}}]; key = the field name the value sits under
-  function scanSecrets(obj, path, out, key, endpoints) {
+  function scanSecrets(obj, path, out, key, endpoints, warnings) {
     if (obj == null) return out;
     if (typeof obj === 'string') {
       SECRET_VALUES.forEach(function (s) { if (s.re.test(obj)) out.push(issue('secret_value', path, { what: s.what })); });
-      if (!(key && REF_FIELD.test(key)) && cardIn(obj)) out.push(issue('secret_value', path, { what: 'card' }));
+      if (key && REF_FIELD.test(key)) {
+        if (warnings && ['ref', 'bankRef', 'importKey'].includes(key) && maskCardNumbers(obj) !== obj) warnings.push(issue('card_reference', path));
+      } else if (maskCardNumbers(obj) !== obj) out.push(issue('secret_value', path, { what: 'card' }));
       return out;
     }
-    if (Array.isArray(obj)) { obj.forEach(function (v, i) { scanSecrets(v, path + '[' + i + ']', out, key, endpoints); }); return out; }
+    if (Array.isArray(obj)) { obj.forEach(function (v, i) { scanSecrets(v, path + '[' + i + ']', out, key, endpoints, warnings); }); return out; }
     if (typeof obj === 'object') Object.keys(obj).forEach(function (k) {
       if (SECRET_KEYS.test(k)) out.push(issue('secret_key', path + '.' + k));
       if (k === 'url' && endpoints && endpoints.includes(obj) && httpsEndpoint(obj[k])) return;
-      scanSecrets(obj[k], path + '.' + k, out, k, endpoints);
+      scanSecrets(obj[k], path + '.' + k, out, k, endpoints, warnings);
     });
     return out;
   }
@@ -553,7 +559,7 @@ var core = (function () {
     if (settings.sources !== undefined && !validSources(settings.sources, ix.accounts)) errors.push(issue('bad_sources', 'settings.sources'));
     if (settings.usageStaleHours != null && !(Number.isFinite(settings.usageStaleHours) && settings.usageStaleHours > 0)) errors.push(issue('bad_usage', 'settings.usageStaleHours'));
     var notifications = settings.notifications;
-    scanSecrets(db, '$', [], null, notifications ? [notifications.ntfy, notifications.webhook] : []).forEach(function (s) { errors.push(s); });
+    scanSecrets(db, '$', [], null, notifications ? [notifications.ntfy, notifications.webhook] : [], warnings).forEach(function (s) { errors.push(s); });
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
 
@@ -779,7 +785,7 @@ var core = (function () {
     readings.forEach(function (r, i) {
       if (!Number.isFinite(tm) || !validReading(r, tm)) outcomes[i] = { code: 'invalid' };
       else if (!linked || source.adapter !== r.adapter) outcomes[i] = { code: 'unknown_account' };
-      else if (source.identity !== null && source.identity !== r.identity) outcomes[i] = { code: 'identity_changed', accountId: linked.id };
+      else if (source.identity !== r.identity) outcomes[i] = { code: 'identity_changed', accountId: linked.id };
       else pending.push({ r, i, at: parseT(r.observedAt) });
     });
     // Decisions see earlier operations in this batch, but outcomes follow the caller's order.
@@ -948,8 +954,11 @@ var core = (function () {
       p.original = original || null; p.label = label || (s && s.name) || (d && d.name) || null;
       return p;
     }
+    function hasCharge(t) {
+      return t?.type === 'charge' || (t?.type === 'refund' && ix.transactions[t.refundOf]?.type === 'charge');
+    }
     db.transactions.forEach(function (t) {
-      if (t.invoiceId && t.type === 'charge') covered.add(t.invoiceId);
+      if (t.invoiceId && hasCharge(t)) covered.add(t.invoiceId);
       if (t.invoiceId && t.type === 'refund') refunds.add(t.invoiceId);
       var v = txnAmountTo(db, t, cur);
       out.push(enrich({ at: txnTime(t), amount: v.amount == null ? null : (t.type === 'refund' ? -v.amount : v.amount), estimated: v.estimated, subscriptionId: t.subscriptionId || null, scope: t.scope || null, paymentMethodId: t.paymentMethodId || null, src: t, fromInvoice: false, recon: t.recon || null },
@@ -957,7 +966,7 @@ var core = (function () {
     });
     db.invoices.forEach(function (iv) {
       var linked = iv.transactionId && ix.transactions[iv.transactionId];
-      if (covered.has(iv.id) || linked?.type === 'charge') return;
+      if (covered.has(iv.id) || hasCharge(linked)) return;
       // A refunded invoice supplies the original payment only when a refund is in the ledger.
       if (iv.status !== 'paid' && !(iv.status === 'refunded' && (refunds.has(iv.id) || linked?.type === 'refund'))) return;
       var at = parseT(iv.date), v = convert(db, iv.total, at, cur), s = iv.subscriptionId && ix.subscriptions[iv.subscriptionId];
@@ -1420,8 +1429,8 @@ var core = (function () {
     // Another layout may lack the bank reference or the card column. Only values present on both sides can tell two charges apart.
     function content(t) { return JSON.stringify([t.txnAt, t.merchant, t.type === 'refund' ? -t.original.amount : t.original.amount, t.original.currency]); }
     function marks(t) {
-      var card = /\|card:(pm_[a-z0-9_-]+|\d{4})(?:\|#\d+)?$/i.exec(t.importKey);
-      return [t.bankRef || '', card ? card[1] : '', t.paymentMethodId || ''];
+      var card = /\|card:(pm_[a-z0-9_-]+|\d{4})(?:\|pm:[^|]+)?(?:\|#\d+)?$/i.exec(t.importKey);
+      return [maskCardNumbers(String(t.bankRef || '')), card ? card[1] : '', t.paymentMethodId || ''];
     }
     function takeCopy(t) {
       var stored = other.get(content(t)) || [], own = marks(t);
@@ -1433,7 +1442,11 @@ var core = (function () {
     }
     db.transactions.forEach(function (t) {
       if (typeof t.importKey !== 'string' || !t.importKey) return;
-      existing.set(t.importKey, t.original?.currency);
+      var storedKey = maskCardNumbers(t.importKey);
+      existing.set(storedKey, t);
+      if (!profile.paymentMethodId && t.paymentMethodId) {
+        existing.set(storedKey.replace(/\|pm:pm_[^|]+(?=\|#\d+$|$)/, ''), t);
+      }
       if (t.importKey.startsWith(profile.id + '|') || !t.original || !['charge', 'refund'].includes(t.type)) return;
       var key = content(t);
       if (!other.has(key)) other.set(key, []);
@@ -1451,25 +1464,32 @@ var core = (function () {
       if (!date || raw == null || raw === 0) return hold('unreadable');
       if (sign === 'debit-negative' && raw > 0) return hold('income');
       var amt = sign === 'debit-negative' ? -raw : raw; // from here on: positive = charge, negative = refund
-      var key = [profile.id, date, g('merchant'), raw, g('ref') || ''].join('|');
+      var ref = maskCardNumbers(g('ref') || '');
+      var key = [profile.id, date, g('merchant'), raw, ref].join('|');
       var card = (g('last4') || g('cardId') || '').trim();
       var digits = card.replace(/\D/g, '');
       if (/^pm_[a-z0-9_-]+$/i.test(card)) key += '|card:' + card;
       else if (digits.length >= 4) key += '|card:' + digits.slice(-4);
+      var legacy = maskCardNumbers(key);
+      key = profile.paymentMethodId ? legacy + '|pm:' + maskCardNumbers(profile.paymentMethodId) : legacy;
       // Two identical rows in one file are two real charges: the second, third... get an occurrence number in their key. Importing the same file again
       // finds every key and adds nothing; the first row keeps the key it always had.
       seen[key] = (seen[key] || 0) + 1;
-      if (seen[key] > 1) key = key + '|#' + seen[key];
+      var suffix = seen[key] > 1 ? '|#' + seen[key] : '';
+      key += suffix;
       var type = amt < 0 ? 'refund' : 'charge', cur = ((g('currency') || '').trim() || (profile.currency || '').trim() || 'VND').toUpperCase();
-      if (existing.has(key)) {
-        if (existing.get(key) && existing.get(key) !== cur) hold('currency_mismatch');
+      // Before selected cards were part of the key, the record held the only card evidence.
+      var old = profile.paymentMethodId && existing.get(legacy + suffix);
+      var prior = existing.get(key) || (old && (!old.paymentMethodId || old.paymentMethodId === profile.paymentMethodId) && old);
+      if (prior) {
+        if (prior.original?.currency && prior.original.currency !== cur) hold('currency_mismatch');
         return;
       }
       var id = 'txn_' + date.replace(/-/g, '') + '_' + Math.abs(hash(key)).toString(36);
       var set = { type: type, txnAt: date, postedAt: posted, merchant: (g('merchant') || '').trim(), original: { amount: Math.abs(amt), currency: cur },
-        chargedVND: cur === 'VND' ? Math.abs(amt) : null, paymentMethodId: profile.paymentMethodId || null, recon: 'unmatched', bankRef: g('ref') || null, importKey: key };
+        chargedVND: cur === 'VND' ? Math.abs(amt) : null, paymentMethodId: profile.paymentMethodId || null, recon: 'unmatched', bankRef: ref || null, importKey: key };
       if (takeCopy(set)) { hold('other_profile'); return; }
-      existing.set(key, cur);
+      existing.set(key, set);
       ops.push({ op: 'upsert', c: 'transactions', id: id, set: set, status: 'verified', ev: evId ? [evId] : [], note: 'import CSV ' + profile.id });
     });
     return { ops: ops, skipped: skipped, skippedReasons: reasons, sign: sign };
@@ -1595,6 +1615,7 @@ var core = (function () {
     out.records = replace ? COLLECTIONS.filter(function (c) { return c !== 'audit'; }).reduce(function (n, c) { return n + src[c].length; }, 0) : out.ops.length;
     if (replace) {
       delete src.settings.notifications;
+      for (const source of src.settings.sources || []) source.on = false;
       out.replacement = src;
     }
     return out;
@@ -2219,7 +2240,7 @@ var core = (function () {
 
   return { reconcile, linkSourceOps, unlinkSourceOps,
     notificationDefaults: notificationDefaults, dueReminders: dueReminders, reminderPayload: reminderPayload, reminderText: reminderText,
-    exampleReminder: exampleReminder, exportJson: exportJson, SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets,
+    exampleReminder: exampleReminder, exportJson: exportJson, SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets, maskCardNumbers: maskCardNumbers,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,

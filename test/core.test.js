@@ -603,3 +603,63 @@ test('CSV import, VN bank (debits positive): auto keeps the old behaviour, a neg
   const dc = core.csvToOps(db, 'a,b,c,d\n02/12/2026,X,5,\n', { id: 'dc', delimiter: ',', decimal: '.', dateFormat: 'DD/MM/YYYY', skipRows: 1, cols: { date: 0, merchant: 1, debit: 2, credit: 3 } }, null);
   assert.equal(dc.sign, null);
 });
+
+test('F9 refunds linking the charge and invoice count once', () => {
+  const db = core.emptyDb(), date = '2026-12-01';
+  db.settings.reportCurrency = 'USD';
+  const total = { amount: 100, currency: 'USD' };
+  const invoice = { id: 'inv_a', date, total, status: 'refunded' };
+  const refund = { id: 'txn_r', type: 'refund', txnAt: date, refundOf: 'txn_c', invoiceId: invoice.id, original: { ...total } };
+  db.invoices.push(invoice);
+  db.transactions.push(refund, { id: 'txn_c', type: 'charge', txnAt: date, original: total });
+  for (const status of ['refunded', 'paid']) {
+    invoice.status = status;
+    for (const amount of [100, 20]) {
+      refund.original.amount = amount;
+      assert.equal(core.validate(db).ok, true);
+      assert.deepEqual(core.paidItems(db).map(x => x.amount), [-amount, 100]);
+    }
+  }
+  delete refund.invoiceId;
+  invoice.transactionId = refund.id;
+  assert.deepEqual(core.paidItems(db).map(x => x.amount), [-20, 100]);
+});
+
+test('F1 mask bank references and keys before audit and warn on old values', () => {
+  const profile = { id: 'demo', cols: { date: 0, merchant: 1, amount: 2, ref: 3 } };
+  const card = '4' + '1'.repeat(15);
+  for (const value of [card, card.match(/..../g).join('-'), card.match(/..../g).join(' ')]) {
+    const text = 'Date,Shop,Amount,Ref\n2026-12-01,Demo,10,order-' + value + '-end';
+    const db = core.emptyDb(), { ops } = core.csvToOps(db, text, profile);
+    assert.equal(ops[0].set.bankRef, 'order-1111-end');
+    const saved = core.applyOps(db, ops, 'test').db;
+    assert.equal(core.exportJson(saved).includes(value), false);
+    assert.deepEqual(core.csvToOps(saved, text, profile).ops, []);
+    const tx = saved.transactions[0];
+    tx.importKey = tx.importKey.replace('order-1111', 'order-' + value);
+    tx.bankRef = value;
+    const check = core.validate(saved);
+    assert.equal(check.ok, true);
+    for (const key of ['bankRef', 'importKey']) assert.ok(check.warnings.some(w => w.at.endsWith('.' + key)));
+    assert.deepEqual(core.csvToOps(saved, text, profile).ops, []);
+  }
+});
+
+test('F10 selected cards distinguish charges and retain legacy keys', () => {
+  const text = 'Date,Shop,Amount\n2026-12-01,Demo,10\n2026-12-01,Demo,10';
+  const rows = (db, paymentMethodId) => core.csvToOps(db, text,
+    { id: 'same', paymentMethodId, cols: { date: 0, merchant: 1, amount: 2 } }).ops;
+  for (const legacy of [false, true]) {
+    let db = core.emptyDb();
+    const first = rows(db, 'pm_a');
+    if (legacy) first.forEach(op => { op.set.importKey = op.set.importKey.replace('|pm:pm_a', ''); });
+    db = core.applyOps(db, first, 'test').db;
+    assert.equal(rows(db, 'pm_a').length, 0);
+    const second = rows(db, 'pm_b');
+    assert.equal(second.length, 2);
+    db = core.applyOps(db, second, 'test').db;
+    assert.equal(db.transactions.length, 4);
+    assert.equal(rows(db, 'pm_b').length, 0);
+    assert.equal(rows(db, 'pm_a').length, 0);
+  }
+});

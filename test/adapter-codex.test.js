@@ -55,3 +55,7 @@ test('a binding requires a matching quota account', async () => {
     assert.deepEqual(await read(mode, { expectedIdentity: 'another' }), { ok: false, code: 'identity_changed' });
   }
 });
+
+test('F12 null is a bound identity during refresh', async () => {
+  assert.deepEqual(await read('multi', { expectedIdentity: null }), { ok: false, code: 'identity_changed' });
+});

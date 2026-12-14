@@ -1,3 +1,4 @@
+import { finished } from 'node:stream/promises';
 import { detect as probe, runCommand } from './run.js';
 
 export const id = 'claude-code';
@@ -7,13 +8,14 @@ export const capabilities = {
 };
 export const detect = opts => probe('claude', [2, 1, 337], opts);
 
+const limit = 256 * 1024;
 const malformed = { ok: false, code: 'malformed' };
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 
 export function collect({ input } = {}) {
   try {
     if (typeof input !== 'string' && !Buffer.isBuffer(input)) return malformed;
-    if (Buffer.byteLength(input) > 256 * 1024) return { ok: false, code: 'too_large' };
+    if (Buffer.byteLength(input) > limit) return { ok: false, code: 'too_large' };
     const payload = JSON.parse(input.toString());
     if (!object(payload)) return malformed;
     const limits = payload.rate_limits;
@@ -37,7 +39,26 @@ export function collect({ input } = {}) {
 }
 
 export async function runStatusLine({ input, command, onReading }) {
-  const result = await runCommand(command, input);
+  // Pipe the entire byte stream with backpressure. Retain only a bounded
+  // candidate for the collector, including when there is no prior command.
+  if (input?.pipe) {
+    const stream = input, bytes = Buffer.alloc(limit);
+    let size = 0;
+    const drained = finished(stream).catch(() => { size = Infinity; });
+    stream.on('data', chunk => {
+      if (size + chunk.length <= limit) chunk.copy(bytes, size);
+      size += chunk.length;
+    });
+    const result = await runCommand(command, stream);
+    stream.resume(); // the command may have exited without reading stdin
+    await drained;
+    input = size <= limit ? bytes.subarray(0, size) : null;
+    return output(result, input, onReading);
+  }
+  return output(await runCommand(command, input), input, onReading);
+}
+
+function output(result, input, onReading) {
   // Return control to the output writer before running even a synchronous hook.
   setImmediate(() => {
     const parsed = collect({ input });

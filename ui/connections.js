@@ -56,7 +56,7 @@ function sourceControls(s) {
 export function connections() {
   return sectionHead('monitor', t('ai.connections'), null, '', '', null, 'g-ai') + S.usage.tools.map((tool, i) => {
     const sources = S.usage.sources.filter(s => s.adapter === tool.adapter);
-    const code = tool.installed === false ? 'not_installed' : tool.supported === false ? 'unsupported_version' : null;
+    const code = tool.installed === false ? 'not_installed' : null;
     const action = sources.length ? sources.map(sourceControls).join('') : code ? h(failure(tool.adapter, code)) :
       '<button class="btn sm" id="connect-' + i + '" data-act="usage-connect" data-v="' + h(tool.adapter) + '">' + h(t('ai.connect')) + '</button>';
     const logo = tool.adapter === 'codex' ? 'openai' : tool.adapter === 'claude-code' ? 'claude' : String(tool.adapter);
@@ -220,7 +220,7 @@ function step(dialog, title, body, action, submit) {
 const stepTitle = (adapter, n) => t('ai.step', { tool: toolName(adapter), n });
 async function lineDialog(trigger, source, remove = false, existing) {
   const adapter = 'claude-code', action = remove ? 'remove' : 'install';
-  const post = action => usagePost('statusline', { action, source, ...(action === 'preview' ? {} : { confirm: 'install' }) }, adapter);
+  const post = action => usagePost('statusline', { action, source, ...(action === 'preview' ? {} : { confirm: 'install', previewId: change.previewId }) }, adapter);
   const changed = e => ['config_changed', 'missing_wrapper', 'missing_command', 'invalid_config', 'invalid_command'].includes(e.code);
   async function unlink(edited) {
     await usagePost('unlink', { source, baseRev: S.baseRev }, adapter);
@@ -234,7 +234,7 @@ async function lineDialog(trigger, source, remove = false, existing) {
     if (remove && changed(e)) return unlink(true);
     throw e;
   }
-  if (change.action !== action || typeof (remove ? change.before : change.after) !== 'string') {
+  if (!change.previewId || change.action !== action || typeof (remove ? change.before : change.after) !== 'string') {
     if (remove && change.action === 'install') return unlink(true);
     throw new Error(failure(adapter, 'config_changed'));
   }
@@ -263,7 +263,7 @@ async function lineDialog(trigger, source, remove = false, existing) {
 
 function connect(trigger, tool) {
   const dialog = openDialog(trigger, 'ai-dialog'), adapter = tool.adapter, claude = adapter === 'claude-code';
-  step(dialog, stepTitle(adapter, 1), consent(tool), 'ai.preview', async fields => {
+  step(dialog, stepTitle(adapter, 1), consent(tool), 'ai.connect', async fields => {
     const candidate = fields.home?.value ?? tool.candidates?.[0]?.id ?? null;
     const preview = await usagePost('preview', { adapter, candidate }, adapter);
     if (!preview.previewId) throw new Error(failure(adapter, 'malformed'));

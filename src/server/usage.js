@@ -5,10 +5,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { core } from '../core/index.js';
 import { codex, claudeCode } from '../adapters/index.js';
 import { installStatusLine, removeStatusLine, previewStatusLine, wrapperCommand } from '../adapters/statusline.js';
-import { applyAndWrite, changeSidecar, paths, readDb, StoreError, tFor } from './store.js';
+import { resolveTool } from '../adapters/run.js';
+import { binding, applyAndWrite, changeSidecar, paths, readDb, StoreError, tFor } from './store.js';
 import { safeStat, readPrivateFile, removePrivateFile, writePrivateFile } from './private-fs.js';
 
-export { installStatusLine, removeStatusLine };
 const interval = 15 * 60000;
 const fail = code => { throw new StoreError(code, code); };
 const adapters = [codex, claudeCode];
@@ -16,8 +16,6 @@ const sources = db => (db.settings.sources || []).filter(s => adapters.some(a =>
 const active = (db, id) => sources(db).find(s => s.id === id && s.on);
 const success = ['new', 'newer', 'duplicate', 'stale', 'account_unsure', 'waiting'];
 const idPattern = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
-// A restore or a settings edit can reuse an ID. Consent belongs to the original link.
-const binding = s => createHash('sha256').update(JSON.stringify([s.id, s.adapter, s.accountId, s.identity, s.linkedAt])).digest('hex');
 const commandHash = command => createHash('sha256').update(command).digest('hex');
 
 function editLine(edit, options) {
@@ -57,9 +55,11 @@ export function usageService(dir, options = {}) {
   const state = paths(dir).state, file = path.join(state, 'usage.json');
   const stop = new AbortController();
   const homes = new Map(), previews = new Map(), running = new Map(), pending = new Map();
-  const configPreviews = new Map();
-  let timer, configPreview;
-  const opts = adapter => ({ tool: tools[adapter], signal: stop.signal });
+  let timer;
+  const opts = adapter => ({
+    tool: tools[adapter] === undefined ? resolveTool(adapter === codex.id ? 'codex' : 'claude') : tools[adapter],
+    signal: stop.signal
+  });
   const local = () => safeStat(file) ? JSON.parse(readPrivateFile(file)) : {};
   function remember(id, entry) {
     changeSidecar(file, {}, entries => {
@@ -82,11 +82,11 @@ export function usageService(dir, options = {}) {
   }
   async function status() {
     const t = tFor(dir);
-    const tools = await Promise.all(adapters.map(async a => {
+    const tools = adapters.map(a => {
       const { mode, network } = a.capabilities;
-      return { adapter: a.id, ...await a.detect(opts(a.id)), mode, network,
+      return { adapter: a.id, installed: !!opts(a.id).tool, mode, network,
         writes: t(a === codex ? 'usageCodexWrites' : 'usageClaudeWrites'), candidates: a === codex ? candidates() : [] };
-    }));
+    });
     const { db } = readDb(dir), entries = local();
     const links = sources(db).map(source => {
       const { id, adapter, accountId, on } = source;
@@ -105,15 +105,16 @@ export function usageService(dir, options = {}) {
     return { tools, sources: links, unsure };
   }
   async function preview(adapter, candidate) {
-    let folder, result;
+    let folder;
     if (adapter === codex.id) {
       folder = homes.get(candidate);
       if (!folder || !candidates().some(c => c.id === candidate)) fail('invalid_candidate');
-      result = await codex.collect({ ...opts(adapter), home: folder });
-    } else if (adapter === claudeCode.id && candidate == null) {
-      // Push-only. The first reading arrives after the wrapper is installed.
-      result = { ok: true, code: 'waiting' };
-    } else fail('invalid_candidate');
+    } else if (adapter !== claudeCode.id || candidate != null) fail('invalid_candidate');
+    const options = opts(adapter);
+    const check = await (adapter === codex.id ? codex : claudeCode).detect(options);
+    if (!check.installed) return { code: 'not_installed' };
+    if (!check.supported) return { code: 'unsupported_version' };
+    const result = adapter === codex.id ? await codex.collect({ ...options, home: folder }) : { ok: true, code: 'waiting' };
     const previewId = result.ok ? randomUUID() : null;
     if (previewId) {
       const expiry = setTimeout(() => previews.delete(previewId), 300000).unref();
@@ -249,48 +250,39 @@ export function usageService(dir, options = {}) {
     pending.delete(id);
     return checked(source.id, result);
   }
-  function statusline(action, confirm, requestedSource) {
+  function statusline({ action, confirm, source: id, previewId }) {
     const source = sources(readDb(dir).db).find(s => s.adapter === claudeCode.id);
-    // Removal must still work if Node moved or this copy came from npx.
-    const entry = source && local()[source.id];
-    const sourceId = source && idPattern.test(source.id) && entry?.binding === binding(source) ? source.id : null;
-    if (requestedSource !== undefined && (!sourceId || requestedSource !== sourceId)) fail('invalid_source');
-    const command = sourceId && (() => wrapperCommand(dir, sourceId));
-    const options = { configFile, command, previews: configPreviews };
-    if (action === 'preview') {
-      configPreview = null;
-      const preview = editLine(previewStatusLine, options);
-      // A hand edit can retain the wrapper marker. Only offer to undo our exact command.
-      if (sourceId && entry.commandHash && (preview.action !== 'remove' || commandHash(preview.before) !== entry.commandHash)) fail('config_changed');
-      if (requestedSource && preview.action === 'remove' && !entry.commandHash) fail('config_changed');
-      configPreview = { action: preview.action, sourceId };
-      // Separate offline CLI invocations share only a digest, never command text.
-      if (offline) remember('statusLinePreview', { action: preview.action, digest: configPreviews.get(configFile) });
-      return preview;
-    }
-    if (!['install', 'remove'].includes(action) || confirm !== 'install') fail('need_confirm');
-    if (!configPreview && offline) {
-      const saved = local().statusLinePreview;
-      if (saved) {
-        configPreviews.set(configFile, saved.digest);
-        configPreview = { action: saved.action, sourceId };
+    if (!source) fail('no_local_link');
+    if (source.id !== id || !idPattern.test(id)) fail('invalid_source');
+    const options = { configFile, command: () => wrapperCommand(dir, id) };
+    let result, failure;
+    // One outstanding preview per link, shared by the server and offline CLI.
+    // Keep only the digest, never the contents of the user's settings.
+    changeSidecar(file, {}, entries => {
+      const entry = entries[id];
+      if (entry?.binding !== binding(source)) fail('no_local_link');
+      if (action === 'preview') {
+        const { digest, ...preview } = editLine(previewStatusLine, options);
+        if (preview.action === 'remove' ? commandHash(preview.before) !== entry.commandHash : entry.commandHash) fail('config_changed');
+        const previewId = randomUUID();
+        entry.preview = { previewId, digest, action: preview.action, expires: now() + 300000 };
+        result = { ...preview, previewId };
+      } else {
+        if (!['install', 'remove'].includes(action) || confirm !== 'install') fail('need_confirm');
+        const saved = entry.preview;
+        if (!previewId || saved?.previewId !== previewId) fail('need_preview');
+        delete entry.preview;
+        try {
+          if (!(saved.expires > now())) fail('expired_preview');
+          if (saved.action !== action || (action === 'remove') !== !!entry.commandHash) fail('config_changed');
+          result = editLine(action === 'install' ? installStatusLine : removeStatusLine, { ...options, digest: saved.digest });
+          if (action === 'install') entry.commandHash = commandHash(result.after);
+          else delete entry.commandHash;
+        } catch (e) { failure = e; } // consume a failed confirmation too
       }
-    }
-    if (!configPreview) fail('need_preview');
-    if (configPreview.action !== action || sourceId !== configPreview.sourceId) fail('config_changed');
-    const apply = () => editLine(action === 'install' ? installStatusLine : removeStatusLine, options);
-    let result;
-    // Acquire the sidecar lock before touching settings so a busy workspace leaves both unchanged.
-    if (!sourceId) result = apply();
-    else changeSidecar(file, {}, entries => {
-      if (entries[sourceId]?.binding !== entry.binding) fail('invalid_source');
-      result = apply();
-      if (action === 'install') entries[sourceId].commandHash = commandHash(result.after);
-      else delete entries[sourceId].commandHash;
       return entries;
     });
-    if (offline) remember('statusLinePreview', null);
-    configPreview = null;
+    if (failure) throw failure;
     return result;
   }
   async function request(action, body = {}) {
@@ -303,7 +295,7 @@ export function usageService(dir, options = {}) {
       case 'unlink': return change(body.source, false, body.baseRev, true);
       case 'pause': return change(body.source, body.on, body.baseRev, false);
       case 'assign': return assign(body.unsure, body.accountId, body.baseRev);
-      case 'statusline': return statusline(body.action, body.confirm, body.source);
+      case 'statusline': return statusline(body);
       default: fail('invalid');
     }
   }

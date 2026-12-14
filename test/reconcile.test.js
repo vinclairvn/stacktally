@@ -223,3 +223,11 @@ test('thresholds and resets are private, provider-independent and keyed once per
     assert.doesNotMatch(JSON.stringify(payload(e)), /private|acct_0|local_0/);
   }
 });
+
+test('F12 unidentified links reject newly identified readings', () => {
+  const db = fixture();
+  db.settings.sources[0].identity = null;
+  const p = plan(db, [reading(start, [win(25)])]);
+  assert.equal(p.outcomes[0].code, 'identity_changed');
+  assert.deepEqual(p.ops, []);
+});
