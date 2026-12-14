@@ -120,6 +120,26 @@ test('a countdown is shown, the oldest number on a card sets its age, and accoun
   S.usage.unsure.push({ id: 'r1', adapter: 'codex', accountIds: ['acct_work', 'acct_home'], windows: [win('5h', 34)] });
   const names = [...vAI().matchAll(/data-act="usage-assign".*?<span>(.*?)<\/span>/g)].map(m => m[1]);
   assert.equal(new Set(names).size, 2, names.join(' / '));
+  assert.deepEqual(usageRows(true).map(r => r.name), ['work@example.com', 'work@second.example'], 'the cards tell them apart too');
+  for (const a of S.db.accounts) Object.assign(a, { handle: 'Personal', loginEmailId: null });
+  S._ix = null;
+  const same = [...vAI().matchAll(/data-act="usage-assign".*?<span>(.*?)<\/span>/g)].map(m => m[1]);
+  assert.equal(new Set(same).size, 2, same.join(' / '));
+});
+test('the source beside an age is the one that gave the oldest number', () => {
+  S.db.usageObs.push({ id: 'uo_t', accountId: 'acct_home', observedAt: time(-20), windows: [win('week', 10, 48)], source: 'manual' });
+  S.db.usageObs.push({ id: 'uo_c', accountId: 'acct_home', observedAt: time(-0.2), windows: [win('5h', 60)], source: 'codex' });
+  const foot = vAI().split('<article ').find(x => x.includes('acct_home')).match(/<div class="foot"><small[^>]*>(.*?)<\/small>/)[1];
+  assert.match(foot, /20/);
+  assert.doesNotMatch(foot, /Codex/);
+});
+test('a second Codex folder can be linked; the folder in use is not offered again', () => {
+  const link = { id: 'src_a', adapter: 'codex', accountId: 'acct_work', on: true, code: 'new' };
+  S.usage = { unsure: [], sources: [link], tools: [{ ...tool, installed: true, candidates: [{ id: 'a', name: 'A', linked: true }, { id: 'b', name: 'B' }] }] };
+  assert.match(vAI(), /data-act="usage-connect" data-v="codex">Connect another/);
+  assert.doesNotMatch(consent(S.usage.tools[0]), /name="home"/);
+  S.usage.tools[0].candidates[1].linked = true;
+  assert.doesNotMatch(vAI(), /data-act="usage-connect"/);
 });
 test('no text key is written twice in a language file', () => {
   for (const f of ['en', 'vi']) {

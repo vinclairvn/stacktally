@@ -116,9 +116,9 @@ export async function run(tool, args = [], { input = '', home, timeout = 15000, 
         else finish({ ok: true, stdout: Buffer.concat(chunks), exitCode });
       }
       child.on('close', completed);
-      // A background process can inherit PowerShell's pipe and delay close
+      // A background process can inherit the shell's pipe and delay close
       // long after the shell exits. Allow pending output to drain first.
-      if (windows && passthrough) child.on('exit', code => {
+      if (passthrough) child.on('exit', code => {
         if (!done) drain = setTimeout(() => completed(code), 100);
       });
       function send(message) { child.stdin.write(JSON.stringify(message) + '\n'); }

@@ -343,7 +343,8 @@ export function protectTree(dir, upgrading) {
   }
 }
 
-export function writePrivateFile(file, text, { exclusive = false } = {}) {
+// `before` runs at the last moment, when the new text is ready and only the rename is left. It can throw to keep what is there.
+export function writePrivateFile(file, text, { exclusive = false, before } = {}) {
   const dir = path.dirname(file), target = strictStat(file);
   if (target && !target.isFile()) throw fail();
   if (exclusive && target) throw new StoreError('EEXIST', translator(pickLang())('exportExists', { file }));
@@ -377,6 +378,7 @@ export function writePrivateFile(file, text, { exclusive = false } = {}) {
     }
     fs.closeSync(fd);
     if (identity(safeStat(dir)) !== parentId) throw fail();
+    before?.();
     if (stage && exclusive) fs.linkSync(dest, file); // atomic no-overwrite publication
     else if (!exclusive) fs.renameSync(dest, file);
     publishedId = createdId;

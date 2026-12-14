@@ -70,7 +70,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'new-tpl') { // a service tapped on the empty Plans page: the form opens with what is known for sure; the price and the date come from the person's bill
     const x = findTemplate(v), name = x && (x.name || t(x.nameKey)); if (!x) return;
     const have = S.db.providers.find(p => p.name.toLowerCase() === name.toLowerCase());
-    S.modal = { c: 'subscriptions', preset: { name, providerId: have ? have.id : NEW_PROV, newProvName: name, newProvKind: x.cat === 'ai' ? 'ai' : 'other', category: x.cat, scope: 'personal', status: 'active', cycle: x.cycle, priceVaries: x.varies || null } }; render();
+    S.modal = { c: 'subscriptions', preset: { name, providerId: have ? have.id : NEW_PROV, newProvName: name, newProvKind: x.cat === 'ai' ? 'ai' : 'other', category: x.cat, scope: 'personal', status: 'active', cycle: x.cycle, priceVaries: x.varies || null, groupId: a.dataset.g || null } }; render();
   }
   else if (act === 'new-obs') { S.modal = { c: 'usageObs', preset: { accountId: v || null, observedAt: core.isoVN(now()), resetWeekday: null } }; var last = v && core.latestObs(S.db, v); if (last) { S.modal.preset.resetWeekday = last.resetWeekday; S.modal.preset.resetTime = last.resetTime; } render(); }
   else if (act === 'del') { var r = get(S.drawer.c, S.drawer.id); if (confirm(t('ev.confirm_delete', { name: label(S.drawer.c, r) }))) { commit([{ op: 'delete', c: S.drawer.c, id: S.drawer.id, note: t('ev.note_delete') }], t('ev.deleted')); S.drawer = null; render(); } }
@@ -129,7 +129,7 @@ $app.addEventListener('submit', function (e) {
   if (e.target.id === 'csvform') return; // the dialog has its own buttons; Enter in a box must not import
   if (e.target.id === 'cfform') { var fd = new FormData(e.target), ch = S.modal.conflicts.map(function (_, i) { return fd.get('c' + i); }); resolveConflicts(ch); return; }
   if (e.target.id === 'fxform') { fxSubmit(); return; }
-  if (e.target.id === 'domfirst') { const f = new FormData(e.target); S.modal = { c: 'domains', preset: { name: String(f.get('name')).trim(), expiresAt: f.get('expiresAt') || null, status: 'active' } }; render(); return; }
+  if (e.target.id === 'domfirst') { const f = new FormData(e.target); S.domDraft = {}; S.modal = { c: 'domains', preset: { name: String(f.get('name')).trim(), expiresAt: f.get('expiresAt') || null, status: 'active' } }; render(); return; }
   var m = S.modal, c = m.c, old = m.id ? get(c, m.id) : null, set = readForm(e.target, c, old), fd0 = new FormData(e.target);
   if (old && !Object.keys(set).length) { S.modal = null; render(); return; }
   // every problem is shown at once, under its field; nothing here uses a native alert
@@ -147,6 +147,7 @@ $app.addEventListener('input', function (e) {
   if (csvField(e)) return;
   if (setupField(e)) return;
   if (fxField(e)) return;
+  if (e.target.form?.id === 'domfirst') S.domDraft = { ...S.domDraft, [e.target.name]: e.target.value };
   if (e.target.id === 'q') { S.q = e.target.value; S.qSel = 0; render(); }
   if (e.target.dataset.tq) { tbState(e.target.dataset.tq).q = e.target.value; tbSave(); render(); }
 });

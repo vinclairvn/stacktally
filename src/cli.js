@@ -240,7 +240,7 @@ async function main(argv) {
     if (r.dry) return say({ ok: true, dry: true, file: r.file, revision: r.revision }, t('restoreDry', { name: r.name, rev: r.revision }));
     return say({ ok: true, file: r.file, revision: r.revision, newRevision: r.newRevision, saved: r.saved }, r.saved ? t('restoreDone', { name: r.name, rev: r.revision, newRev: r.newRevision, saved: r.saved }) : t('restoreDoneNoSaved', { name: r.name, rev: r.revision, newRev: r.newRevision }));
   }
-  if (cmd === 'usage' && !fs.existsSync(paths(dir).data)) migrateLegacy(dir);
+  if (cmd === 'usage' && fs.existsSync(paths(dir).legacy)) migrateLegacy(dir); // moves an old file, or stops when both files are there
   if (!fs.existsSync(paths(dir).data)) { console.error(t('noData', { dir })); process.exitCode = 2; return; }
   if (cmd === 'usage') return usage(dir, rest, a.flags, t, say);
   const { db, ok, errors } = readDb(dir), now = Date.now();
@@ -408,6 +408,7 @@ async function main(argv) {
 async function usage(dir, [action, arg, account], flags, t, say) {
   const { usageService } = await import('./server/usage.js');
   const local = usageService(dir, { offline: true });
+  const bare = ['source', 'preview', 'candidate', 'account', 'adapter'].some(k => Object.hasOwn(flags, k) && (!flags[k] || flags[k].startsWith('--')));
   const call = async (name, body) => {
     const response = await requestControl(dir, '/api/usage' + (name === 'status' ? '' : '/' + name), body);
     if (!response) return local.request(name, body);
@@ -415,6 +416,7 @@ async function usage(dir, [action, arg, account], flags, t, say) {
     return response.data;
   };
   try {
+    if (bare) throw new Error('missing_value'); // without its value, `refresh --source` would collect every source
     const server = await requestControl(dir, '/api/db');
     const db = server ? core.migrate(JSON.parse(server.data.text)) : readDb(dir).db;
     const baseRev = db.meta.revision;
@@ -422,12 +424,7 @@ async function usage(dir, [action, arg, account], flags, t, say) {
       const now = Date.now();
       const rows = db.accounts.filter(a => a.status !== 'closed').map(a => {
         const status = core.usageStatus(db, a.id, now);
-        const windows = status.windows.map(w => {
-          const obs = db.usageObs.find(o => o.accountId === a.id && o._meta?.status !== 'superseded' &&
-            core.parseT(o.observedAt) === w.observedAt && (o.windows?.some(x => x.key === w.key) ||
-              (w.key === 'week' && o.resetWeekday != null)));
-          return { ...w, ageMinutes: Math.max(0, Math.floor((now - w.observedAt) / 60000)), source: obs?.source || 'manual' };
-        });
+        const windows = status.windows.map(w => ({ ...w, ageMinutes: Math.max(0, Math.floor((now - w.observedAt) / 60000)) }));
         return { accountId: a.id, state: status.state, windows,
           sources: (db.settings.sources || []).filter(s => s.accountId === a.id).map(s => s.id) };
       }).filter(row => row.windows.length || row.sources.length);
@@ -450,13 +447,24 @@ async function usage(dir, [action, arg, account], flags, t, say) {
       } else if (adapter === 'claude-code') console.error(t('usageClaudeWrites'));
       const preview = await call('preview', { adapter, candidate });
       if (!preview.previewId) throw new Error(preview.code);
+      if (adapter === 'codex' && !flags.yes) {
+        // A computer can hold several logins: the link is saved only once the person has seen which one answered.
+        const found = [[preview.display.email, preview.display.plan].filter(Boolean).join(' · '),
+          preview.windows.map(w => w.key + ' ' + w.value + '%').join(', ')].filter(Boolean).join('\n');
+        console.error(t('usageFound', { found, account: accountId }));
+        if (!process.stdin.isTTY || flags.json) throw new Error('need_confirm');
+        const { createInterface } = await import('node:readline/promises');
+        const rl = createInterface({ input: process.stdin, output: process.stderr });
+        const answer = await rl.question(t('usageAsk')).finally(() => rl.close());
+        if (!/^y(es)?$/i.test(answer.trim())) throw new Error('need_confirm');
+      }
       out = await call('link', { previewId: preview.previewId, accountId, baseRev });
     } else if (action === 'statusline') {
       const source = flags.source;
       if (flags.yes && arg !== 'preview') {
         out = await call('statusline', { action: arg || 'install', source, previewId: flags.preview, confirm: 'install' });
       } else {
-        out = await call('statusline', { action: 'preview', source });
+        out = await call('statusline', { action: 'preview', source, expect: arg && arg !== 'preview' ? arg : undefined });
         out.notice = t('usageLineNotice');
       }
       if (arg && arg !== 'preview' && arg !== out.action) throw new Error('invalid_command');

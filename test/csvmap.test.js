@@ -179,10 +179,12 @@ test('CSV identity includes payment method, card, reference, signed amount and c
   const db = apply(emptyDb(), M.dryRun(emptyDb(), row, p).ops);
   const other = { ...p, id: 'two' };
   assert.deepEqual(core.csvToOps(db, row, other).skippedReasons, [{ line: 1, reason: 'other_profile' }]);
-  for (const [before, after] of Object.entries({ ',20,': ',-20,', '1234': '5678', abc: 'def', USD: 'EUR', SHOP: 'STORE', '12-02': '12-03' })) {
+  for (const [before, after] of Object.entries({ ',20,': ',-20,', '1234': '5678', abc: 'def', SHOP: 'STORE', '12-02': '12-03' })) {
     const text = row.replace(before, after);
     assert.equal(M.dryRun(db, text, other).nNew, 1, text);
   }
+  // the same bank reference in another currency is the same charge read another way: held back, never added twice
+  assert.deepEqual(core.csvToOps(db, row.replace('USD', 'EUR'), other).skippedReasons, [{ line: 1, reason: 'currency_mismatch' }]);
   db.transactions[0].paymentMethodId = 'pm_one';
   assert.equal(M.dryRun(db, row, { ...other, paymentMethodId: 'pm_two' }).nNew, 1);
   assert.equal(M.dryRun(db, row, { ...other, paymentMethodId: 'pm_one' }).otherProfile, 1);
@@ -345,4 +347,13 @@ test('another layout that adds a bank reference or a card column still finds the
   assert.equal(count(known, '2026-12-09,Shop,-22', plain), 0);
   assert.equal(count(known, '2026-12-09,Shop,-22,R2,4242', { ...rich, id: 'c' }), 1, 'two different references are two charges');
   assert.equal(count(known, '2026-12-09,Shop,-22,R1,5454', { ...rich, id: 'c' }), 1, 'two different cards are two charges');
+  for (const rows of [['', 'R1'], ['R1', '']]) {
+    const r = core.csvToOps(known, rows.map(ref => '2026-12-09,Shop,-22,' + ref + ',').join('\n'), { ...rich, id: 'c' });
+    assert.deepEqual(r.ops.map(op => op.set.bankRef), [null], 'the row that names the reference is the copy, in either order');
+    assert.deepEqual(r.lines, [rows.indexOf('') + 1]);
+  }
+  const euro = { ...rich, id: 'c', currency: 'EUR' };
+  const held = core.csvToOps(known, '2026-12-09,Shop,-22,R1,4242\n2026-12-09,Shop,-22,R2,4242\n2026-12-09,Shop,-22,,4242', euro);
+  assert.deepEqual(held.skippedReasons, [{ line: 1, reason: 'currency_mismatch' }]);
+  assert.equal(held.ops.length, 2);
 });

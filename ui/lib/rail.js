@@ -24,10 +24,14 @@ export function windowLabel(key) {
     /^m\d+$/.test(duration) ? tr('ai.minutes', { n: Number(duration.slice(1)) }) : tr('ai.unknown_window');
   return [model, label].filter(Boolean).join(' · ');
 }
+const before = address => address.replace(/@.*/, '');
 export function accountName(a) {
   const email = get('emails', a.loginEmailId);
   if (a.handle && !S.db.accounts.some(other => other !== a && other.handle === a.handle)) return a.handle;
-  return email ? email.address.replace(/@.*/, '') : a.handle || a.id;
+  if (!email) return a.handle || a.id;
+  // work@one.example and work@two.example are two logins: then the whole address is the name.
+  const clash = S.db.accounts.some(o => { const e = get('emails', o.loginEmailId); return e && e.address !== email.address && before(e.address) === before(email.address); });
+  return clash ? email.address : before(email.address);
 }
 // The core orders windows by severity and usage. A separate denial may have no window at all.
 export function usageRows(includeEmpty = false) {

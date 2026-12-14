@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import { spawn } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
 const [, , mode, command] = process.argv;
@@ -22,6 +23,7 @@ if (command === '--version') {
   process.stdin.pipe(process.stdout);
   process.exitCode = 7;
 } else if (mode === 'hang') {
+  if (process.env.CODEX_HOME) writeFileSync(join(process.env.CODEX_HOME, 'started'), '');
   setTimeout(() => {}, 30000);
 } else if (mode === 'huge') {
   process.stdout.write('x'.repeat(2 * 1024 * 1024));

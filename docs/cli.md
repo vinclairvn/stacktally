@@ -24,7 +24,7 @@ A workspace from before the rename holds `data/acc.json`. The first command that
 
 | Command | Effect |
 |---|---|
-| `usage link codex <account-id> [--candidate .codex-work]` | Check the Codex version. Use the default Codex home or choose a folder by name. Your Codex contacts OpenAI with your login and may update its own files. |
+| `usage link codex <account-id> [--candidate .codex-work] [--yes]` | Check the Codex version. Use the default Codex home or choose a folder by name. Your Codex contacts OpenAI with your login and may update its own files. The command shows the login and quota it found and asks before it saves the link. `--yes` links without asking; without a terminal or with `--json` it is required, else the command stops with `need_confirm`. |
 | `usage link claude-code <account-id>` | Check the Claude Code version and create a link that waits for a status line reading. |
 | `usage statusline preview --source <id>` | Show the preview ID and proposed change to the Claude Code status line. A missing command appears as `null` in JSON. |
 | `usage statusline install --source <id> --preview <preview-id> --yes` | Wrap your command or add a silent status line. Stacktally keeps a private copy of any existing settings file beside it. |
@@ -36,7 +36,7 @@ Without `--yes`, status line changes are previews. Use the source ID from `usage
 
 Use the downloaded ZIP or a clone for this link. Stacktally refuses to install from the temporary npx cache (`temporary_install`). On Windows, put the same Node.js installation first on PATH (`node_not_on_path`). The wrapper uses Git Bash when launched by Git Bash and PowerShell otherwise.
 
-For manual setup use `stacktally usage statusline --source <id> [--data <dir>] -- <command>`. The wrapper passes input to your command and returns its output and exit status even if the workspace is unavailable. It never adds CLI output. Only the latest reading waits in the local inbox. Paused and missing links drop readings. Input over 256 KiB goes only to your command. Restore and replacement import leave all sources paused. Resume them on the AI accounts page.
+For manual setup use `stacktally usage statusline --source <id> [--data <dir>] -- <command>`. The wrapper passes input to your command and returns its standard output and exit status even if the workspace is unavailable. It never adds CLI output. Your command has 15 seconds and 1 MiB of output: past either limit the wrapper prints nothing and exits with 1. It does not pass on what your command writes to stderr. Only the latest reading waits in the local inbox. Paused and missing links drop readings. Input over 256 KiB goes only to your command. Restore and replacement import leave all sources paused. Resume them on the AI accounts page.
 
 ## Language
 
@@ -80,7 +80,7 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 
 ## Logos
 
-`logo add` is the only command that touches the network, and only because you ran it. It prints every URL it fetches. `<provider>` is a provider id or name (case-insensitive); with no match the logo is still saved and the command says how to link it.
+`logo add` downloads a logo, and only because you ran it. It prints every URL it fetches. (Other commands that can lead to a request: `usage link codex` and `usage refresh` start your own Codex, which contacts OpenAI; `doctor` checks for a new release when you turned that on.) `<provider>` is a provider id or name (case-insensitive); with no match the logo is still saved and the command says how to link it.
 
 1. The file name is `--slug`, or the provider name in lowercase letters and digits (`WP Rocket` becomes `wprocket`).
 2. `--from simpleicons` (default) downloads `icons/<slug>.svg` and the brand colour from a pinned Simple Icons release on `cdn.jsdelivr.net`. `--from thesvg` downloads `https://thesvg.org/icons/<slug>/default.svg` (or `mono.svg`). No other host is contacted. Check the icon's licence on `https://thesvg.org/icon/<slug>` yourself before you share a workspace.
@@ -113,7 +113,7 @@ Example profile for a US bank:
   "cols": { "date": 0, "merchant": 1, "amount": 2 }, "paymentMethodId": "pm_visa" }
 ```
 
-The import key uses the signed amount from the file and the selected payment method alongside any card column. Older keys still match for the same card or an unknown card. Card-like digit runs in references and keys become their last four digits. Two otherwise identical rows from separate files can then match if these digits coincide.
+The import key uses the signed amount from the file and the selected payment method alongside any card column. A key stored without the selected payment method still matches when its card column is unchanged and the stored card is the same or unknown. If the card column itself was added to a layout later, the older rows of that layout do not match: exclude them in the Add dialog, or use a new layout name, which compares the rows with those of other layouts. Card-like digit runs in references and keys become their last four digits. Two otherwise identical rows from separate files can then match if these digits coincide.
 
 ## Backup and restore
 

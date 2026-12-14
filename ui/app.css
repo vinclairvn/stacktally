@@ -1442,6 +1442,7 @@ button.cal-d:hover{background:var(--hover)}
 .ai-source{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:4px 12px}
 .ai-source .ai-acct{font-weight:700;overflow-wrap:normal}
 .ai-tool>b{min-height:42px}
+.ai-source+.btn{margin-top:10px}
 .ai-source>.ai-state,.ai-source>.ai-acct{align-self:center}
 .ai-source .ai-reset{margin-left:6px;color:var(--text-2);font-weight:600;display:inline-block}
 .ai-source .ai-note{grid-column:1/-1;margin:2px 0 4px;text-wrap:pretty}

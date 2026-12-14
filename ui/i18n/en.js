@@ -480,6 +480,7 @@ export default {
   'ai.disconnect': 'Disconnect',
   'ai.connections': 'Connections',
   'ai.connect': 'Connect',
+  'ai.connect_more': 'Connect another',
   'ai.load_error': 'Could not load connections. Press Refresh to try again.',
   'ai.error.conflict': 'The data changed. Press Refresh and try again.',
   'ai.choose': 'Choose one',

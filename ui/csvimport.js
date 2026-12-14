@@ -87,7 +87,7 @@ function recalc() {
   if (!ready() || c.needsCurrency) return;
   try {
     c.res = dryRun(S.db, c.text, profileNow(), { last4: c.last4, evId: evIdNow(), creditCol: m.mode === 'two' ? m.creditCol : null });
-    c.review = reviewRows(S.db, c.res.ops, c.choices);
+    c.review = reviewRows(S.db, c.res.ops, c.choices, c.res.lines);
   } catch (e) { c.err = e.message; }
 }
 // ---------- drawing ----------
@@ -422,9 +422,8 @@ export function csvField(e) {
     m[k] = el.value;
     if (k === 'dateFormat') c.dateAnswered = true;
   }
-  if (k === 'profile') c.choices.clear();
-  else for (const [key, choice] of c.choices) {
-    // Column or card changes can alter a proposed match. Never revive an excluded charge.
+  for (const [key, choice] of c.choices) {
+    // Layout, column or card changes can alter a proposed match. Never revive an excluded charge.
     if (choice.skip) c.choices.set(key, { skip: true }); else c.choices.delete(key);
   }
   c.dismissed.clear(); c.err = null;
@@ -529,7 +528,7 @@ async function csvImport() {
   if (prof.skipRows) prof.headerKey = await layoutKey(c.rows[prof.skipRows - 1]);
   first.push({ op: 'setting', key: 'csvProfiles', value: mergeProfile(profiles(), prof), note: t('csvin.note_profile') });
   const parts = batches(rowGroups(rows), BATCH_BYTES, BATCH_OPS);
-  const total = rows.length, keys = rows.map(row => row.key);
+  const total = rows.length, keys = rows.map(row => row.tx.importKey);
   let done = 0, back = null;
   c.id = prof.id;
   c.importKeys = Array.from(new Set((c.importKeys || []).concat(keys)));

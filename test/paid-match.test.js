@@ -253,3 +253,12 @@ test('ranking: a merchant confirmed for one plan before is proposed for that pla
   db = apply(db, core.matchOps(db, 'txn_other', 'sub_api', {}).ops);
   assert.equal(core.matchCandidates(db, fresh).some((c) => c.why.includes('matched_before')), false);
 });
+
+test('ranking: merchants that share their first two words are two merchants', () => {
+  const line = (merchant) => ({ postedAt: '2026-12-11', merchant, paymentMethodId: null, original: { amount: 20, currency: 'USD' } });
+  let db = bank(seed(), 'txn_old', line('EXAMPLE CLOUD STORAGE 8841'));
+  db = apply(db, core.matchOps(db, 'txn_old', 'sub_plus', {}).ops);
+  const before = (merchant) => core.matchCandidates(db, { id: 'txn_x', type: 'charge', ...line(merchant) }).some((c) => c.why.includes('matched_before'));
+  assert.equal(before('EXAMPLE CLOUD STORAGE 9953'), true);
+  assert.equal(before('EXAMPLE CLOUD HOSTING 9953'), false);
+});

@@ -24,5 +24,9 @@ test('every tile opens the form of its service; the domain form asks for a name 
   const html = emptyPlans(['apps', 'ai']);
   assert.equal(html.match(/data-act="new-tpl"/g).length, 12);
   assert.ok(html.includes('data-v="netflix"') && html.includes('data-act="csv-open"'));
+  assert.doesNotMatch(html, /data-g=/);
+  assert.equal(emptyPlans(['grp_own']).match(/data-g="grp_own"/g).length, 12, 'the plan goes into the group of the page');
   assert.equal(emptyDomains().match(/<input /g).length, 2);
+  const kept = emptyDomains({ name: 'linh"s.example', expiresAt: '2027-03-01' });
+  assert.ok(kept.includes('value="linh&quot;s.example"') && kept.includes('value="2027-03-01"'), 'what was typed survives a redraw');
 });

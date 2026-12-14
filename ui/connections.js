@@ -32,7 +32,11 @@ function summary(windows) {
 }
 export function questions() {
   // Two accounts can share a short name; a wrong answer files the reading under the wrong one.
-  const name = (a, ids) => ids.some(id => id !== a.id && get('accounts', id) && accountName(get('accounts', id)) === accountName(a)) ? label('accounts', a) : accountName(a);
+  const name = (a, ids) => {
+    const others = ids.filter(id => id !== a.id).map(id => get('accounts', id)).filter(Boolean), full = label('accounts', a);
+    if (!others.some(o => accountName(o) === accountName(a))) return accountName(a);
+    return others.some(o => label('accounts', o) === full) ? full + ' (' + a.id + ')' : full;
+  };
   return (S.usage?.unsure || []).map(item => '<section class="ai-question"><h2>' + h(t('ai.which')) + '</h2><p>' +
     h(toolName(item.adapter)) + ' · ' + summary(item.windows) + '</p><div class="row">' +
     item.accountIds.map(id => {
@@ -62,8 +66,10 @@ export function connections() {
   return sectionHead('monitor', t('ai.connections'), null, '', '', null, 'g-ai') + S.usage.tools.map((tool, i) => {
     const sources = S.usage.sources.filter(s => s.adapter === tool.adapter);
     const code = tool.installed === false ? 'not_installed' : null;
-    const action = sources.length ? sources.map(sourceControls).join('') : code ? h(failure(tool.adapter, code)) :
-      '<button class="btn sm" id="connect-' + i + '" data-act="usage-connect" data-v="' + h(tool.adapter) + '">' + h(t('ai.connect')) + '</button>';
+    // One computer can hold several Codex logins, each in its own folder: the button stays while one of them is not linked.
+    const another = !code && tool.adapter === 'codex' && tool.candidates?.some(c => !c.linked);
+    const action = sources.map(sourceControls).join('') + (sources.length && !another ? '' : code ? h(failure(tool.adapter, code)) :
+      '<button class="btn sm" id="connect-' + i + '" data-act="usage-connect" data-v="' + h(tool.adapter) + '">' + h(t(sources.length ? 'ai.connect_more' : 'ai.connect')) + '</button>');
     const logo = tool.adapter === 'codex' ? 'openai' : tool.adapter === 'claude-code' ? 'claude' : String(tool.adapter);
     return '<div class="ai-tool"><b>' + logoImg(logo) + h(toolName(tool.adapter)) + '</b><div>' + action + '</div></div>';
   }).join('');
@@ -169,10 +175,11 @@ function addAccount(adapter, handle) {
   if (!commit(ops, null, { quiet: true })) throw new Error(t('ai.bad_name'));
   return id;
 }
+const freeHomes = tool => (tool.candidates || []).filter(c => !c.linked);
 export function consent(tool) {
   const name = toolName(tool.adapter);
   const net = typeof tool.network === 'boolean' ? t(tool.network ? 'ai.online' : 'ai.local', { tool: name }) : tool.network;
-  const homes = tool.candidates || [];
+  const homes = freeHomes(tool);
   return '<p>' + h(t('ai.explain', { tool: name })) + '</p><p><b>' + h(t('ai.network')) + '</b> ' + h(net) +
     '</p><p><b>' + h(t('ai.writes')) + '</b> ' + h(tool.writes) + '</p><p>' + h(t('ai.interval')) + '</p>' +
     (homes.length > 1 ? '<label>' + h(t('ai.home')) + '<select name="home" required><option value="">' + h(t('ai.choose')) + '</option>' +
@@ -269,7 +276,7 @@ async function lineDialog(trigger, source, remove = false, existing) {
 function connect(trigger, tool) {
   const dialog = openDialog(trigger, 'ai-dialog'), adapter = tool.adapter, claude = adapter === 'claude-code';
   step(dialog, stepTitle(adapter, 1), consent(tool), 'ai.connect', async fields => {
-    const candidate = fields.home?.value ?? tool.candidates?.[0]?.id ?? null;
+    const candidate = fields.home?.value ?? freeHomes(tool)[0]?.id ?? null;
     const preview = await usagePost('preview', { adapter, candidate }, adapter);
     if (!preview.previewId) throw new Error(failure(adapter, 'malformed'));
     const { account, nickname } = step(dialog, stepTitle(adapter, 2), previewBody(adapter, preview), 'ai.connect', async () => {

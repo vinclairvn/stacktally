@@ -40,8 +40,8 @@ export function detectDelimiter(text) {
 
 // ---------- guessing ----------
 function cellsOf(row) { return row.map(function (x) { return String(x == null ? '' : x).trim(); }); }
-function isDateCell(s) { return DATE_RE.test(s); }
-function isNumCell(s) { return NUM_RE.test(s) && !DATE_RE.test(s); }
+export function isDateCell(s) { return DATE_RE.test(s); }
+export function isNumCell(s) { return NUM_RE.test(s) && !DATE_RE.test(s); }
 // 1 when the first row is a header: no cell looks like a date or an amount, or two cells carry a known column name ("Ref2" alone reads as a currency and a number)
 export function detectHeader(rows) {
   if (!rows.length) return 0;
@@ -235,7 +235,8 @@ export function dryRun(db, text, profile, opt) {
     if (r.reason === 'income' || (two && row && !(dc != null && filled(row[dc])) && filled(row[cc]) && isDateCell(String(row[profile.cols.date] || '')))) { income++; held.reason = 'income'; } else unreadable++;
   });
   var skipped = res.skippedReasons.length;
-  return { reasons, ops: res.ops, total: total, nNew: res.ops.length, nDup: Math.max(0, total - skipped - res.ops.length), skipped: skipped, income: income, unreadable: unreadable, otherProfile: otherProfile, currencyMismatch: currencyMismatch, otherCard: other, sign: res.sign };
+  const lines = res.lines.map(n => lineNumbers[n - skip - 1] || n);
+  return { reasons, lines, ops: res.ops, total: total, nNew: res.ops.length, nDup: Math.max(0, total - skipped - res.ops.length), skipped: skipped, income: income, unreadable: unreadable, otherProfile: otherProfile, currencyMismatch: currencyMismatch, otherCard: other, sign: res.sign };
 }
 
 // ops -> batches of at most maxOps operations and about maxBytes of JSON each (the server refuses a request over 5 MB)
@@ -272,10 +273,11 @@ export async function matchingLayout(profiles, rows, delimiter) {
 }
 
 // A single high score must include the merchant or plan name. Card, amount and date alone can coincide.
-export function reviewRows(db, ops, choices) {
+// lines: where each op stands in the file. A choice belongs to that line: the import key changes with the card, the layout name and the columns.
+export function reviewRows(db, ops, choices, lines) {
   const prep = core.matchPrep(db);
   return ops.map((op, index) => {
-    const tx = op.set, key = tx.importKey;
+    const tx = op.set, key = lines ? lines[index] : tx.importKey;
     const candidates = tx.type === 'charge' ? core.matchCandidates(db, tx, prep) : [];
     return reviewChoice({ op, index, tx, key, candidates }, choices.get(key));
   });

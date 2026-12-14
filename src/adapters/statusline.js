@@ -115,9 +115,10 @@ function edit({ configFile, command, dry = false, digest }, action) {
   if (digest !== key) fail('config_changed');
   if (stat) {
     writePrivateFile(configFile + '.stacktally-' + randomUUID(), text, { exclusive: true });
-    if (fs.readFileSync(configFile, 'utf8') !== text) fail('config_changed');
   }
-  writePrivateFile(configFile, next, { exclusive: !stat });
+  // Claude Code takes no lock, and preparing a private file can take a while. Look again right before the swap, so a save made meanwhile stays.
+  const same = () => { if (fs.readFileSync(configFile, 'utf8') !== text) fail('config_changed'); };
+  writePrivateFile(configFile, next, stat ? { before: same } : { exclusive: true });
   return { action, before, after };
 }
 

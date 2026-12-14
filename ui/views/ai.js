@@ -62,7 +62,7 @@ function kind(r) {
 }
 const CARD_ORDER = ['ready', 'low', 'old', 'limit', 'unknown', 'blank'];
 function accountCard(r, pick, title, full) {
-  const { a, u } = r, lead = r === pick, k = kind(r), blank = k === 'blank', typed = !u.source || u.source === 'manual';
+  const { a, u } = r, lead = r === pick, k = kind(r), blank = k === 'blank';
   const logo = a.platform === 'claude' ? logoImg('claude', 'lg') : provTile(a.providerId, a.platform).replace('class="logo', 'class="logo lg');
   const chip = blank ? statusChip('', h(tr('ai.blank'))) : lead ? statusChip(k === 'low' ? 'amber' : 'green', h(tr('ai.now'))) :
     k === 'ready' ? statusChip('green', h(tr('ai.ok'))) : k === 'old' ? statusChip('', h(tr('ai.old'))) : r.chip;
@@ -74,7 +74,9 @@ function accountCard(r, pick, title, full) {
   const level = blank ? '<button class="btn" data-act="new-obs" data-v="' + h(a.id) + '">' + ic('pen') + h(tr('ai.enter')) + '</button>' :
     '<div class="ai-level">' + (w?.value == null ? '' : '<div class="ai-left">' + h(tr('ai.remains')) + ' <b class="num">' + percent(w) + '%</b></div>' + usageBar(w)) +
       refill(w) + others + '</div>';
-  const label = tr(typed ? 'ai.typed' : 'ai.read_by', { tool: toolName(u.source), ago: ago(Math.min(...[w, ...more].map(x => x?.observedAt ?? u.observedAt))) }); // the oldest number on the card sets its age
+  // The oldest number on the card sets its age, and the source named beside that age is the one that gave this number.
+  const oldest = [w, ...more].filter(Boolean).sort((x, y) => x.observedAt - y.observedAt)[0] || u;
+  const label = tr(!oldest.source || oldest.source === 'manual' ? 'ai.typed' : 'ai.read_by', { tool: toolName(oldest.source), ago: ago(oldest.observedAt) });
   const foot = blank ? '' : '<div class="foot"><small class="muted" title="' + h(label) + '">' + h(label) + '</small><button class="ib" data-act="new-obs" data-v="' + h(a.id) +
     '" title="' + h(tr('ai.enter')) + '" aria-label="' + h(tr('ai.enter')) + '">' + ic('pen') + '</button></div>';
   return '<article class="cl ai-card' + (lead ? ' lead' + (full ? ' full' : '') : '') + '" data-st="' + (k === 'limit' ? 'limited' : k) + '" aria-label="' + h(lead ? title : r.name) + '" data-open="accounts:' + h(a.id) + '">' +

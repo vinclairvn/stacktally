@@ -40,6 +40,22 @@ test('preserve failing command bytes and exit before callbacks, including reject
   assert.equal(calls, 1);
 });
 
+test('a stdin that stays open does not hold the output back', async () => {
+  const file = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));
+  const stream = new Readable({ read() {} });
+  let calls = 0;
+  stream.push(input);
+  const started = Date.now();
+  const result = await runStatusLine({ input: stream, command: '"' + process.execPath + '" "' + file + '" status', onReading() { calls++; } });
+  const { pid } = JSON.parse(result.stdout);
+  process.kill(pid);
+  assert.equal(result.exitCode, 0);
+  assert.ok(Date.now() - started < 12000);
+  assert.equal(stream.destroyed, true);
+  await setImmediate();
+  assert.equal(calls, 0);
+});
+
 test('F7 stream large inputs to the command but cap collection', async () => {
   const file = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));
   const command = '"' + process.execPath + '" "' + file + '" count';

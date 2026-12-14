@@ -480,6 +480,7 @@ export default {
   'ai.disconnect': 'Ngắt kết nối',
   'ai.connections': 'Kết nối',
   'ai.connect': 'Kết nối',
+  'ai.connect_more': 'Kết nối thêm',
   'ai.load_error': 'Chưa tải được danh sách kết nối. Bạn hãy bấm Làm mới để thử lại.',
   'ai.error.conflict': 'Dữ liệu đã thay đổi. Bạn hãy bấm Làm mới rồi thử lại.',
   'ai.choose': 'Bạn hãy chọn',

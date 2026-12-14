@@ -154,8 +154,53 @@ test('retention keeps recent samples, the last per older day and all manual reco
   const archive = [reading(start, [win(30, 10080)]), reading(start + hour, [win(20)])];
   const later = start + 20 * core.DAY;
   const compacted = apply(fixture(), archive, later);
-  assert.equal(compacted.usageObs.length, 1);
+  assert.equal(compacted.usageObs.length, 2, 'the weekly number is in no later reading, so it stays');
+  assert.deepEqual(status(compacted, later).windows.map(w => [w.key, w.value]).sort(), [['5h', 20], ['week', 30]]);
   assert.deepEqual(plan(compacted, archive, later).ops, []);
+  const whole = apply(fixture(), [archive[0], reading(start + hour, [win(20), win(31, 10080)])], later);
+  assert.equal(whole.usageObs.length, 1);
+});
+
+test('an unchanged short window is stored again once the old reading is no longer current', () => {
+  const r = at => reading(at, [win(40, 300, null)]);
+  let db = apply(fixture(), [r(start)]);
+  assert.equal(plan(db, [r(start + 4 * hour)], start + 4 * hour).ops.length, 0);
+  const now = start + 5.25 * hour;
+  db = apply(db, [r(now)], now);
+  assert.equal(status(db, now).stale, undefined);
+  db.settings.usageStaleHours = 1;
+  const week = at => reading(at, [win(40, 10080, null)]);
+  db = apply(db, [week(now)], now);
+  assert.equal(plan(db, [week(now + 2 * hour)], now + 2 * hour).ops.length, 1);
+});
+
+test('typed entries of older versions keep any source text', () => {
+  for (const label of ['screenshot', 'codex']) {
+    const db = fixture();
+    db.usageObs.push({ id: 'uo_old', accountId: 'acct_0', observedAt: iso(start), weekPct: 40, resetWeekday: 6, source: label });
+    assert.deepEqual(core.validate(db).errors, [], label);
+    assert.equal(status(db).source, 'manual');
+    assert.equal(core.applyOps(db, [{ op: 'setting', key: 'lang', value: 'vi' }], 'ui').db.usageObs[0].source, label);
+  }
+  assert.equal(plan(fixture(), [reading(start, [win(5)], { adapter: 'screenshot' })]).outcomes[0].code, 'invalid');
+});
+
+test('one limit reminder while the reset drifts in small steps, and the weekly reset of every model is announced', () => {
+  const now = start + 3 * hour, end = start + 7 * core.DAY, db = fixture();
+  const key = (at) => core.dueReminders(db, at).filter(e => e.kind === 'usage_limit').map(e => e.key);
+  const seen = new Set();
+  [91, 96, 100].forEach((value, i) => {
+    db.usageObs.push({ id: 'uo_' + i, accountId: 'acct_0', observedAt: iso(start + i * hour), source: 'codex', allowed: true, windows: [win(value, 10080, end + i * 90000)] });
+    key(now).forEach(k => seen.add(k));
+  });
+  assert.equal(seen.size, 1);
+  db.usageObs.push({ id: 'uo_next', accountId: 'acct_0', observedAt: iso(end + hour), source: 'codex', allowed: true, windows: [win(95, 10080, end + 7 * core.DAY)] });
+  key(end + 2 * hour).forEach(k => seen.add(k));
+  assert.equal(seen.size, 2, 'a new cycle is a new reminder');
+  const other = fixture();
+  other.usageObs.push({ id: 'uo_x', accountId: 'acct_0', observedAt: iso(start), source: 'codex', allowed: true,
+    windows: [{ ...win(30, 10080, start + hour), key: 'extra:week' }, win(30, 300, start + 2 * hour)] });
+  assert.deepEqual(core.dueReminders(other, now).map(e => e.at), [start + hour]);
 });
 
 test('a window without a length is kept', () => {

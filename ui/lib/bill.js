@@ -1,4 +1,4 @@
-import { decodeBuffer, detectDelimiter, fold } from './csvmap.js';
+import { decodeBuffer, detectDelimiter, fold, isDateCell, isNumCell } from './csvmap.js';
 
 // Only raster signatures can produce an image URL. Never parse markup into a DOM.
 export function identifyInput(buffer) {
@@ -24,7 +24,7 @@ export function identifyInput(buffer) {
     const sample = text.slice(0, 65536);
     const rows = core.parseCSV(sample, detectDelimiter(sample));
     if (rows[0]?.length > 1 && (rows.slice(1).some(r => r.length === rows[0].length) ||
-        rows[0].some(v => /^\d{4}-\d\d-\d\d$/.test(v.trim())))) return { kind: 'csv', text };
+        (rows[0].some(isDateCell) && rows[0].some(isNumCell)))) return { kind: 'csv', text };
   }
   return { kind: 'text', text };
 }

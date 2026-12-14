@@ -21,7 +21,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Fixed
 - Card numbers are masked whatever number stands beside them and however their groups are spaced. A statement imported before masking adds nothing when it is imported again.
 - A status line installation interrupted after Claude Code's settings were written can still be removed.
-- A card that mixes readings of different ages shows the age of the oldest one.
+- A card that mixes readings of different ages shows the age of the oldest one and where that one came from.
+- Workspaces whose typed usage entries carry another source label, such as "screenshot", can be saved again.
+- Bank imports: when two layouts describe one charge, rows with the same bank reference are matched first, whatever their order. The same reference in another currency is held back instead of added twice. A row you unticked stays unticked when you choose a card or another layout.
+- Two merchants that share their first two words are no longer taken for one when a plan is proposed.
+- `stacktally usage link codex` shows the login it found and asks before saving the link (`--yes` skips the question). A flag without its value is refused.
+- A second Codex login can be linked in the browser. Accounts whose emails start the same way show the whole address.
+- A Claude Code settings file saved by another program right before stacktally's change is kept. An interrupted removal of the status line is recognised, and a link saved before a later step failed keeps working.
+- A status line command that leaves a background job running no longer waits for the timeout on Linux and macOS.
+- The last weekly number is kept when later readings leave it out, unchanged short windows stay current, weekly resets of every model are announced, and a small drift of the reset time no longer repeats a reminder.
 - Refunds linked to both a charge and an invoice reduce spending once. Bank imports distinguish purchases on different selected cards and mask card-like digits in references, filenames and import keys.
 - Opening AI accounts no longer runs version checks. Status line changes require a local link and a single-use preview ID. The wrapper streams input to your command and skips collection above 256 KiB or while disconnected or paused.
 - Restored and imported sources start paused. Reconnect when an unidentified login gains an identity.

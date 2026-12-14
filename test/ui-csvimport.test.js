@@ -390,3 +390,27 @@ test('F10 a saved layout follows the selected card even with shared last four di
     act('close');
   }
 });
+
+test('an unticked row stays out when the card, the layout name or the layout changes', async () => {
+  load(); C.csvAct('csv-open'); await pick('us.csv', US); set('currency', 'USD');
+  const out = () => S.csvi.review.filter(r => !r.selected).map(r => r.tx.merchant);
+  C.csvField({ type: 'change', target: { dataset: { csv: 'row', index: '1' }, checked: false } });
+  assert.deepEqual(out(), ['NORTHWIND COFFEE']);
+  set('card', 'pm_demo');
+  assert.deepEqual(out(), ['NORTHWIND COFFEE']);
+  set('profName', 'Another name');
+  assert.deepEqual(out(), ['NORTHWIND COFFEE']);
+  set('profile', ''); set('currency', 'USD');
+  assert.deepEqual(out(), ['NORTHWIND COFFEE']);
+  set('sign', 'debit-positive');
+  assert.deepEqual(out(), ['NORTHWIND COFFEE']);
+  S.modal = null; S.csvi = null;
+});
+
+test('a file of one row is read as a table when it holds a date and an amount', async () => {
+  const { identifyInput } = await import('../ui/lib/bill.js');
+  const kind = text => identifyInput(Buffer.from(text)).kind;
+  assert.equal(kind('31/12/2026,SHOP,20'), 'csv');
+  assert.equal(kind('2026-12-31,SHOP,20'), 'csv');
+  assert.equal(kind('Your plan renews, on 31/12/2026, thank you'), 'text');
+});

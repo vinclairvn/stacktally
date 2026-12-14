@@ -17,16 +17,19 @@ export function shelf(groups) {
   return lists.flat().filter(x => keep.has(x));
 }
 export function emptyPlans(groups) {
+  // A group of the person's own has no services of its own: the common ones are offered, and the plan goes into that group.
+  const own = groups.length === 1 && /^grp_/.test(groups[0]) ? ' data-g="' + h(groups[0]) + '"' : '';
   const tiles = shelf(groups).map(x => {
     const name = x.name || t(x.nameKey);
-    return '<button type="button" class="es-tile" data-act="new-tpl" data-v="' + h(x.id) + '">' + logoImg(x.logo || name) + '<span class="tw"><b>' + h(name) + '</b><small>' + h(tplPrice(x)) + '</small></span>' + ic('plus') + '</button>';
+    return '<button type="button" class="es-tile" data-act="new-tpl" data-v="' + h(x.id) + '"' + own + '>' + logoImg(x.logo || name) + '<span class="tw"><b>' + h(name) + '</b><small>' + h(tplPrice(x)) + '</small></span>' + ic('plus') + '</button>';
   }).join('');
   return g3(blk(2, sectionHead('subs', t('emp.plans_h')) + '<p class="es-sub">' + h(t('emp.plans_d')) + '</p><div class="es-shelf">' + tiles + '</div>', 'hero es') +
     blk(1, ill('empty') + '<div class="es-side"><b>' + h(t('emp.many_h')) + '</b><p>' + h(t('emp.many_d')) + '</p><button type="button" class="btn" data-act="csv-open">' + ic('doc') + h(t('led.import')) + '</button></div>', 'flat es-pic'), 'stretch');
 }
-export function emptyDomains() {
+// draft: what was typed so far, kept in S.domDraft so that a reload of the data behind the page does not empty the boxes
+export function emptyDomains(draft = {}) {
   return g3(blk(2, sectionHead('globe', t('emp.dom_h'), null, '', null, null, 'domain') + '<p class="es-sub">' + h(t('emp.dom_d')) + '</p><form id="domfirst" class="es-form"><label>' + h(t('emp.dom_name')) +
-    '<input name="name" type="text" maxlength="253" placeholder="example.com" autocomplete="off" autocapitalize="none" spellcheck="false"></label><label>' + h(t('f.expiresAt')) + '<input name="expiresAt" type="date"></label>' +
+    '<input name="name" type="text" maxlength="253" placeholder="example.com" value="' + h(draft.name || '') + '" autocomplete="off" autocapitalize="none" spellcheck="false"></label><label>' + h(t('f.expiresAt')) + '<input name="expiresAt" type="date" value="' + h(draft.expiresAt || '') + '"></label>' +
     '<div class="es-go"><button class="btn pri">' + ic('plus') + h(t('dom.add_domain')) + '</button><small>' + h(t('emp.dom_next')) + '</small></div></form>', 'hero es') +
     blk(1, ill('empty-domains'), 'flat es-pic'), 'stretch es-dom');
 }

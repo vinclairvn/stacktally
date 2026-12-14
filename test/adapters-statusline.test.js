@@ -83,6 +83,20 @@ test('add and remove just the missing entry, including BOM, CRLF, LF and empty o
   }
 });
 
+test('settings saved by another program just before the swap are kept', t => {
+  const opts = settings(t), text = JSON.stringify({ statusLine: { command: 'echo mine' } }), theirs = JSON.stringify({ theme: 'dark' });
+  fs.writeFileSync(opts.configFile, text);
+  const ready = reviewed(opts), close = fs.closeSync;
+  t.mock.method(fs, 'closeSync', fd => {
+    close(fd);
+    // the new text is written and closed; only the swap is left
+    if (fs.readdirSync(opts.home, { recursive: true }).some(f => /export$|\.tmp$/.test(f) && fs.statSync(path.join(opts.home, f)).size > text.length)) fs.writeFileSync(opts.configFile, theirs);
+  });
+  assert.throws(() => installStatusLine(ready), { code: 'config_changed' });
+  t.mock.restoreAll();
+  assert.equal(fs.readFileSync(opts.configFile, 'utf8'), theirs);
+});
+
 test('refuse stale creation, invalid entries and removal of user-added fields', t => {
   const opts = settings(t), { configFile } = opts;
   const first = previewStatusLine(opts);

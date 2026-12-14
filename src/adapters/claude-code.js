@@ -8,7 +8,7 @@ export const capabilities = {
 };
 export const detect = opts => probe('claude', [2, 1, 337], opts);
 
-const limit = 256 * 1024;
+const limit = 256 * 1024, drainTime = 1000;
 const malformed = { ok: false, code: 'malformed' };
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 
@@ -51,7 +51,11 @@ export async function runStatusLine({ input, command, onReading }) {
     });
     const result = await runCommand(command, stream);
     stream.resume(); // the command may have exited without reading stdin
-    await drained;
+    // The command is done. Whoever left stdin open does not hold its output back; that reading is dropped.
+    let late;
+    await Promise.race([drained, new Promise(resolve => { late = setTimeout(() => { size = Infinity; resolve(); }, drainTime); })]);
+    clearTimeout(late);
+    if (size === Infinity) stream.destroy();
     input = size <= limit ? bytes.subarray(0, size) : null;
     return output(result, input, onReading);
   }

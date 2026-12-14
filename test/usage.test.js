@@ -180,7 +180,9 @@ test('server shutdown interrupts a hanging collector before the adapter timeout'
   const { source } = (await call('/link', { previewId, accountId: accounts[0], baseRev: 1 })).data;
   options.tools.codex = tool('hang');
   const job = call('/refresh', { source });
-  await new Promise(resolve => setTimeout(resolve, 500));
+  const mark = path.join(options.codexHome, 'started');
+  for (let i = 0; i < 400 && !fs.existsSync(mark); i++) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(fs.existsSync(mark), 'the collector is running');
   const start = Date.now();
   const closed = new Promise(resolve => server.once('close', resolve));
   assert.equal((await requestControl(dir, '/api/shutdown', {})).status, 200);
@@ -216,6 +218,12 @@ test('status line preserves output and exit with no workspace or a held lock, in
   try { assert.deepEqual(await wrapper(dir, env, source, input), expected); }
   finally { releaseLock(lock, token); }
   const inbox = path.join(state, 'usage-inbox', source + '.json');
+  fs.unlinkSync(inbox);
+  const sideLock = path.join(state, 'usage.json.lock'), side = acquireLock(sideLock);
+  try { assert.deepEqual(await wrapper(dir, env, source, input), expected); }
+  finally { releaseLock(sideLock, side); }
+  assert.equal(fs.existsSync(inbox), false);
+  assert.deepEqual(await wrapper(dir, env, source, input), expected);
   const original = fs.readFileSync(inbox, 'utf8');
   assert.doesNotMatch(original, /session_id|ignored/);
   const svc = usageService(dir, options);
@@ -334,6 +342,53 @@ test('a failure right after Claude settings are written keeps the link able to t
   await edit('remove', back.previewId);
   assert.equal(fs.readFileSync(configFile, 'utf8'), original);
   assert.equal((await svc.status()).sources[0].statusLineInstalled, false);
+});
+
+test('a removal or a link interrupted halfway is recognised afterwards', async t => {
+  const { dir, options, configFile, state, db } = workspace(t);
+  const original = JSON.stringify({ statusLine: { command: 'echo synthetic' } }), sidecar = path.join(state, 'usage.json');
+  fs.writeFileSync(configFile, original);
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  const rename = fs.renameSync;
+  const failWhen = when => t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === sidecar && when()) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+    return rename(from, to);
+  });
+  // the database holds the link, the last write beside it fails
+  const { previewId } = await svc.preview('claude-code', null);
+  failWhen(() => db().settings.sources?.length);
+  assert.throws(() => svc.link(previewId, accounts[0], 1), { code: 'ENOSPC' });
+  t.mock.restoreAll();
+  const [{ id: source, code }] = (await svc.status()).sources;
+  assert.equal(code, 'waiting');
+  const edit = (action, previewId, expect) => svc.request('statusline', { action, source, confirm: 'install', previewId, expect });
+  await edit('install', (await edit('preview')).previewId);
+  const last = await edit('preview');
+  await assert.rejects(edit('preview', undefined, 'install'), { code: 'invalid_command' });
+  failWhen(() => fs.readFileSync(configFile, 'utf8') === original);
+  await assert.rejects(edit('remove', last.previewId), { code: 'ENOSPC' });
+  t.mock.restoreAll();
+  assert.equal(fs.readFileSync(configFile, 'utf8'), original);
+  assert.equal((await svc.status()).sources[0].statusLineInstalled, false);
+  assert.equal((await edit('preview')).action, 'install');
+});
+
+test('linking Codex from the command line needs a yes, and a flag needs its value', async t => {
+  const { dir, options, run, db, state } = workspace(t);
+  const server = createServer(dir, { usage: options });
+  await server.start(0);
+  t.after(async () => { if (server.listening) await close(server); });
+  await assert.rejects(run('link', 'codex', accounts[0]), e => e.stdout.includes('need_confirm') && e.stderr.includes('fake@example.invalid') && e.stderr.includes('week 90%'));
+  assert.equal(db().settings.sources, undefined);
+  const { source } = await run('link', 'codex', accounts[0], '--yes');
+  assert.equal(db().settings.sources[0].id, source);
+  assert.deepEqual((await requestControl(dir, '/api/usage')).data.tools[0].candidates.map(c => c.linked), [true, false]);
+  await assert.rejects(run('refresh', '--source'), e => e.stdout.includes('missing_value'));
+  await close(server);
+  fs.copyFileSync(path.join(dir, 'data', 'stacktally.json'), path.join(dir, 'data', 'acc.json'));
+  await assert.rejects(run('unlink', source), e => /acc\.json/.test(e.stderr));
+  assert.equal(db().settings.sources.length, 1);
 });
 
 test('status line checks the linked source and sidecar lock before editing, and survives a restart', async t => {

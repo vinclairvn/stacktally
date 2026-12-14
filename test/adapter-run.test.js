@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resolveTool, run, runCommand } from '../src/adapters/run.js';
@@ -39,7 +39,9 @@ test('resolve only a recognized npm shim target', { skip: process.platform !== '
 });
 
 const file = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));
-const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// On Linux a program that has ended keeps its number until its parent asks about it; state Z is such an ended program.
+const ended = pid => process.platform === 'linux' && /\) Z /.test(readFileSync('/proc/' + pid + '/stat', 'utf8'));
+const alive = pid => { try { process.kill(pid, 0); return !ended(pid); } catch { return false; } };
 
 test('a running program ends together with what it started', async () => {
   const tool = { file: process.execPath, args: [file, 'tree'] };
@@ -52,10 +54,21 @@ test('a running program ends together with what it started', async () => {
 test("the user's own status line keeps its environment, folder and background work", async t => {
   process.env.STACKTALLY_TEST_PRIVATE = 'kept';
   t.after(() => { delete process.env.STACKTALLY_TEST_PRIVATE; });
-  const result = await runCommand('"' + process.execPath + '" "' + file + '" status', '');
+  const q = process.platform === 'win32' ? '"' : "'"; // sh reads $ inside double quotes
+  const result = await runCommand(q + process.execPath + q + ' ' + q + file + q + ' status', '');
   const seen = JSON.parse(result.stdout.toString());
   t.after(() => { try { process.kill(seen.pid, 'SIGKILL'); } catch { /* already gone */ } });
   assert.equal(seen.value, 'kept');
   assert.equal(seen.cwd, process.cwd());
   assert.equal(alive(seen.pid), true);
+});
+
+test('a background job that keeps the output open does not hold the status line back', { skip: process.platform === 'win32' }, async () => {
+  const started = Date.now();
+  const result = await runCommand('sleep 20 & echo $!; exit 3', '');
+  const pid = Number(result.stdout.toString());
+  assert.ok(Date.now() - started < 5000);
+  assert.equal(result.exitCode, 3);
+  assert.equal(alive(pid), true, 'the job itself goes on');
+  process.kill(pid, 'SIGKILL');
 });

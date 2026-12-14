@@ -24,11 +24,11 @@ var core = (function () {
     domains:        { prefix: 'dom', req: ['name'], refs: { registrarAccountId: 'accounts', registrarId: 'providers', subscriptionId: 'subscriptions', paymentMethodId: 'paymentMethods', projectId: 'projects' }, enums: { status: ['active', 'expired', 'transferring', 'parked', 'closed', 'unknown'] } },
     websites:       { prefix: 'web', req: ['name'], refs: { domainId: 'domains', hostingId: 'hostings', projectId: 'projects' }, enums: { status: ['active', 'building', 'paused', 'closed', 'unknown'] } },
     hostings:       { prefix: 'host', req: ['providerId', 'name'], refs: { providerId: 'providers', accountId: 'accounts', subscriptionId: 'subscriptions' } },
-    usageObs:       { prefix: 'uo', req: ['accountId', 'observedAt'], refs: { accountId: 'accounts' },
-                      enums: { source: ['codex', 'claude-code', 'manual'] }, bools: ['allowed'] },
+    usageObs:       { prefix: 'uo', req: ['accountId', 'observedAt'], refs: { accountId: 'accounts' }, bools: ['allowed'] }, // source: 'codex' and 'claude-code' are readings a program stored; any other text is a note on a typed one
     evidence:       { prefix: 'ev', req: ['type'], enums: { type: ['screenshot', 'invoice', 'csv', 'chat', 'manual', 'email'] } },
     audit:          { prefix: 'au', req: ['at', 'op'] }
   };
+  var ADAPTERS = ['codex', 'claude-code', 'manual']; // where a reading can come from
   // Settings with a fixed set of values. Other settings are free-form. lang = language of the CLI and server text (unset = STACKTALLY_LANG, then en).
   var CURRENCY_RE = /^[A-Z]{3}$/;
   // reportCurrency = ISO 4217 code every report number is in (unset: see reportCurrencyOf).
@@ -471,7 +471,7 @@ var core = (function () {
     var ids = new Set(), pairs = new Set();
     return Array.isArray(sources) && sources.every(function (s) {
       if (!onlyKeys(s, ['id', 'adapter', 'accountId', 'identity', 'on', 'linkedAt']) ||
-          !opaque(s.id) || ids.has(s.id) || !SPEC.usageObs.enums.source.includes(s.adapter) ||
+          !opaque(s.id) || ids.has(s.id) || !ADAPTERS.includes(s.adapter) ||
           !opaque(s.accountId) || !Object.hasOwn(accounts, s.accountId) || typeof s.on !== 'boolean' ||
           (s.on && accounts[s.accountId].status === 'closed') || !utc(s.linkedAt) ||
           !(s.identity === null || opaque(s.identity))) return false;
@@ -496,7 +496,9 @@ var core = (function () {
       return (length === null || Number.isSafeInteger(length)) && (w.minutes === null || w.minutes === length);
     });
   }
-  function programObs(o) { return o.source === 'codex' || o.source === 'claude-code'; }
+  // A typed weekly entry of an older version may carry any source text, even a program's name: only the fields tell the two apart.
+  function programObs(o) { return (o.source === 'codex' || o.source === 'claude-code') && (o.windows !== undefined || o.allowed !== undefined); }
+  function obsSource(o) { return programObs(o) ? o.source : 'manual'; }
   function validUsage(o) {
     if (o.windows !== undefined && (!validWindows(o.windows) || !utc(o.observedAt))) return false;
     return !programObs(o) || (Array.isArray(o.windows) && (o.windows.length || typeof o.allowed === 'boolean') &&
@@ -712,7 +714,7 @@ var core = (function () {
   }
   function validReading(r, now) {
     return onlyKeys(r, ['v', 'kind', 'adapter', 'identity', 'observedAt', 'windows', 'allowed']) &&
-      r.v === 1 && r.kind === 'usage' && SPEC.usageObs.enums.source.includes(r.adapter) &&
+      r.v === 1 && r.kind === 'usage' && ADAPTERS.includes(r.adapter) &&
       (r.identity === null || opaque(r.identity)) && utc(r.observedAt) && parseT(r.observedAt) <= now + 300000 &&
       (r.allowed === null || typeof r.allowed === 'boolean') && validWindows(r.windows) &&
       (r.windows.length > 0 || r.allowed !== null) && !scanSecrets(r, '$', []).length;
@@ -739,6 +741,11 @@ var core = (function () {
     db.usageObs.forEach(add);
     return { current, add, get latest() { return latest; } };
   }
+  // How long a reading of this window counts as current.
+  function freshFor(w, settings) {
+    var minutes = windowMinutes(w);
+    return minutes && minutes < 1440 ? minutes * 60000 : (settings.usageStaleHours ?? 24) * 3600000;
+  }
   function compareUsage(history, r, settings) {
     var at = parseT(r.observedAt), last = history.latest, fresh = false, older = false;
     if (!last) return 'new';
@@ -757,17 +764,27 @@ var core = (function () {
       fresh = true;
       if (different || (reset === null) !== (before === null) || Math.abs(reset - before) > 120000 ||
           Math.abs(p.value - w.value) >= 5 || usageLevel(settings, p.value) !== usageLevel(settings, w.value) ||
-          at - prev.at >= DAY / 4 || prev.o.source !== r.adapter) changed = true;
+          at - prev.at >= Math.min(DAY / 4, freshFor(w, settings)) || prev.o.source !== r.adapter) changed = true;
     }
     if (changed) return 'newer';
     return (older && !fresh) || (!r.windows.length && at < last.at) ? 'stale' : 'duplicate';
   }
-  var USAGE_FULL_DAYS = 3; // every program reading is kept this long, then the last one per account and day
+  var USAGE_FULL_DAYS = 3; // every program reading is kept this long, then the last one per account and day, and the last one of each window
   function usageDay(at, settings) {
     return Math.floor((at + (settings.tzOffsetMin ?? 420) * 60000) / DAY);
   }
   function pruneUsage(records, now, settings, ops) {
-    var daily = new Map();
+    var daily = new Map(), last = new Map();
+    records.forEach(function (o) {
+      if (!programObs(o) || o._meta?.status === 'superseded') return;
+      var at = parseT(o.observedAt);
+      (o.windows || []).forEach(function (w) {
+        var key = o.accountId + ' ' + w.key, prev = last.get(key);
+        if (!prev || at > prev.at) last.set(key, { at, id: o.id });
+      });
+    });
+    // A later reading can leave a window out. The one that still holds that window's latest number stays.
+    var needed = new Set(Array.from(last.values(), function (x) { return x.id; }));
     records.forEach(function (o) {
       if (!programObs(o)) return;
       var at = parseT(o.observedAt), age = now - at;
@@ -777,6 +794,7 @@ var core = (function () {
         if (!prev || prev.at < at) daily.set(key, { at, id: o.id });
         if (!prev) return;
         if (prev.at < at) o = prev;
+        if (needed.has(o.id)) return;
       }
       ops.push({ op: 'delete', c: 'usageObs', id: o.id });
     });
@@ -861,14 +879,13 @@ var core = (function () {
   // state: ready | low | limit | unknown. detail keeps the finer cause: no_data | no_pct | ready | low | limited | likely_reset.
   // pct = percent used in the current window, resetAt = next reset (ms), observedAt = when the reading was taken (ms).
   function usageStatus(db, accountId, nowMs) {
-    var history = usageHistory(db, accountId), last = history.latest, staleMs = (db.settings.usageStaleHours ?? 24) * 3600000;
+    var history = usageHistory(db, accountId), last = history.latest;
     var rank = { likely_reset: 0, unknown: 1, ready: 2, low: 3, limit: 4 };
-    var windows = Array.from(history.current.values(), function ({ w, at }) {
+    var windows = Array.from(history.current.values(), function ({ o, w, at }) {
       var resetsAt = parseT(w.resetsAt), expired = resetsAt != null && nowMs >= resetsAt;
       var state = expired ? 'likely_reset' : usageLevel(db.settings, w.value);
-      var window = { key: w.key, value: w.value, resetsAt, observedAt: at, state, expected: expired };
-      var minutes = windowMinutes(w);
-      if (nowMs - at > (minutes && minutes < 1440 ? minutes * 60000 : staleMs)) window.stale = true;
+      var window = { key: w.key, value: w.value, resetsAt, observedAt: at, source: obsSource(o), state, expected: expired };
+      if (nowMs - at > freshFor(w, db.settings)) window.stale = true;
       return window;
     });
     windows.sort(function (a, b) {
@@ -882,12 +899,12 @@ var core = (function () {
     var expired = best?.state === 'likely_reset', state = denied ? 'limit' : expired || !best ? 'unknown' : best.state;
     var detail = state === 'limit' ? 'limited' : !best ? 'no_data' : expired ? 'likely_reset' : state === 'unknown' ? 'no_pct' : state;
     var result = { state, detail, obs: o, pct: expired ? null : best?.value ?? null, resetAt: best?.resetsAt ?? null,
-      estimated: !!expired, observedAt: best?.observedAt ?? last?.at ?? null, windows, source: o ? o.source || 'manual' : null };
+      estimated: !!expired, observedAt: best?.observedAt ?? last?.at ?? null, windows, source: o ? obsSource(o) : null };
     if (expired) {
       result.lastResetAt = best.resetsAt;
       result.resetAt = o.resetWeekday == null ? null : nextWeekday(nowMs, o.resetWeekday, o.resetTime);
     }
-    if (best ? best.stale : last && nowMs - last.at > staleMs) result.stale = true;
+    if (best ? best.stale : last && nowMs - last.at > (db.settings.usageStaleHours ?? 24) * 3600000) result.stale = true;
     return result;
   }
   // Kept for one release: the same answer with the Claude-era state names (no_data | no_pct | ready | low | limited | likely_reset).
@@ -1177,8 +1194,9 @@ var core = (function () {
   // Words that say nothing about which plan a bank line belongs to.
   var MATCH_STOP = { plan: 1, subscription: 1, subscr: 1, payment: 1, pay: 1, com: 1, www: 1, inc: 1, ltd: 1, llc: 1, the: 1, and: 1, for: 1, monthly: 1, yearly: 1, annual: 1, membership: 1, service: 1, services: 1, online: 1, usd: 1, vnd: 1, card: 1, purchase: 1, debit: 1 };
   function tokensOf(s) { return norm(s).split(' ').filter(function (w) { return w.length >= 3 && !MATCH_STOP[w]; }); }
-  // The steady part of a bank line's merchant text: order and store numbers change from month to month.
-  function merchantKey(s) { return tokensOf(s).filter(function (w) { return !/\d/.test(w); }).join(' '); }
+  // The steady part of a bank line's merchant text: order and store numbers change from month to month. Every word counts, so that
+  // "Example Cloud Storage" and "Example Cloud Hosting" stay two merchants.
+  function merchantWords(s) { return tokensOf(s).filter(function (w) { return !/\d/.test(w); }).join(' '); }
   // A plan that repeats on a calendar: its date n cycles from the stored next date (n = 0 is that date, negative = earlier).
   function repeats(s) { return s.cycle === 'term' ? !!s.termMonths : !!PER_YEAR[s.cycle]; }
   function cycleDate(s, nr, n) { return n === 0 ? nr : nextOf(s, nr, n); }
@@ -1197,7 +1215,7 @@ var core = (function () {
     var known = new Map();
     db.transactions.forEach(function (x) {
       if (x.cycleKey) (byKey[x.cycleKey] || (byKey[x.cycleKey] = [])).push(x);
-      var key = x.recon === 'matched' && !x.markedPaid && x.subscriptionId && merchantKey(x.merchant);
+      var key = x.recon === 'matched' && !x.markedPaid && x.subscriptionId && merchantWords(x.merchant);
       if (key) known.set(key, known.has(key) && known.get(key) !== x.subscriptionId ? null : x.subscriptionId);
     });
     return { known: known, ix: ix, cur: reportCurrencyOf(db), byKey: byKey, plans: db.subscriptions.map(function (s) {
@@ -1210,7 +1228,7 @@ var core = (function () {
   function matchCandidates(db, t, prep) {
     var P = prep || matchPrep(db), at = txnTime(t), v = txnAmountTo(db, t, P.cur).amount, out = [];
     var md = norm(t.merchant), mt = tokensOf(t.merchant), mset = {}; mt.forEach(function (w) { mset[w] = 1; });
-    var known = P.known.get(merchantKey(t.merchant));
+    var known = P.known.get(merchantWords(t.merchant));
     P.plans.forEach(function (p) {
       var s = p.s, score = 0, why = [];
       if (known === s.id) { score += 40; why.push('matched_before'); }
@@ -1426,7 +1444,7 @@ var core = (function () {
   // sign (only for a single `amount` column): 'debit-positive' (a charge is +, a negative row is a refund), 'debit-negative' (a charge is -,
   // a positive row is money coming in, so it is skipped), or 'auto' (the default): debit-negative when negative rows outnumber positive ones
   // (at least two of them), else debit-positive. With separate debit and credit columns the sign is not used.
-  // Returns { ops, skipped (line numbers), skippedReasons: [{line, reason}], sign (the one used, or null) }.
+  // Returns { ops, lines (the line each op came from), skipped (line numbers), skippedReasons: [{line, reason}], sign (the one used, or null) }.
   function csvSign(profile, amts) {
     var want = profile.sign || 'auto';
     if (want === 'debit-negative' || want === 'debit-positive') return want;
@@ -1435,21 +1453,33 @@ var core = (function () {
   }
   function csvToOps(db, text, profile, evId) {
     var skip = profile.skipRows ?? 1; // 0 = a file without a header row
-    var rows = parseCSV(text, profile.delimiter).slice(skip), ops = [], col = profile.cols, skipped = [], reasons = [];
-    var existing = new Map(), seen = {}, other = new Map();
+    var rows = parseCSV(text, profile.delimiter).slice(skip), ops = [], col = profile.cols, reasons = [];
+    var existing = new Map(), seen = {}, other = new Map(), named = new Map(); // named: the stored charges that have a bank reference, whatever their currency
     // Another layout may lack the bank reference or the card column. Only values present on both sides can tell two charges apart.
-    function content(t) { return JSON.stringify([t.txnAt, t.merchant, t.type === 'refund' ? -t.original.amount : t.original.amount, t.original.currency]); }
+    function charge(t) { return JSON.stringify([t.txnAt, t.merchant, t.type === 'refund' ? -t.original.amount : t.original.amount]); }
+    function content(t) { return charge(t) + t.original.currency; }
     function marks(t) {
       var card = /\|card:(pm_[a-z0-9_-]+|\d{4})(?:\|pm:[^|]+)?(?:\|#\d+)?$/i.exec(t.importKey);
       return [maskCardNumbers(String(t.bankRef || '')), card ? card[1] : '', t.paymentMethodId || ''];
     }
-    function takeCopy(t) {
+    function fits(a, b) { return a.every(function (v, k) { return !v || !b[k] || v === b[k]; }); }
+    // From the surest match to the loosest. Every row of the file gets its turn at one step before any row tries the next,
+    // so a row without a reference never takes the stored charge that another row names.
+    var copySteps = [
+      function (a, b) { return a.every(function (v, k) { return v === b[k]; }); },
+      function (a, b) { return !!a[0] && a[0] === b[0] && fits(a, b); },
+      fits
+    ];
+    function takeCopy(t, same) {
       var stored = other.get(content(t)) || [], own = marks(t);
-      function find(same) { return stored.findIndex(function (m) { return m.every(function (v, k) { return same(v, own[k]); }); }); }
-      var at = find(function (a, b) { return a === b; });
-      if (at < 0) at = find(function (a, b) { return !a || !b || a === b; });
+      var at = stored.findIndex(function (m) { return same(m, own); });
       if (at >= 0) stored.splice(at, 1); // each stored charge holds back one row
       return at >= 0;
+    }
+    // The same reference, day, merchant and amount in another currency is one charge read two ways, not two charges.
+    function otherCurrency(t) {
+      var own = marks(t);
+      return (named.get(charge(t)) || []).some(function (x) { return x.currency !== t.original.currency && copySteps[1](x.marks, own); });
     }
     // Keys stored before card digits were masked: two charges that differed only in those digits now read the same, so the later one takes the next
     // free occurrence number, the way two identical rows of one file do.
@@ -1474,14 +1504,18 @@ var core = (function () {
       var key = content(t);
       if (!other.has(key)) other.set(key, []);
       other.get(key).push(marks(t));
+      if (!t.bankRef) return;
+      if (!named.has(charge(t))) named.set(charge(t), []);
+      named.get(charge(t)).push({ currency: t.original.currency, marks: marks(t) });
     });
     var single = col.amount != null;
     function line(r, k) { return col[k] == null ? null : r[col[k]]; }
     function amountOf(r) { return single ? num(line(r, 'amount'), profile.decimal) : (num(line(r, 'debit'), profile.decimal) || -(num(line(r, 'credit'), profile.decimal) || 0)); }
     var sign = single ? csvSign(profile, rows.filter(function (r) { return csvDate(line(r, 'date'), profile.dateFormat); }).map(amountOf).filter(function (a) { return a != null; })) : null;
+    var fresh = [];
     rows.forEach(function (r, i) {
       function g(k) { return line(r, k); }
-      function hold(reason) { skipped.push(i + skip + 1); reasons.push({ line: i + skip + 1, reason: reason }); }
+      function hold(reason) { reasons.push({ line: i + skip + 1, reason: reason }); }
       var date = csvDate(g('date'), profile.dateFormat), posted = csvDate(g('posted'), profile.dateFormat) || date;
       var raw = amountOf(r);
       if (!date || raw == null || raw === 0) return hold('unreadable');
@@ -1511,11 +1545,18 @@ var core = (function () {
       var id = 'txn_' + date.replace(/-/g, '') + '_' + Math.abs(hash(key)).toString(36);
       var set = { type: type, txnAt: date, postedAt: posted, merchant: (g('merchant') || '').trim(), original: { amount: Math.abs(amt), currency: cur },
         chargedVND: cur === 'VND' ? Math.abs(amt) : null, paymentMethodId: profile.paymentMethodId || null, recon: 'unmatched', bankRef: ref || null, importKey: key };
-      if (takeCopy(set)) { hold('other_profile'); return; }
       existing.set(key, set);
-      ops.push({ op: 'upsert', c: 'transactions', id: id, set: set, status: 'verified', ev: evId ? [evId] : [], note: 'import CSV ' + profile.id });
+      fresh.push({ id: id, set: set, hold: hold, line: i + skip + 1 });
     });
-    return { ops: ops, skipped: skipped, skippedReasons: reasons, sign: sign };
+    copySteps.forEach(function (same) {
+      fresh = fresh.filter(function (x) { if (!takeCopy(x.set, same)) return true; x.hold('other_profile'); return false; });
+    });
+    fresh = fresh.filter(function (x) { if (!otherCurrency(x.set)) return true; x.hold('currency_mismatch'); return false; });
+    fresh.forEach(function (x) {
+      ops.push({ op: 'upsert', c: 'transactions', id: x.id, set: x.set, status: 'verified', ev: evId ? [evId] : [], note: 'import CSV ' + profile.id });
+    });
+    reasons.sort(function (a, b) { return a.line - b.line; });
+    return { ops: ops, lines: fresh.map(function (x) { return x.line; }), skipped: reasons.map(function (x) { return x.line; }), skippedReasons: reasons, sign: sign };
   }
   function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; } return h; }
 
@@ -2168,22 +2209,28 @@ var core = (function () {
     return out;
   }
 
-  // Anchor a claim to the first high reading in this cycle even if the reset clock drifts slightly.
+  // Anchor a claim to the first high reading in this cycle. The reset clock may drift a little from one reading to the next: each reading is
+  // compared with the one after it, so small steps never add up to a new cycle.
   // Without a reset time, the next below-threshold reading ends the run.
   function usageLimitCycle(db, accountId, w, observedAt) {
-    var reset = parseT(w.resetsAt), first = observedAt, cycle = reset ?? observedAt, below = -Infinity;
-    var highs = [];
+    var reset = parseT(w.resetsAt), cycle = reset ?? observedAt, below = -Infinity;
+    var highs = [], samples = [];
     db.usageObs.forEach(function (o) {
       if (o.accountId !== accountId || !programObs(o) || o._meta?.status === 'superseded') return;
-      var sample = o.windows.find(function (v) { return v.key === w.key; });
+      var sample = o.windows?.find(function (v) { return v.key === w.key; });
       if (!sample) return;
       var at = parseT(o.observedAt), end = parseT(sample.resetsAt);
       if (reset == null) {
         if (end != null || usageLevel(db.settings, sample.value) !== 'limit') below = Math.max(below, at);
         else highs.push(at);
-      } else if (end != null && Math.abs(end - reset) <= 120000 && at < first && usageLevel(db.settings, sample.value) === 'limit') {
-        first = at; cycle = end;
-      }
+      } else if (end != null && at < observedAt) samples.push({ at, end, high: usageLevel(db.settings, sample.value) === 'limit' });
+    });
+    var next = reset;
+    samples.sort(function (a, b) { return b.at - a.at; }).every(function (x) {
+      if (Math.abs(x.end - next) > 120000) return false;
+      next = x.end;
+      if (x.high) cycle = x.end;
+      return true;
     });
     highs.forEach(function (at) { if (at > below) cycle = Math.min(cycle, at); });
     return cycle;
@@ -2208,8 +2255,8 @@ var core = (function () {
       var seen = new Set();
       usageHistory(db, a.id).current.forEach(function ({ w, o, at }) {
         var reset = parseT(w.resetsAt), event;
-        // A short window resets several times a day: worth a word only when it had run out.
-        if (reset != null && reset <= tm) event = w.key !== 'week' && usageLevel(db.settings, w.value) !== 'limit' ? null : { key: 'reset:' + a.id + ':' + reset, kind: 'reset', at: reset };
+        // A window shorter than a week resets often: worth a word only when it had run out.
+        if (reset != null && reset <= tm) event = (windowMinutes(w) || 0) < 10080 && usageLevel(db.settings, w.value) !== 'limit' ? null : { key: 'reset:' + a.id + ':' + reset, kind: 'reset', at: reset };
         else if (programObs(o) && usageLevel(db.settings, w.value) === 'limit') {
           var cycle = usageLimitCycle(db, a.id, w, at);
           event = { key: 'usage_limit:' + a.id + ':' + cycle, kind: 'usage_limit', at: reset ?? cycle, pct: db.settings.usageReadyMaxPct ?? 90 };

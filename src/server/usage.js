@@ -88,10 +88,12 @@ export function usageService(dir, options = {}) {
         writes: t(a === codex ? 'usageCodexWrites' : 'usageClaudeWrites'), candidates: a === codex ? candidates() : [] };
     });
     const { db } = readDb(dir), entries = local();
+    const used = new Set(sources(db).filter(s => entries[s.id]?.binding === binding(s)).map(s => entries[s.id].home));
+    for (const c of tools[0].candidates) c.linked = used.has(homes.get(c.id));
     const links = sources(db).map(source => {
       const { id, adapter, accountId, on } = source;
       const entry = entries[id]?.binding === binding(source) ? entries[id] : null;
-      const line = adapter === claudeCode.id ? { statusLineInstalled: !!(entry?.commandHash || finished(entry)) } : {};
+      const line = adapter === claudeCode.id ? { statusLineInstalled: installed(entry) } : {};
       return { id, adapter, accountId, on, ...line, checkedAt: entry?.last?.at ?? null,
         code: entry ? entry.last?.code ?? null : 'unlinked' };
     });
@@ -148,7 +150,13 @@ export function usageService(dir, options = {}) {
     remember(id, { binding: binding(source), home: item.home ?? null, last: { at: source.linkedAt, code }, failures: 0 });
     let out;
     try { out = write(dir, ops, 'collector', baseRev); }
-    catch (e) { remember(id, null); throw e; }
+    catch (e) {
+      // The database may already hold the link when a later step fails. Then the local half stays too.
+      let saved = true;
+      try { saved = sources(readDb(dir).db).some(s => s.id === id); } catch { /* unknown: keep it, an unused entry does nothing */ }
+      if (!saved) remember(id, null);
+      throw e;
+    }
     clearTimeout(item.expiry);
     previews.delete(previewId);
     return { source: id, rev: out.db.meta.revision, code };
@@ -250,20 +258,24 @@ export function usageService(dir, options = {}) {
     pending.delete(id);
     return checked(source.id, result);
   }
-  // An installation interrupted after Claude's settings were written: the wrapper there is the one this link was about to install.
+  // An edit interrupted after Claude's settings were written: the command there is the one this link was about to put there.
   function finished(entry) {
-    if (!entry?.installing) return null;
+    const { installing, removing } = entry || {};
+    if (!installing && !removing) return null;
     try {
       const { action, before } = editLine(previewStatusLine, { configFile, command: () => 'unused' });
-      return action === 'remove' && commandHash(before) === entry.installing ? entry.installing : null;
+      return action === (installing ? 'remove' : 'install') && commandHash(before ?? '') === (installing || removing) ? installing || removing : null;
     } catch { return null; }
   }
+  const installed = entry => entry?.removing ? !finished(entry) : !!(entry?.commandHash || finished(entry));
   function settle(entry) {
     const hash = finished(entry);
-    if (hash) entry.commandHash = hash;
+    if (hash && entry.removing) delete entry.commandHash;
+    else if (hash) entry.commandHash = hash;
     delete entry.installing;
+    delete entry.removing;
   }
-  function statusline({ action, confirm, source: id, previewId }) {
+  function statusline({ action, confirm, source: id, previewId, expect }) {
     const source = sources(readDb(dir).db).find(s => s.adapter === claudeCode.id);
     if (!source) fail('no_local_link');
     if (source.id !== id || !idPattern.test(id)) fail('invalid_source');
@@ -277,6 +289,7 @@ export function usageService(dir, options = {}) {
       settle(entry);
       if (action === 'preview') {
         const { digest, ...preview } = editLine(previewStatusLine, options);
+        if (expect !== undefined && expect !== preview.action) fail('invalid_command'); // the preview already given stays usable
         if (preview.action === 'remove' ? commandHash(preview.before) !== entry.commandHash : entry.commandHash) fail('config_changed');
         const previewId = randomUUID();
         entry.preview = { previewId, digest, action: preview.action, hash: commandHash(preview.after ?? ''), expires: now() + 300000 };
@@ -289,7 +302,8 @@ export function usageService(dir, options = {}) {
         try {
           if (!(saved.expires > now())) fail('expired_preview');
           if (saved.action !== action || (action === 'remove') !== !!entry.commandHash) fail('config_changed');
-          if (action === 'install') { entry.installing = saved.hash; save(entries); }
+          entry[action === 'install' ? 'installing' : 'removing'] = saved.hash;
+          save(entries);
           result = editLine(action === 'install' ? installStatusLine : removeStatusLine, { ...options, digest: saved.digest });
           if (action === 'remove') delete entry.commandHash;
         } catch (e) { failure = e; } // consume a failed confirmation too

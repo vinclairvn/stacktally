@@ -160,7 +160,7 @@ export function calendarBlock(nowMs) {
   for (var i = 0; i < md.cells.length; i += 7) rows += '<div class="cal-row" role="row">' + md.cells.slice(i, i + 7).map(function (c) { return cell(c, md, sc.key, cur); }).join('') + '</div>';
   var nav = '<div class="cal-bar"><button type="button" class="ib cal-nav" data-act="cal-prev" aria-label="' + h(t('cal.prev')) + '"' + (st.ym === st.earliest ? ' aria-disabled="true"' : '') + '>' + ic('chev_l') + '</button><b class="cal-mo">' + h(monthTitle(md.y, md.m)) + '</b><button type="button" class="ib cal-nav" data-act="cal-next" aria-label="' + h(t('cal.next')) + '">' + ic('chev_r') + '</button><button type="button" class="btn sm cal-today" data-act="cal-today"' + (thisMonth && sc.key === defaultDay ? ' aria-disabled="true"' : '') + '>' + h(t('cal.today')) + '</button></div>';
   var events = sc.overdue.concat(sc.charges, sc.trials), dayRows = '', side;
-  if (empty) side = '<div class="cal-empty"><p>' + h(t('cal.empty')) + '</p><button type="button" class="btn pri" data-act="new" data-c="subscriptions">' + ic('plus') + h(t('cal.add_first')) + '</button></div>';
+  if (empty) side = '<div class="cal-empty"><p>' + h(t('cal.empty')) + '</p><button type="button" class="btn" data-act="new" data-c="subscriptions">' + ic('plus') + h(t('cal.add_first')) + '</button></div>';
   else {
     var date = dayText(sc), caption;
     if (sc.paid.length || events.length) {
