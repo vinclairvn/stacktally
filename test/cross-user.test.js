@@ -83,9 +83,13 @@ async function asOther(scratch, args) {
       const command = [
         "$ErrorActionPreference = 'Stop'",
         '$secret = ConvertTo-SecureString $env:STACKTALLY_OTHER_PASSWORD -AsPlainText -Force',
-        "$credential = [PSCredential]::new(($env:COMPUTERNAME + '\\' + $env:STACKTALLY_OTHER_USER), $secret)",
         'Remove-Item Env:STACKTALLY_OTHER_PASSWORD',
-        "$child = Start-Process -Credential $credential -FilePath $env:PROBE_NODE -WorkingDirectory (Get-Location).Path -ArgumentList 'probe.cjs' -WindowStyle Hidden -PassThru -Wait",
+        // Start-Process looks the child up again by its id, and fails when a quick child has already exited. Process.Start keeps the handle it got.
+        "$start = New-Object Diagnostics.ProcessStartInfo $env:PROBE_NODE, 'probe.cjs'",
+        '$start.UseShellExecute = $false; $start.CreateNoWindow = $true; $start.WorkingDirectory = (Get-Location).Path',
+        '$start.Domain = $env:COMPUTERNAME; $start.UserName = $env:STACKTALLY_OTHER_USER; $start.Password = $secret',
+        '$child = [Diagnostics.Process]::Start($start)',
+        '$child.WaitForExit()',
         'exit $child.ExitCode',
       ].join('\n');
       await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command],
