@@ -26,7 +26,7 @@ async function probe({ user, dir, entries, wide, port, htmlHash, healthProof }) 
   const crypto = require('node:crypto');
   if (os.userInfo().username.toLowerCase() !== user.toLowerCase()) return 10;
   if (process.platform === 'win32') {
-    const groups = require('node:child_process').execFileSync('whoami.exe', ['/groups', '/fo', 'csv', '/nh'], { encoding: 'utf8' });
+    const groups = require('node:child_process').execFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), ['/groups', '/fo', 'csv', '/nh'], { encoding: 'utf8' });
     if (!groups.includes('"S-1-5-32-545"') || groups.includes('"S-1-5-32-544"')) return 10;
   } else if (process.getuid() === 0) return 10;
   if (fs.readFileSync(path.join(dir, 'sample.svg'), 'utf8') !== '<svg></svg>') return 11;
@@ -88,6 +88,7 @@ async function asOther(scratch, args) {
         "$start = New-Object Diagnostics.ProcessStartInfo $env:PROBE_NODE, 'probe.cjs'",
         '$start.UseShellExecute = $false; $start.CreateNoWindow = $true; $start.WorkingDirectory = (Get-Location).Path',
         '$start.Domain = $env:COMPUTERNAME; $start.UserName = $env:STACKTALLY_OTHER_USER; $start.Password = $secret',
+        '$null = $start.EnvironmentVariables.Count', // reading it makes the child get this environment (the password is already out of it)
         '$child = [Diagnostics.Process]::Start($start)',
         '$child.WaitForExit()',
         'exit $child.ExitCode',
