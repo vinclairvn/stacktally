@@ -663,3 +663,24 @@ test('F10 selected cards distinguish charges and retain legacy keys', () => {
     assert.equal(rows(db, 'pm_a').length, 0);
   }
 });
+
+test('a card number is masked whatever stands beside it and however its groups are apart', () => {
+  const card = ['4242', '4242', '4242', '4242'];
+  const profile = { id: 'p', cols: { date: 0, merchant: 1, amount: 2, ref: 3 }, dateFormat: 'YYYY-MM-DD' };
+  for (const ref of ['100000007 ' + card.join(' '), card.join('  '), card.join('\u00a0'), card.join('\u2011'), 'ref ' + card.join(' ') + ' 100000007', card.join('')]) {
+    const { ops } = core.csvToOps(core.emptyDb(), 'd,m,a,r\n2026-12-02,SHOP,10,' + ref + '\n', profile, null);
+    const left = ops[0].set.bankRef.replace(/\D/g, '');
+    assert.ok(!left.includes('42424242'), ref + ' -> ' + ops[0].set.bankRef);
+    assert.ok(!JSON.stringify(ops).replace(/[^\d"]/g, '').includes('42424242'));
+  }
+});
+test('the same statement again adds nothing when two stored keys differ only in card digits that are masked now', () => {
+  const profile = { id: 'p', cols: { date: 0, merchant: 1, amount: 2, ref: 3 }, dateFormat: 'YYYY-MM-DD' };
+  const same = ['4012888800084242', '4242424242424242'];
+  const csv = 'd,m,a,r\n' + same.map(r => '2026-12-02,SHOP,10,' + r).join('\n') + '\n';
+  const db = core.applyOps(core.emptyDb(), core.csvToOps(core.emptyDb(), csv, profile, null).ops, 'test').db;
+  db.transactions.forEach((t, i) => { t.bankRef = same[i]; t.importKey = 'p|2026-12-02|SHOP|10|' + same[i]; }); // as an older version stored them
+  assert.equal(db.transactions.length, 2);
+  assert.equal(core.csvToOps(db, csv, profile, null).ops.length, 0);
+  assert.equal(core.csvToOps(db, csv + '2026-12-02,SHOP,10,' + same[0] + '\n', profile, null).ops.length, 1, 'a third one is new');
+});

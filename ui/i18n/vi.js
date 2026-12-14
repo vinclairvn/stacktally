@@ -460,7 +460,7 @@ export default {
   'ai.enter': 'Nhập số',
   'ai.remains': 'Còn',
   'ai.also': '{window}: còn {pct}%',
-  'ai.after': 'sau {cd}',
+  'ai.in_time': 'sau {cd}',
   'ai.day': '{day}, {time}',
   'ai.refills': 'Đầy lại {when}',
   'ai.refills_w': 'Hạn mức {window} đầy lại {when}',

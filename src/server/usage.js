@@ -91,7 +91,7 @@ export function usageService(dir, options = {}) {
     const links = sources(db).map(source => {
       const { id, adapter, accountId, on } = source;
       const entry = entries[id]?.binding === binding(source) ? entries[id] : null;
-      const line = adapter === claudeCode.id ? { statusLineInstalled: !!entry?.commandHash } : {};
+      const line = adapter === claudeCode.id ? { statusLineInstalled: !!(entry?.commandHash || finished(entry)) } : {};
       return { id, adapter, accountId, on, ...line, checkedAt: entry?.last?.at ?? null,
         code: entry ? entry.last?.code ?? null : 'unlinked' };
     });
@@ -250,6 +250,19 @@ export function usageService(dir, options = {}) {
     pending.delete(id);
     return checked(source.id, result);
   }
+  // An installation interrupted after Claude's settings were written: the wrapper there is the one this link was about to install.
+  function finished(entry) {
+    if (!entry?.installing) return null;
+    try {
+      const { action, before } = editLine(previewStatusLine, { configFile, command: () => 'unused' });
+      return action === 'remove' && commandHash(before) === entry.installing ? entry.installing : null;
+    } catch { return null; }
+  }
+  function settle(entry) {
+    const hash = finished(entry);
+    if (hash) entry.commandHash = hash;
+    delete entry.installing;
+  }
   function statusline({ action, confirm, source: id, previewId }) {
     const source = sources(readDb(dir).db).find(s => s.adapter === claudeCode.id);
     if (!source) fail('no_local_link');
@@ -258,14 +271,15 @@ export function usageService(dir, options = {}) {
     let result, failure;
     // One outstanding preview per link, shared by the server and offline CLI.
     // Keep only the digest, never the contents of the user's settings.
-    changeSidecar(file, {}, entries => {
+    changeSidecar(file, {}, (entries, save) => {
       const entry = entries[id];
       if (entry?.binding !== binding(source)) fail('no_local_link');
+      settle(entry);
       if (action === 'preview') {
         const { digest, ...preview } = editLine(previewStatusLine, options);
         if (preview.action === 'remove' ? commandHash(preview.before) !== entry.commandHash : entry.commandHash) fail('config_changed');
         const previewId = randomUUID();
-        entry.preview = { previewId, digest, action: preview.action, expires: now() + 300000 };
+        entry.preview = { previewId, digest, action: preview.action, hash: commandHash(preview.after ?? ''), expires: now() + 300000 };
         result = { ...preview, previewId };
       } else {
         if (!['install', 'remove'].includes(action) || confirm !== 'install') fail('need_confirm');
@@ -275,10 +289,11 @@ export function usageService(dir, options = {}) {
         try {
           if (!(saved.expires > now())) fail('expired_preview');
           if (saved.action !== action || (action === 'remove') !== !!entry.commandHash) fail('config_changed');
+          if (action === 'install') { entry.installing = saved.hash; save(entries); }
           result = editLine(action === 'install' ? installStatusLine : removeStatusLine, { ...options, digest: saved.digest });
-          if (action === 'install') entry.commandHash = commandHash(result.after);
-          else delete entry.commandHash;
+          if (action === 'remove') delete entry.commandHash;
         } catch (e) { failure = e; } // consume a failed confirmation too
+        settle(entry);
       }
       return entries;
     });

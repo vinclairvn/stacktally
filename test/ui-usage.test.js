@@ -107,6 +107,26 @@ test('cards: the one to use leads, an old number says so, a missing one asks for
   assert.match(due, /data-st="blank".*No new number.*data-act="new-obs" data-v="acct_work".*Enter number/);
   assert.doesNotMatch(due.split('</article>')[0], /%|class="bar/);
 });
+test('a countdown is shown, the oldest number on a card sets its age, and accounts with one short name can be told apart', () => {
+  S.db.usageObs.push({ id: 'uo_a', accountId: 'acct_home', observedAt: time(-20), windows: [win('week', 80, 48)], source: 'codex' });
+  S.db.usageObs.push({ id: 'uo_b', accountId: 'acct_home', observedAt: time(-0.1), windows: [win('5h', 10)], source: 'codex' });
+  assert.match(vAI(), /20 h ago|20h ago|20 hours ago/);
+  S.db.usageObs.length = 0; S._ix = null;
+  read('home', [win('5h', 10)]);
+  assert.match(vAI(), /5-hour limit refills in \d/);
+  S.db.emails.push({ id: 'em_two', address: 'work@second.example' });
+  for (const a of S.db.accounts) a.handle = null;
+  S.db.accounts[1].loginEmailId = 'em_two'; S._ix = null;
+  S.usage.unsure.push({ id: 'r1', adapter: 'codex', accountIds: ['acct_work', 'acct_home'], windows: [win('5h', 34)] });
+  const names = [...vAI().matchAll(/data-act="usage-assign".*?<span>(.*?)<\/span>/g)].map(m => m[1]);
+  assert.equal(new Set(names).size, 2, names.join(' / '));
+});
+test('no text key is written twice in a language file', () => {
+  for (const f of ['en', 'vi']) {
+    const keys = [...fs.readFileSync(new URL('../ui/i18n/' + f + '.js', import.meta.url), 'utf8').matchAll(/^  '([^']+)':/gm)].map(m => m[1]);
+    assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), [], f);
+  }
+});
 test('escape account HTML, include other models and one question per reading, keep typed Update tied to the account', () => {
   S.db.accounts[1].handle = '<img onerror="bad">';
   read('home', [win('model:m60', 8)], 0.5); // well inside the 60 minutes after which it is old

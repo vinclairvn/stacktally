@@ -271,8 +271,9 @@ export function changeSidecar(file, fallback, change) {
     let state;
     try { state = JSON.parse(fs.readFileSync(file, 'utf8')); }
     catch (e) { if (e.code !== 'ENOENT') throw e; state = fallback; }
-    const next = change(state);
-    if (next !== undefined) replaceData({ data: file }, JSON.stringify(next));
+    const save = next => replaceData({ data: file }, JSON.stringify(next));
+    const next = change(state, save); // a change that also edits another file saves its intent first
+    if (next !== undefined) save(next);
   } finally { releaseLock(lock, token); }
 }
 

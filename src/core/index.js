@@ -409,24 +409,35 @@ var core = (function () {
     for (var i = digits.length - 1; i >= 0; i--) { var n = digits.charCodeAt(i) - 48; if (dbl) { n *= 2; if (n > 9) n -= 9; } sum += n; dbl = !dbl; }
     return sum % 10 === 0;
   }
-  // Use the same 13–19 digit check for imports and validation. A date or another
-  // number beside the card can be separated from it by just a space or dash.
+  // Use the same 13–19 digit check for imports and validation. Digit groups may be apart by one or two spaces (of any width) or dashes, so a date or
+  // another number can stand beside the card. Every reading of the groups that passes the check is covered: one that starts in the neighbour must not
+  // hide the card itself. Each covered stretch keeps its last four digits, and the text is read again until nothing in it passes.
   function maskCardNumbers(str) {
     if (str.length < 13) return str;
-    return str.replace(/\d+(?:[ -]\d+)*/g, function (run) {
-      if (run.length < 13) return run;
-      var parts = run.split(/([ -])/), out = '';
-      for (var i = 0; i < parts.length; i += 2) {
-        var digits = '', last = i, replacement = parts[i];
-        for (var j = i; j < parts.length && digits.length + parts[j].length <= 19; j += 2) {
-          digits += parts[j];
-          if (digits.length >= 13 && luhn(digits)) { last = j; replacement = digits.slice(-4); }
-        }
-        out += replacement + (parts[last + 1] || '');
-        i = last;
-      }
-      return out;
+    return str.replace(/\d+(?:[ \t\u00a0\u2007\u2009\u202f\u2010-\u2015-]{1,2}\d+)*/g, function (run) {
+      for (var before = null; run !== before && run.length >= 13;) { before = run; run = maskRun(run); }
+      return run;
     });
+  }
+  function maskRun(run) {
+    var groups = Array.from(run.matchAll(/\d+/g)), spans = [];
+    groups.forEach(function (g, i) {
+      var digits = '', last = -1;
+      for (var j = i; j < groups.length && digits.length + groups[j][0].length <= 19; j++) {
+        digits += groups[j][0];
+        if (digits.length >= 13 && luhn(digits)) last = j;
+      }
+      if (last < 0) return;
+      var top = spans[spans.length - 1];
+      if (top && i <= top.last) top.last = Math.max(top.last, last); else spans.push({ first: i, last: last });
+    });
+    var out = '', at = 0;
+    spans.forEach(function (s) {
+      var end = groups[s.last].index + groups[s.last][0].length;
+      out += run.slice(at, groups[s.first].index) + run.slice(groups[s.first].index, end).replace(/\D/g, '').slice(-4);
+      at = end;
+    });
+    return out + run.slice(at);
   }
   // returns [{code: 'secret_key' | 'secret_value', at: path, params: {what}}]; key = the field name the value sits under
   function scanSecrets(obj, path, out, key, endpoints, warnings) {
@@ -1440,9 +1451,21 @@ var core = (function () {
       if (at >= 0) stored.splice(at, 1); // each stored charge holds back one row
       return at >= 0;
     }
+    // Keys stored before card digits were masked: two charges that differed only in those digits now read the same, so the later one takes the next
+    // free occurrence number, the way two identical rows of one file do.
+    var keys = new Map(), taken = new Set(), masked = [];
     db.transactions.forEach(function (t) {
       if (typeof t.importKey !== 'string' || !t.importKey) return;
-      var storedKey = maskCardNumbers(t.importKey);
+      var k = maskCardNumbers(t.importKey);
+      if (k === t.importKey) { keys.set(t, k); taken.add(k); } else masked.push([t, k.replace(/\|#\d+$/, '')]);
+    });
+    masked.forEach(function (m) {
+      var k = m[1]; for (var n = 2; taken.has(k); n++) k = m[1] + '|#' + n;
+      keys.set(m[0], k); taken.add(k);
+    });
+    db.transactions.forEach(function (t) {
+      if (typeof t.importKey !== 'string' || !t.importKey) return;
+      var storedKey = keys.get(t);
       existing.set(storedKey, t);
       if (!profile.paymentMethodId && t.paymentMethodId) {
         existing.set(storedKey.replace(/\|pm:pm_[^|]+(?=\|#\d+$|$)/, ''), t);

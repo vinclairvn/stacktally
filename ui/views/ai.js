@@ -47,7 +47,7 @@ function refill(w) {
   const at = Number(w?.resetsAt), left = at - now();
   if (!at || left <= 0) return '';
   const v = core.vn(at), week = /(^|:)week$/.test(w.key), sameDay = v.wd === core.vn(now()).wd && left > 864e5; // a week from today needs its date
-  const when = !week ? tr('ai.after', { cd: timeLeft(at) }) : sameDay || left > 7 * 864e5 ? resetTime(at) :
+  const when = !week ? tr('ai.in_time', { cd: timeLeft(at) }) : sameDay || left > 7 * 864e5 ? resetTime(at) :
     tr('ai.day', { day: wdName(v.wd).replace(/^Th\u1ee9/, 'th\u1ee9'), time: d2(v.h) + ':' + d2(v.mi) });
   return '<span class="ai-refill" data-reset="' + at + '">' + h(w.key === 'week' ? tr('ai.refills', { when }) :
     tr('ai.refills_w', { window: windowLabel(w.key).toLowerCase(), when })) + '</span>';
@@ -68,12 +68,13 @@ function accountCard(r, pick, title, full) {
     k === 'ready' ? statusChip('green', h(tr('ai.ok'))) : k === 'old' ? statusChip('', h(tr('ai.old'))) : r.chip;
   // A blocked account comes back when its last blocking window does.
   const w = k === 'limit' ? u.windows.filter(x => x.state === 'limit').sort((x, y) => (y.resetsAt || 0) - (x.resetsAt || 0))[0] || r.tight : k === 'old' ? known(r) : r.tight;
-  const others = blank ? '' : u.windows.filter(x => x !== w && x.value != null && !x.expected).map(x =>
+  const more = blank ? [] : u.windows.filter(x => x !== w && x.value != null && !x.expected);
+  const others = more.map(x =>
     '<small>' + h(tr('ai.also', { window: windowLabel(x.key), pct: percent(x) })) + '</small>').join('');
   const level = blank ? '<button class="btn" data-act="new-obs" data-v="' + h(a.id) + '">' + ic('pen') + h(tr('ai.enter')) + '</button>' :
     '<div class="ai-level">' + (w?.value == null ? '' : '<div class="ai-left">' + h(tr('ai.remains')) + ' <b class="num">' + percent(w) + '%</b></div>' + usageBar(w)) +
       refill(w) + others + '</div>';
-  const label = tr(typed ? 'ai.typed' : 'ai.read_by', { tool: toolName(u.source), ago: ago(u.observedAt) });
+  const label = tr(typed ? 'ai.typed' : 'ai.read_by', { tool: toolName(u.source), ago: ago(Math.min(...[w, ...more].map(x => x?.observedAt ?? u.observedAt))) }); // the oldest number on the card sets its age
   const foot = blank ? '' : '<div class="foot"><small class="muted" title="' + h(label) + '">' + h(label) + '</small><button class="ib" data-act="new-obs" data-v="' + h(a.id) +
     '" title="' + h(tr('ai.enter')) + '" aria-label="' + h(tr('ai.enter')) + '">' + ic('pen') + '</button></div>';
   return '<article class="cl ai-card' + (lead ? ' lead' + (full ? ' full' : '') : '') + '" data-st="' + (k === 'limit' ? 'limited' : k) + '" aria-label="' + h(lead ? title : r.name) + '" data-open="accounts:' + h(a.id) + '">' +

@@ -31,12 +31,14 @@ function summary(windows) {
     h(windowLabel(w.key)) + ' ' + h(t('aiq.used', { pct: Number(w.value) }))).join(' · ');
 }
 export function questions() {
+  // Two accounts can share a short name; a wrong answer files the reading under the wrong one.
+  const name = (a, ids) => ids.some(id => id !== a.id && get('accounts', id) && accountName(get('accounts', id)) === accountName(a)) ? label('accounts', a) : accountName(a);
   return (S.usage?.unsure || []).map(item => '<section class="ai-question"><h2>' + h(t('ai.which')) + '</h2><p>' +
     h(toolName(item.adapter)) + ' · ' + summary(item.windows) + '</p><div class="row">' +
     item.accountIds.map(id => {
       const a = get('accounts', id);
         return !a ? '' : '<button class="btn sm" data-act="usage-assign" data-v="' + h(item.id) + '" data-account="' + h(id) + '" title="' + h(label('accounts', a)) + '"><span>' +
-          h(accountName(a)) + '</span></button>';
+          h(name(a, item.accountIds)) + '</span></button>';
     }).join('') + '</div></section>').join('');
 }
 function sourceControls(s) {

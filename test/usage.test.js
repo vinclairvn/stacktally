@@ -311,6 +311,31 @@ test('Claude settings require preview and confirmation, reject stale or invalid 
   } finally { await close(server); }
 });
 
+test('a failure right after Claude settings are written keeps the link able to take its line out again', async t => {
+  const { dir, options, configFile, state } = workspace(t);
+  const original = JSON.stringify({ statusLine: { command: 'echo synthetic' } }), sidecar = path.join(state, 'usage.json');
+  fs.writeFileSync(configFile, original);
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  const { previewId } = await svc.preview('claude-code', null);
+  const { source } = svc.link(previewId, accounts[0], 1);
+  const edit = (action, previewId) => svc.request('statusline', { action, source, confirm: 'install', previewId });
+  const first = await edit('preview'), rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === sidecar && fs.readFileSync(configFile, 'utf8') !== original) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+    return rename(from, to);
+  });
+  await assert.rejects(edit('install', first.previewId), { code: 'ENOSPC' });
+  t.mock.restoreAll();
+  assert.notEqual(fs.readFileSync(configFile, 'utf8'), original);
+  assert.equal((await svc.status()).sources[0].statusLineInstalled, true);
+  const back = await edit('preview');
+  assert.equal(back.action, 'remove');
+  await edit('remove', back.previewId);
+  assert.equal(fs.readFileSync(configFile, 'utf8'), original);
+  assert.equal((await svc.status()).sources[0].statusLineInstalled, false);
+});
+
 test('status line checks the linked source and sidecar lock before editing, and survives a restart', async t => {
   const { dir, options, configFile, state } = workspace(t);
   const original = JSON.stringify({ statusLine: { command: 'echo synthetic' } });

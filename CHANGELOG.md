@@ -19,6 +19,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Automatic usage history is bounded. Collector-only usage writes preserve the existing financial backups.
 
 ### Fixed
+- Card numbers are masked whatever number stands beside them and however their groups are spaced. A statement imported before masking adds nothing when it is imported again.
+- A status line installation interrupted after Claude Code's settings were written can still be removed.
+- A card that mixes readings of different ages shows the age of the oldest one.
 - Refunds linked to both a charge and an invoice reduce spending once. Bank imports distinguish purchases on different selected cards and mask card-like digits in references, filenames and import keys.
 - Opening AI accounts no longer runs version checks. Status line changes require a local link and a single-use preview ID. The wrapper streams input to your command and skips collection above 256 KiB or while disconnected or paused.
 - Restored and imported sources start paused. Reconnect when an unidentified login gains an identity.

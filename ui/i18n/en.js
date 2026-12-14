@@ -460,7 +460,7 @@ export default {
   'ai.enter': 'Enter number',
   'ai.remains': 'Left',
   'ai.also': '{window}: {pct}% left',
-  'ai.after': 'in {cd}',
+  'ai.in_time': 'in {cd}',
   'ai.day': '{day}, {time}',
   'ai.refills': 'Refills {when}',
   'ai.refills_w': 'The {window} limit refills {when}',
