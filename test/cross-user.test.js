@@ -26,7 +26,7 @@ async function probe({ user, dir, entries, wide, port, htmlHash, healthProof }) 
   const crypto = require('node:crypto');
   if (os.userInfo().username.toLowerCase() !== user.toLowerCase()) return 10;
   if (process.platform === 'win32') {
-    const groups = require('node:child_process').execFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), ['/groups', '/fo', 'csv', '/nh'], { encoding: 'utf8' });
+    const groups = require('node:child_process').execFileSync('whoami.exe', ['/groups', '/fo', 'csv', '/nh'], { encoding: 'utf8' });
     if (!groups.includes('"S-1-5-32-545"') || groups.includes('"S-1-5-32-544"')) return 10;
   } else if (process.getuid() === 0) return 10;
   if (fs.readFileSync(path.join(dir, 'sample.svg'), 'utf8') !== '<svg></svg>') return 11;
@@ -75,7 +75,10 @@ async function asOther(scratch, args) {
   const script = 'probe.cjs';
   fs.writeFileSync(path.join(scratch, script),
     '(' + probe.toString() + ')(' + JSON.stringify({ user, ...args }) +
-    ').then(code => { process.exitCode = code; }).catch(() => { process.exitCode = 99; });');
+    ').catch(() => 99).then(code => {' + // on Windows the result waits until the launcher holds this process: Start-Process fails on one that has already exited
+    (windows ? ' const fs = require("node:fs"), end = Date.now() + 60000; while (!fs.existsSync("held") && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);' : '') +
+    ' process.exitCode = code; });');
+  if (windows) fs.rmSync(path.join(scratch, 'held'), { force: true });
   if (!windows) fs.chmodSync(path.join(scratch, script), 0o644);
   const run = promisify(execFile);
   try {
@@ -83,13 +86,11 @@ async function asOther(scratch, args) {
       const command = [
         "$ErrorActionPreference = 'Stop'",
         '$secret = ConvertTo-SecureString $env:STACKTALLY_OTHER_PASSWORD -AsPlainText -Force',
+        "$credential = [PSCredential]::new(($env:COMPUTERNAME + '\\' + $env:STACKTALLY_OTHER_USER), $secret)",
         'Remove-Item Env:STACKTALLY_OTHER_PASSWORD',
-        // Start-Process looks the child up again by its id, and fails when a quick child has already exited. Process.Start keeps the handle it got.
-        "$start = New-Object Diagnostics.ProcessStartInfo $env:PROBE_NODE, 'probe.cjs'",
-        '$start.UseShellExecute = $false; $start.CreateNoWindow = $true; $start.WorkingDirectory = (Get-Location).Path',
-        '$start.Domain = $env:COMPUTERNAME; $start.UserName = $env:STACKTALLY_OTHER_USER; $start.Password = $secret',
-        '$null = $start.EnvironmentVariables.Count', // reading it makes the child get this environment (the password is already out of it)
-        '$child = [Diagnostics.Process]::Start($start)',
+        "$child = Start-Process -Credential $credential -FilePath $env:PROBE_NODE -WorkingDirectory (Get-Location).Path -ArgumentList 'probe.cjs' -WindowStyle Hidden -PassThru",
+        '$null = $child.Handle', // without it the exit code is lost
+        "New-Item -ItemType File -Path held | Out-Null",
         '$child.WaitForExit()',
         'exit $child.ExitCode',
       ].join('\n');
