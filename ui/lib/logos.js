@@ -24,6 +24,7 @@ export async function setLogoSet(list, workspace = [], request) {
     } catch { /* Use the provider's initials. */ }
   }));
 }
+export function hasLogo(file) { return !!file && (!HAVE || HAVE.has(file)); }
 function brandName(name) { var n = String(name || '').replace(/\s*\([^)]*\)/g, '').trim(); return n || String(name || ''); } // "OpenAI (ChatGPT)" -> "OpenAI"
 function monoLetters(name) { var w = brandName(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean); return w.length ? (w.length > 1 ? w[0].charAt(0) + w[1].charAt(0) : w[0].charAt(0)).toUpperCase() : '?'; }
 function monoTile(m, cls) { return '<span class="logo mono' + (m.letter.length > 1 ? ' m2 ' : ' ') + (cls || '') + '" style="color:' + h(m.color) + '">' + h(m.letter) + '</span>'; }

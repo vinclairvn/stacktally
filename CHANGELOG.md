@@ -13,6 +13,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - One Add button takes a bank file, a pasted table, a stacktally file or a bill. Saved layouts are recognised, questions come one at a time, and price changes are applied only when ticked.
 - The welcome screen of the first-run setup is one picture, one sentence and one button. A mascot replaces the drawings in the setup, in Getting started and on empty pages.
 - The setup dialog is as tall as its content and keeps its top edge between steps. Service tiles show the usual price, three to a row.
+- An empty Plans page offers twelve common services to tap and the bank file import. An empty Domains page takes the first name and expiry date on the page.
 - A merchant you have matched to a plan is proposed for that plan in the next bank file.
 - The status line in the sidebar opens a menu to close the page or stop stacktally.
 - Automatic usage history is bounded. Collector-only usage writes preserve the existing financial backups.

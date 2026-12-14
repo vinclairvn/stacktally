@@ -6,7 +6,7 @@ import { logoOf } from '../lib/logos.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { get, hintText, inQueue, label, origCell, planMonthly, pmOpts, repCell, totalText } from '../lib/records.js';
 import { applyChips, bulkCommon, bulkDelete, bulkSelect, fchip, tbState, tbl, toolbar, utabs } from '../lib/table.js';
-import { emptyState } from '../lib/ill.js';
+import { emptyPlans } from '../lib/empty.js';
 import { groupChip, groupIcon, groupName, groupOn, groupTone, groupsOn } from '../lib/tracking.js';
 import { L, S } from '../state.js';
 
@@ -61,7 +61,7 @@ export function vSubs() {
   var canc = nCanc || showCanc ? fchip('data-act="showcanc" data-v="subs"', 'archive', tr('filt.show_canc'), nCanc, showCanc) : '';
   var nTracked = grp ? inLive.filter(function (s) { return core.groupOfPlan(s) === grp; }).length : inLive.length;
   var html = pageHead(own ? groupName(grp) : tr('nav.subs'), h(tn('filt.lede_plans', nTracked)), (S.db.subscriptions.length ? '<button class="btn" data-act="export-ics" title="' + h(tr('ics.hint')) + '">' + ic('cal') + tr('filt.ics') + '</button><button class="btn" data-act="csv" data-t="subs">' + ic('download') + tr('tb.csv') + '</button>' : '') + '<button class="btn pri" data-act="new" data-c="subscriptions">' + ic('plus') + tr('ai.add_plan') + '</button>');
-  if (!S.db.subscriptions.length) return html + emptyState('empty', 'emp.plans', 'emp.plans_btn', 'subscriptions');
+  if (!S.db.subscriptions.length) return html + emptyPlans(grp && groupOn(grp) ? [grp] : groupsOn());
   var B = [{ id: 'monthly', w: 1, stretch: true, html: kpi(tr('today.recurring'), approx(rec) + fmtShort(rec.monthly), grp ? tn('trk.live', nLive) : tr('subs.incl_domains'), 's1', null, 'wallet') },
     { id: 'annual', w: 1, stretch: true, html: kpi(tr('subs.k_annual'), approx(rec) + fmtShort(rec.annual), tr('subs.if_keep'), 's1', null, 'trend') },
     { id: 'noprice', w: 1, stretch: true, html: kpi(tr('subs.k_noprice'), tn(groupOn('domains') && (!grp || grp === 'domains') ? 'subs.n_plans_domains' : 'tb.u.plan', rec.unknown), rec.unknown ? tr('subs.noprice_note') : tr('subs.all_priced'), 's1' + (rec.unknown ? ' amber' : ''), null, 'alert') }];

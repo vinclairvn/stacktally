@@ -192,7 +192,7 @@ test('Getting started: ticked from the data, the rate item only when another cur
 });
 
 test('the setup text exists in both languages and has no Vietnamese letters in the code', () => {
-  for (const f of ['ui/wizard.js', 'ui/lib/setup.js', 'ui/lib/templates.js', 'ui/lib/started.js', 'ui/lib/ill.js']) {
+  for (const f of ['ui/wizard.js', 'ui/lib/setup.js', 'ui/lib/templates.js', 'ui/lib/started.js', 'ui/lib/empty.js']) {
     const src = fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
     for (const m of src.matchAll(/\bt\('((?:wz|gs|emp|tpl|setup)\.[a-z0-9_.]+)'(?=\s*[,)])/g)) { const k = m[1]; assert.ok(k in en || (k + '.other') in en, f + ': en ' + k); assert.ok(k in vi || (k + '.other') in vi, f + ': vi ' + k); }
     for (const m of src.matchAll(/\btn\('((?:wz|gs|emp)\.[a-z0-9_.]+)'(?=\s*,)/g)) assert.ok((m[1] + '.other') in en && (m[1] + '.one') in en, f + ': plural ' + m[1]);

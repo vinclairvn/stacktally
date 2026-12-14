@@ -10,6 +10,7 @@ import { fmtDate, now, reportCurrency, slug } from './lib/format.js';
 import { getLang, t, tn } from './lib/i18n.js';
 import { get, label, nextDateOf } from './lib/records.js';
 import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/table.js';
+import { findTemplate } from './lib/templates.js';
 import { render, route } from './render.js';
 import { setupAct, setupField, setupKey } from './wizard.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
@@ -66,6 +67,11 @@ $app.addEventListener('click', function (e) {
   else if (act === 'mclose') { S.modal = null; render(); }
   else if (act === 'edit') { S.modal = { c: S.drawer.c, id: S.drawer.id }; render(); }
   else if (act === 'new') { S.modal = { c: a.dataset.c, preset: {} }; render(); }
+  else if (act === 'new-tpl') { // a service tapped on the empty Plans page: the form opens with what is known for sure; the price and the date come from the person's bill
+    const x = findTemplate(v), name = x && (x.name || t(x.nameKey)); if (!x) return;
+    const have = S.db.providers.find(p => p.name.toLowerCase() === name.toLowerCase());
+    S.modal = { c: 'subscriptions', preset: { name, providerId: have ? have.id : NEW_PROV, newProvName: name, newProvKind: x.cat === 'ai' ? 'ai' : 'other', category: x.cat, scope: 'personal', status: 'active', cycle: x.cycle, priceVaries: x.varies || null } }; render();
+  }
   else if (act === 'new-obs') { S.modal = { c: 'usageObs', preset: { accountId: v || null, observedAt: core.isoVN(now()), resetWeekday: null } }; var last = v && core.latestObs(S.db, v); if (last) { S.modal.preset.resetWeekday = last.resetWeekday; S.modal.preset.resetTime = last.resetTime; } render(); }
   else if (act === 'del') { var r = get(S.drawer.c, S.drawer.id); if (confirm(t('ev.confirm_delete', { name: label(S.drawer.c, r) }))) { commit([{ op: 'delete', c: S.drawer.c, id: S.drawer.id, note: t('ev.note_delete') }], t('ev.deleted')); S.drawer = null; render(); } }
   else if (act === 'verify-all') { var vops = uiEvidence(); a.dataset.refs.split(',').forEach(function (ref) { var p2 = ref.split(':'), r3 = get(p2[0], p2.slice(1).join(':')), f3 = {}; Object.keys((r3 && r3._meta && r3._meta.fields) || {}).forEach(function (f) { if (r3._meta.fields[f].status !== 'verified') f3[f] = 'verified'; }); vops.push({ op: 'upsert', c: p2[0], id: p2.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: f3, ev: 'ev_ui_manual', note: t('ev.note_all_ok') }); }); commit(vops, tn('ev.marked', vops.length - (vops[0].c === 'evidence' ? 1 : 0))); }
@@ -123,6 +129,7 @@ $app.addEventListener('submit', function (e) {
   if (e.target.id === 'csvform') return; // the dialog has its own buttons; Enter in a box must not import
   if (e.target.id === 'cfform') { var fd = new FormData(e.target), ch = S.modal.conflicts.map(function (_, i) { return fd.get('c' + i); }); resolveConflicts(ch); return; }
   if (e.target.id === 'fxform') { fxSubmit(); return; }
+  if (e.target.id === 'domfirst') { const f = new FormData(e.target); S.modal = { c: 'domains', preset: { name: String(f.get('name')).trim(), expiresAt: f.get('expiresAt') || null, status: 'active' } }; render(); return; }
   var m = S.modal, c = m.c, old = m.id ? get(c, m.id) : null, set = readForm(e.target, c, old), fd0 = new FormData(e.target);
   if (old && !Object.keys(set).length) { S.modal = null; render(); return; }
   // every problem is shown at once, under its field; nothing here uses a native alert
