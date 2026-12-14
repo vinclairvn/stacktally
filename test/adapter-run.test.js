@@ -30,6 +30,12 @@ test('resolve only a recognized npm shim target', { skip: process.platform !== '
   writeFileSync(script, '');
   writeFileSync(shim, '"%_prog%" "%dp0%\\node_modules\\fake\\cli.js" %*');
   assert.deepEqual(resolveTool('fake', dir), { file: process.execPath, args: [script] });
+  // npm's shim for a package that ships a native program, as Claude Code does
+  const native = path.join(dir, 'node_modules', 'fake', 'bin', 'fake.exe');
+  mkdirSync(path.dirname(native), { recursive: true });
+  writeFileSync(native, '');
+  writeFileSync(shim, '"%dp0%\\node_modules\\fake\\bin\\fake.exe"   %*');
+  assert.deepEqual(resolveTool('fake', dir), { file: native, args: [] });
 });
 
 const file = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));

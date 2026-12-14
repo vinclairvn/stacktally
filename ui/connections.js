@@ -35,8 +35,8 @@ export function questions() {
     h(toolName(item.adapter)) + ' · ' + summary(item.windows) + '</span>' +
     item.accountIds.map(id => {
       const a = get('accounts', id);
-        return !a ? '' : '<button class="btn sm" data-act="usage-assign" data-v="' + h(item.id) + '" data-account="' + h(id) + '"><span>' +
-          h(label('accounts', a)) + '</span></button>';
+        return !a ? '' : '<button class="btn sm" data-act="usage-assign" data-v="' + h(item.id) + '" data-account="' + h(id) + '" title="' + h(label('accounts', a)) + '"><span>' +
+          h(accountName(a)) + '</span></button>';
     }).join('') + '</div>').join('');
 }
 function sourceControls(s) {

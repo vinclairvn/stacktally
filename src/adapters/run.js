@@ -23,13 +23,13 @@ export function resolveTool(name, search = process.env.PATH) {
         if (!statSync(file).isFile() || !path.relative(realpathSync('.'), path.dirname(file))) continue;
         accessSync(file, constants.X_OK);
         if (suffix !== '.cmd') return { file, args: [] };
-        // Recognize npm's relative JS target. Never interpret batch instructions.
+        // Recognize npm's relative target, a script or a native program. Never interpret batch instructions.
         const shim = readFileSync(file, 'utf8');
-        const match = /"%(?:dp0%|~dp0)[\\/]?(node_modules[\\/][\w@./\\-]+\.m?js)"\s+%\*/i.exec(shim);
+        const match = /"%(?:dp0%|~dp0)[\\/]?(node_modules[\\/][\w@./\\-]+\.(?:m?js|exe))"\s+%\*/i.exec(shim);
         if (!match || match[1].includes('..')) return null;
         const script = realpathSync(path.join(path.dirname(file), match[1]));
         if (!statSync(script).isFile() || !path.relative(realpathSync('.'), path.dirname(script))) return null;
-        return { file: process.execPath, args: [script] };
+        return /\.exe$/i.test(script) ? { file: script, args: [] } : { file: process.execPath, args: [script] };
       } catch { /* Missing or inaccessible candidate. */ }
     }
   }

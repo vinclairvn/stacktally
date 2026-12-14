@@ -82,7 +82,7 @@ test('all blocked: wait for both limits, then choose the earliest account', () =
 });
 test('nothing recorded, old and expired readings never recommend a ready account', () => {
   assert.match(choose().title, /No usage recorded/);
-  assert.match(vAI(), /not recorded/);
+  assert.match(vAI(), /No usage recorded/);
   read('work', [win('week', 12, 48)], 30);
   assert.match(choose().title, /old.*Refresh/);
   read('home', [win('5h', 1, -0.5)]);

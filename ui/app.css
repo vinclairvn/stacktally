@@ -1403,26 +1403,37 @@ button.cal-d:hover{background:var(--hover)}
 .ai-head strong{font-size:clamp(var(--fs-h3),2.5vw,35px);font-weight:900}
 .ai-quota,.ai-connections{container-type:inline-size}
 .ai-table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:left;margin-bottom:6px}
-.ai-table th,.ai-table td{padding:16px 18px;text-align:left;font-weight:700;font-size:var(--fs-md);overflow-wrap:anywhere}
+.ai-table th,.ai-table td{padding:18px 16px;text-align:left;font-weight:700;font-size:var(--fs-md);overflow-wrap:break-word}
 .ai-table thead th,.ai-label{font-weight:900;text-transform:uppercase;font-size:var(--fs-md)}
-.ai-table thead th:first-child{width:31%}
-.ai-table thead th:last-child{width:25%}
+.ai-table thead th{padding-block:14px}
+.ai-table thead th:first-child{width:36%}
+.ai-table thead th:last-child{width:26%}
 .ai-table tbody tr,.ai-tool{border-top:1.5px solid var(--line)}
-.ai-table tbody th{vertical-align:top}
-.ai-table .bar{height:20px;border:var(--outline);margin:5px 0}
+.ai-table tbody th,.ai-table tbody td{vertical-align:middle}
+.ai-blank th,.ai-blank td{padding-block:12px}
+.ai-blank td{color:var(--text-2)}
+.ai-table .bar{height:22px;border:var(--outline);margin:5px 0}
 .ai-table small{display:block;margin-top:6px;color:var(--text-2);font-size:var(--fs-sm)}
 .ai-pct{font-size:clamp(var(--fs-h3),2.1vw,var(--fs-kpi));font-weight:900;line-height:1.1}
 .ai-label{display:none}
 .ai-who,.ai-read,.ai-tool b,.ai-source{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.ai-who{align-items:flex-start}
-.ai-who>div,.ai-read span,.ai-source>span:not(.chip){flex:1 1 90px;min-width:0}
-.ai-who .logo{width:50px;height:50px}
-.ai-who .logo img{width:34px;height:34px}
+.ai-who{flex-wrap:nowrap;gap:14px}
+/* The name has the first line to itself; plan and chips follow on the second. A word is never cut in two. */
+.ai-who>div{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.ai-who a,.ai-plan{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ai-who a{flex:0 0 100%}
+.ai-plan{color:var(--text-2)}
+.ai-who .chip,.ai-reset{white-space:nowrap}
+.ai-reset{font-size:var(--fs)}
+.ai-read{flex-wrap:nowrap}
+.ai-read span,.ai-source>span:not(.chip){flex:1 1 90px;min-width:0}
+.ai-who .logo,.ai-who .tile{flex:none;width:52px;height:52px}
+.ai-who .logo img{width:36px;height:36px}
 .ai-who a{color:var(--text);font-size:var(--fs-h3);font-weight:900;text-decoration:none}
 .ai-who a:hover{text-decoration:underline}
 .ai-question .btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ai-who .use{margin-top:6px;background:var(--amber);color:var(--side)}
-.ai-tool{display:grid;grid-template-columns:40% 1fr;align-items:center;padding:8px 0;gap:10px;overflow-wrap:anywhere}
+.ai-who .use{background:var(--amber);color:var(--side)}
+.ai-tool{display:grid;grid-template-columns:36% 1fr;align-items:center;padding:8px 0;gap:10px;overflow-wrap:anywhere}
 .ai-tool b{font-size:var(--fs-md);font-weight:900;gap:16px}
 .ai-tool .logo{width:36px;height:36px}
 .ai-tool .logo img{width:24px;height:24px}
@@ -1439,7 +1450,7 @@ button.cal-d:hover{background:var(--hover)}
   .ai-table,.ai-table tbody,.ai-table tr,.ai-table th,.ai-table td{display:block;width:100%}
   .ai-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   .ai-table tbody tr{padding:12px 14px 16px}
-  .ai-table tbody th,.ai-table td{padding:6px 0}
+  .ai-table tbody th,.ai-table tbody td{padding:6px 0}
   .ai-label{display:block;margin-bottom:3px;font-size:var(--fs-sm)}
   .ai-pct{font-size:var(--fs-h3)}
   .ai-table .bar{height:14px}

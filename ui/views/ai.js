@@ -1,7 +1,7 @@
 import { arrange } from '../arrange.js';
 import { connections, questions, toolName } from '../connections.js';
 import { arrangeButton, blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
-import { countdown, d2, fmtDate, now } from '../lib/format.js';
+import { d2, fmtDate, now } from '../lib/format.js';
 import { t as tr } from '../lib/i18n.js';
 import { logoImg, provTile } from '../lib/logos.js';
 import { ago, usageBar, usageRows, windowLabel } from '../lib/rail.js';
@@ -12,6 +12,11 @@ import { subsTable } from './subs.js';
 function resetTime(ms) {
   const v = core.vn(ms);
   return fmtDate(ms, false) + ' ' + d2(v.h) + ':' + d2(v.mi);
+}
+// Hours and minutes: the page is read at a glance, so nothing on it ticks.
+function timeLeft(ms) {
+  const m = Math.max(1, Math.ceil((ms - now()) / 60000));
+  return m < 60 ? tr('ai.in_m', { m }) : tr('ai.in_hm', { h: Math.floor(m / 60), m: m % 60 });
 }
 export function recommendation(rows) {
   const pick = rows.filter(r => r.state === 'ready' || r.state === 'low')
@@ -39,8 +44,8 @@ function windowCell(w, small = false) {
   if (!w) return h(tr('ai.missing'));
   if (w.expected) return h(tr('ai.due'));
   const at = Number(w.resetsAt);
-  const reset = !at ? '' : w.key === '5h' ? tr('aiq.resets_in', { cd: '<span data-until="' + at + '">' + h(countdown(at)) + '</span>' }) :
-    '<span data-reset="' + at + '">' + h(tr('ai.reset', { time: resetTime(at) })) + '</span>';
+  const reset = !at ? '' : '<span class="ai-reset" data-reset="' + at + '">' +
+    h(w.key === '5h' ? tr('aiq.resets_in', { cd: timeLeft(at) }) : tr('ai.reset', { time: resetTime(at) })) + '</span>';
   const pct = w.value == null ? h(tr('ai.missing')) : h(Number(w.value)) + '%';
   const meta = [w.stale && h(tr('ai.old')), reset].filter(Boolean).join(' · ');
   if (small) return [pct, meta].filter(Boolean).join(' · ');
@@ -52,12 +57,11 @@ function accountRow(r, pick) {
   const label = !u.obs ? tr('ai.missing') : tr(typed ? 'ai.typed' : 'ai.read_by', { tool: toolName(u.source), ago: ago(u.observedAt).replaceAll(' ', '\u00a0') });
   const extra = u.windows.filter(w => !['5h', 'week'].includes(w.key)).map(w =>
     '<small>' + h(windowLabel(w.key)) + ' · ' + windowCell(w, true) + '</small>').join('');
-  return '<tr><th scope="row"><div class="ai-who">' + logo + '<div><a href="#/ai" data-open="accounts:' + h(a.id) + '">' + h(r.name) +
-    '</a>' + (r.plan ? '<div>' + h(r.plan) + '</div>' : '') + (r === pick ? '<span class="chip use">' + h(tr('cl.use_this')) + '</span>' : '') +
-    '</div>' + r.chip + '</div></th>' +
-    ['5h', 'week'].map(key => '<td><span class="ai-label">' + h(windowLabel(key)) + '</span>' +
-      windowCell(u.windows.find(w => w.key === key)) + (key === 'week' ? extra : '') + '</td>').join('') +
-    '<td><div class="ai-read">' + ic(typed ? 'pen' : 'monitor') + '<span>' + h(label) + '</span>' +
+  return '<tr' + (u.obs ? '' : ' class="ai-blank"') + '><th scope="row"><div class="ai-who">' + logo + '<div><a href="#/ai" title="' + h(r.name) + '" data-open="accounts:' + h(a.id) + '">' + h(r.name) +
+    '</a>' + (r.plan ? '<div class="ai-plan" title="' + h(r.plan) + '">' + h(r.plan) + '</div>' : '') + (u.obs ? r.chip : '') + (r === pick ? '<span class="chip use">' + h(tr('cl.use_this')) + '</span>' : '') +
+    '</div></div></th>' + (u.obs ? ['5h', 'week'].map(key => '<td><span class="ai-label">' + h(windowLabel(key)) + '</span>' +
+      windowCell(u.windows.find(w => w.key === key)) + (key === 'week' ? extra : '') + '</td>').join('') : '') +
+    '<td' + (u.obs ? '' : ' colspan="3"') + '><div class="ai-read">' + (u.obs ? ic(typed ? 'pen' : 'monitor') : '') + '<span>' + h(u.obs ? label : tr('ai.none_yet')) + '</span>' +
     (typed ? '<button class="btn sm" data-act="new-obs" data-v="' + h(a.id) + '">' + h(tr('ai.update')) + '</button>' : '') + '</div></td></tr>';
 }
 function accountsTable(rows, pick) {
