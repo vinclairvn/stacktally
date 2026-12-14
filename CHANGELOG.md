@@ -11,6 +11,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - The AI accounts page leads with a card for the account to use now; every other account has its own card with what is left, when it refills and where the number came from, or a button to enter a new one. Codex and Claude Code are linked there.
 - AI quota on Today shows what is left instead of what is used.
 - One Add button takes a bank file, a pasted table, a stacktally file or a bill. Saved layouts are recognised, questions come one at a time, and price changes are applied only when ticked.
+- The welcome screen of the first-run setup is one picture, one sentence and one button. A mascot replaces the drawings in the setup, in Getting started and on empty pages.
 - A merchant you have matched to a plan is proposed for that plan in the next bank file.
 - The status line in the sidebar opens a menu to close the page or stop stacktally.
 - Automatic usage history is bounded. Collector-only usage writes preserve the existing financial backups.

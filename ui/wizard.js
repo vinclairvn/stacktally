@@ -13,7 +13,7 @@ import { S } from './state.js';
 // ---------- first-run setup: a dialog of five steps over an empty workspace ----------
 // The draft lives in S.setup. Nothing is written until Finish (one commit through the normal path), except the language, which applies at once.
 // A step that was skipped writes nothing. Every control carries data-fid so the focus survives a render.
-var STEP_IC = ['today', 'settings', 'list', 'subs', 'cards'], STEP_ILL = ['welcome', 'basics', 'track', 'plans', 'cards'];
+var STEP_IC = ['today', 'settings', 'list', 'subs', 'cards'], STEP_ILL = [null, 'basics', 'track', 'plans', 'cards'];
 function ctx() { return { db: S.db, now: now(), locale: navigator.language || 'en-US', tz: tzOffsetNow(), t: t }; }
 // the name of a group in the draft: a built-in one by its key, one of the user's own by the name typed in step 3
 function gname(g, short) { var c = S.setup.custom.find(function (x) { return x.id === g; }); return c ? c.name : t((short ? 'trk.s.' : 'trk.') + g); }
@@ -27,12 +27,12 @@ export function ensureWizard() {
 export function wizardOpen() { return !!S.setup; }
 
 // ---------- steps ----------
+// The first step is a page of its own: the promise, one fact about the data, one button.
 function welcome() {
-  var dir = (S.info && S.info.dataDir) || '', sep = dir.indexOf('\\') >= 0 ? '\\' : '/', path = dir ? dir + sep + 'data' + sep + 'stacktally.json' : 'data' + sep + 'stacktally.json';
-  var item = function (icon, head, text) { return '<div class="wz-prom"><span class="wz-pi">' + ic(icon) + '</span><div><b>' + h(head) + '</b><p>' + text + '</p></div></div>'; };
-  return '<h1 id="wz-h" tabindex="-1">' + h(t('brand.tagline')) + '</h1><p class="wz-sub">' + h(t('wz.w_sub')) + '</p><div class="wz-proms">' +
-    item('monitor', t('wz.p1'), h(t('wz.p1d'))) + item('folder', t('wz.p2'), h(t('wz.p2d')) + ' <code class="wz-path">' + h(path) + '</code><span class="wz-nl">' + h(t('wz.p2e')) + '</span>') + item('lock', t('wz.p3'), h(t('wz.p3d'))) + '</div>' +
-    '<p class="wz-demo">' + h(t('wz.demo')) + ' <code>stacktally demo</code><button type="button" class="ib" data-act="copy" data-v="stacktally demo" data-fid="democopy" title="' + h(t('dom.copy')) + '" aria-label="' + h(t('dom.copy_x', { text: 'stacktally demo' })) + '">' + ic('copy') + '</button></p>';
+  const step = t('wz.step_of', { n: 1, total: STEPS });
+  return '<div class="scrim wz-scrim"></div><div class="wiz intro" role="dialog" aria-modal="true" aria-labelledby="wz-h">' + ill('welcome') + '<div class="wz-hello"><h1 id="wz-h" tabindex="-1">' + h(t('brand.tagline')) +
+    '</h1><p>' + h(t('wz.local')) + '</p><div class="row"><button type="button" class="btn pri" data-act="wz-next" data-fid="next">' + h(t('wz.get_started')) +
+    '</button><button type="button" class="linkbtn wz-skip" data-act="wz-skip" data-fid="skip">' + h(t('wz.skip')) + '</button></div><div class="wz-dots" role="img" aria-label="' + h(step) + '">' + '<i></i>'.repeat(STEPS) + '</div></div></div>';
 }
 function currencyOptions(d) {
   var names = null; try { names = new Intl.DisplayNames([locale()], { type: 'currency' }); } catch (e) { names = null; }
@@ -155,7 +155,7 @@ function cards() {
     '<div class="wz-colB"><div class="wz-box"><h3>' + ic('bell') + h(t('wz.remind')) + '</h3><div class="wz-days" role="group" aria-label="' + h(t('wz.remind')) + '">' + days + '</div><small>' + h(t('wz.remind_d')) + '</small></div>' +
     assign + '<div class="wz-box"><h3>' + ic('trend') + h(t('wz.budget')) + '</h3><label class="wz-bud"><span>' + h(S.setup.currency) + '</span><input id="wz-budget" type="number" min="0" step="any" data-wz="budget" data-fid="bud" inputmode="decimal" value="' + h(d.budget) + '" placeholder="' + h(t('wz.budget_ph', { amount: fmtMoney({ amount: budgetSample(S.setup.currency), currency: S.setup.currency }, { bare: true }) })) + '" aria-label="' + h(t('wz.budget')) + '" autocomplete="off"></label><small>' + h(t('wz.budget_d')) + '</small></div></div></div>';
 }
-var BODY = [null, welcome, basics, tracks, plans, cards];
+var BODY = [null, null, basics, tracks, plans, cards];
 function sumText() {
   var d = S.setup; if (d.step !== 4) return '';
   var tot = setupTotal(d, ctx()); if (!tot.n) return h(t('wz.p_zero'));
@@ -165,12 +165,13 @@ function sumText() {
 }
 export function wizard() {
   var d = S.setup; if (!d) return '';
+  if (d.step === 1) return welcome();
   var s = d.step, last = s === STEPS;
   var rail = '<nav class="wz-rail" aria-label="' + h(t('wz.steps')) + '"><ol>' + [1, 2, 3, 4, 5].map(function (n) {
     var cls = n === s ? ' on' : n < s || d.done[n] ? ' done' : ' up', can = n <= d.visited;
     return '<li><button type="button" class="wz-st' + cls + '" data-act="wz-go" data-v="' + n + '" data-fid="st:' + n + '"' + (can ? '' : ' disabled') + (n === s ? ' aria-current="step"' : '') + '><span class="wz-n">' + (cls === ' done' ? ic('check') : n) + '</span>' + ic(STEP_IC[n - 1]) + '<span>' + h(stepName(n)) + '</span></button></li>';
   }).join('') + '</ol>' + ill(STEP_ILL[s - 1]) + '</nav>';
-  var go = '<button type="button" class="btn go" data-act="wz-next" data-fid="next">' + h(t(s === 1 ? 'wz.get_started' : last ? 'wz.finish' : 'wz.continue')) + ic(last ? 'check' : 'arrow') + '</button>';
+  var go = '<button type="button" class="btn go" data-act="wz-next" data-fid="next">' + h(t(last ? 'wz.finish' : 'wz.continue')) + ic(last ? 'check' : 'arrow') + '</button>';
   return '<div class="scrim wz-scrim"></div><div class="wiz' + (s <= 3 ? ' short' : '') + '" role="dialog" aria-modal="true" aria-labelledby="wz-h"><div class="wz-body">' + rail + '<div class="wz-main">' + BODY[s]() + '</div></div>' +
     '<div class="wz-foot"><div class="wz-sum" id="wz-sum" aria-live="polite">' + sumText() + '</div><div class="wz-prog"><span>' + h(t('wz.step_of', { n: s, total: STEPS })) + '</span><div class="bar" role="progressbar" aria-label="' + h(t('wz.progress')) + '" aria-valuetext="' + h(t('wz.step_of', { n: s, total: STEPS })) + '" aria-valuemin="1" aria-valuemax="' + STEPS + '" aria-valuenow="' + s + '"><i style="width:' + Math.round(s * 100 / STEPS) + '%"></i></div></div>' +
     '<button type="button" class="linkbtn wz-skip" data-act="wz-skip" data-fid="skip">' + h(t('wz.skip')) + '</button>' + go + '</div></div>';

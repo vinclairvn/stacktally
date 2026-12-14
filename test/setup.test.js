@@ -197,7 +197,7 @@ test('the setup text exists in both languages and has no Vietnamese letters in t
     for (const m of src.matchAll(/\bt\('((?:wz|gs|emp|tpl|setup)\.[a-z0-9_.]+)'(?=\s*[,)])/g)) { const k = m[1]; assert.ok(k in en || (k + '.other') in en, f + ': en ' + k); assert.ok(k in vi || (k + '.other') in vi, f + ': vi ' + k); }
     for (const m of src.matchAll(/\btn\('((?:wz|gs|emp)\.[a-z0-9_.]+)'(?=\s*,)/g)) assert.ok((m[1] + '.other') in en && (m[1] + '.one') in en, f + ': plural ' + m[1]);
   }
-  for (const n of ['welcome', 'basics', 'track', 'plans', 'cards', 'reminders', 'getting-started', 'empty', 'empty-domains']) assert.ok(fs.existsSync(new URL('../assets/illustrations/' + n + '.svg', import.meta.url)));
+  for (const n of ['welcome', 'basics', 'track', 'plans', 'cards', 'getting-started', 'empty', 'empty-domains']) assert.ok(fs.existsSync(new URL('../assets/illustrations/' + n + '.webp', import.meta.url)));
 });
 
 test('no rate: the price opens empty in the report currency, with the USD figure as a hint; nothing local is invented', () => {

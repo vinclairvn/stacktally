@@ -23,6 +23,30 @@
   "assets/fonts/Nunito_900Black.ttf": [
     "8de64ddb7d985763dd8dde658a9a2bb011f7509edcca475c02b281f4fe819e42"
   ],
+  "assets/illustrations/basics.webp": [
+    "927257c78fcdc152204c857d47ca28a33da75ff52faddd97e57110e211cd892e"
+  ],
+  "assets/illustrations/cards.webp": [
+    "f09a153eb6c167fbd7ebc95dc1b3f04c234ba5513126462f32ffc7aa84250e3d"
+  ],
+  "assets/illustrations/empty-domains.webp": [
+    "540e53fa4d31cf42d1c86a532b19fb6e4a1dacda9bc45215b84fcfb85a7537c4"
+  ],
+  "assets/illustrations/empty.webp": [
+    "ad686d1b7bbee86df6b406543bb81978e3b56d137386988fa08c2f5495a14391"
+  ],
+  "assets/illustrations/getting-started.webp": [
+    "c036b96e300f6ee70ae77926878800d6c85d5c5f018902c84d6c33ea3c040596"
+  ],
+  "assets/illustrations/plans.webp": [
+    "5ac1280249538aa49af7b071a285bcbfba8c8a290eb46126443e072059b6bfd8"
+  ],
+  "assets/illustrations/track.webp": [
+    "d10c906be04a3533fd8f9f7d617fddb8f607301ff288d73d547cc0c96f1e6223"
+  ],
+  "assets/illustrations/welcome.webp": [
+    "2e9e88f93b489128f55b702544e34ff62d784602d763939071d9116a9043ece8"
+  ],
   "docs/images/today-dark.png": [
     "3b091e0685bfcb100cc3d782ab2badf386a4109c00ccb278467f62eaf571e66c",
     "989ea8b96ca0019c5f51dac7cd2345c2b2cb2129c9544d88452ab1922bcdf64d"

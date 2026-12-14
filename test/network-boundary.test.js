@@ -21,7 +21,6 @@ const sites = {
   ],
   // pairing.test.js exercises apiRequest's path validation and same-origin fetch options.
   'ui/lib/api.js': ['const r = await fetch(path, init);'],
-  'ui/lib/ill.js': ["fetch('assets/illustrations/' + n + '.svg', { cache: 'force-cache' })"],
 };
 
 const networkReferences = [

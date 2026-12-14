@@ -791,9 +791,8 @@ span.trk-t{cursor:default;min-height:0;padding-bottom:6px}
 @media (max-width:1100px){.trk-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.trk-grid{grid-template-columns:1fr}}
 /* ---------- first-run setup (V7): the dialog, its steps, the Getting started block, empty pages ---------- */
-:root{--ill-navy:#14213D;--ill-teal:#005267;--ill-teal-deep:#005267;--ill-amber:#FFB640;--ill-coral:#F28C6B;--ill-white:#FFFAF2;--ill-grey:#E8E6E1}
-[data-theme=dark]{--ill-navy:#3B4E7A;--ill-teal:#3FB8C9;--ill-teal-deep:#2B8A99;--ill-white:#1B2742;--ill-grey:#31406A}
-.ill{display:block}.ill svg{display:block;width:100%;height:auto}
+.ill{display:block;max-width:100%;height:auto;border:var(--outline);border-radius:var(--r)}
+[data-theme=dark] .ill{filter:brightness(.8) saturate(.85)}
 .btn.go{background:var(--teal);color:#fff;border-color:var(--navy)}
 .btn.go:hover{background:var(--teal);filter:brightness(1.08)}
 [data-theme=dark] .btn.go{color:#06222A}
@@ -803,7 +802,27 @@ span.trk-t{cursor:default;min-height:0;padding-bottom:6px}
 .wz-body{flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(0,1fr)}
 .wz-rail{padding:22px 16px 18px;border-right:1.5px solid var(--line-2);display:flex;flex-direction:column;gap:14px;overflow:auto;min-height:0}
 .wz-rail ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.wz-rail .ill{margin-top:auto;padding:8px 6px 0}
+.wz-rail .ill{margin-top:auto;width:100%}
+/* step 1: the picture fills the left side, above the bottom lip */
+.wiz.intro{--intro:min(600px,94vh);--lip:var(--navy);width:min(1040px,96vw);height:var(--intro);display:grid;grid-template-columns:auto minmax(0,1fr);background:var(--card);padding-bottom:5px}
+.wiz.intro .ill{height:calc(var(--intro) - 10px);width:auto;max-width:none;border:0;border-radius:0 0 0 8px}
+.wz-hello{--h-btn:54px;--px-btn:32px;--fs-btn:var(--fs-h3);display:flex;flex-direction:column;justify-content:center;gap:18px;padding:32px 44px;min-width:0;overflow:auto}
+.wz-hello h1{margin:0;font-size:clamp(36px,4.4vw,60px);font-weight:900;line-height:1.12;letter-spacing:-.01em;text-wrap:balance}
+.wz-hello h1:focus,.wz-hello h1:focus-visible{outline:none}
+.wz-hello p{margin:0;color:var(--text-2);font-weight:700;font-size:var(--fs-h3)}
+.wz-hello .row{gap:18px;margin-top:8px}
+.wz-dots{display:flex;gap:10px;margin-top:22px}
+.wz-dots i{width:13px;height:13px;border-radius:50%;border:2px solid var(--muted)}
+.wz-dots i:first-child{background:var(--text);border-color:var(--text)}
+@media (max-width:860px){
+  .wiz.intro{width:min(440px,94vw);height:auto;max-height:94vh;grid-template-columns:minmax(0,1fr);overflow:auto}
+  .wiz.intro .ill{width:100%;height:auto;border-radius:0}
+  .wz-hello{padding:20px 22px 18px;gap:10px;overflow:visible}
+  .wz-hello{--h-btn:48px;--px-btn:26px;--fs-btn:var(--fs-md)}
+  .wz-hello h1{font-size:28px}
+  .wz-hello p{font-size:var(--fs-md)}
+  .wz-dots{margin-top:8px}
+}
 .wz-st{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:8px 6px;border-radius:var(--r-sm);font-weight:800;color:var(--text);text-align:left;cursor:pointer;line-height:1.2}
 .wz-st:disabled{cursor:default;color:var(--muted)}
 .wz-st:not(:disabled):hover{background:var(--hover)}
@@ -819,18 +838,6 @@ span.trk-t{cursor:default;min-height:0;padding-bottom:6px}
 .wz-main h1{margin:0 0 4px;font-size:30px;line-height:1.15;letter-spacing:-.01em}
 .wiz .wz-main h1:focus,.wiz .wz-main h1:focus-visible{outline:none}
 .wz-sub{margin:0 0 18px;color:var(--text-2);font-weight:700;font-size:var(--fs-md)}
-.wz-proms{display:flex;flex-direction:column;gap:14px;margin:6px 0 18px}
-.wz-prom{display:flex;gap:14px;align-items:flex-start}
-.wz-prom b{display:block;font-size:var(--fs-md)}
-.wz-prom p{margin:2px 0 0;color:var(--text-2);font-weight:700;overflow-wrap:anywhere}
-.wz-pi{flex:none;width:48px;height:48px;border-radius:12px;border:2.5px solid #14213D;background:var(--amber);color:#14213D;display:grid;place-items:center;box-shadow:inset 0 -4px 0 rgba(20,33,61,.18)}
-.wz-pi .ic{width:24px;height:24px}
-.wz-path{font-size:var(--fs-sm);background:var(--well);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
-.wz-demo{margin-top:8px}
-.wz-demo p{margin:2px 0 0;color:var(--muted);font-weight:700}
-.wz-demo .linkbtn{text-decoration:underline;padding-left:0}
-.wz-cmd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--text)!important}
-.wz-cmd code{background:var(--well);border-radius:6px;padding:3px 8px;font-weight:800}
 .wz-fields{display:grid;grid-template-columns:1fr 1fr;gap:18px 26px;margin-bottom:18px}
 .wz-f{display:flex;flex-direction:column;gap:6px;min-width:0}
 .wz-f small{color:var(--muted);font-weight:700}
@@ -895,6 +902,7 @@ button.wz-tile:hover{background:var(--hover)}
 .form .fld{display:flex;flex-direction:column;gap:6px;grid-column:1/-1}.form .fl{font-size:13px;font-weight:900;color:var(--text-2)}
 .form .netpick label{font-size:var(--fs-sm);color:var(--text)}
 .netpick img{width:22px;height:22px;object-fit:contain;display:block}
+[data-theme=dark] .netpick img{background:#fff;border-radius:3px}
 /* Visa and Amex are a wordmark in the middle of a square: crop the empty bands so the word is readable */
 .netpick img.wm{width:46px;height:22px;object-fit:cover}.netpick .ic{width:20px;height:20px}
 .netpick button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
@@ -955,9 +963,6 @@ button.wz-tile:hover{background:var(--hover)}
 .empty-state p{margin:0 0 14px;max-width:380px;font-weight:800;font-size:var(--fs-md);color:var(--text-2)}
 .wz-rname input[type=checkbox],.wz-vary input{width:auto;height:auto;flex:none;margin:0}
 /* setup review fixes */
-.wz-nl{display:block;margin-top:2px}
-p.wz-demo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 0;color:var(--text-2);font-weight:700}
-p.wz-demo code{background:var(--well);border-radius:6px;padding:3px 8px;font-weight:800;color:var(--text)}
 .wz-st.up .wz-n{border-color:var(--grey-lip);color:var(--muted);background:transparent}
 .wz-st.up{color:var(--muted)}
 .wz-st.up>.ic{color:var(--grey-lip)}
@@ -979,7 +984,6 @@ p.wz-demo code{background:var(--well);border-radius:6px;padding:3px 8px;font-wei
 .upt-t td.first small{white-space:normal;overflow:visible;text-overflow:clip}
 .wz-scrim{backdrop-filter:blur(8px)}
 [data-theme=dark] .wz-scrim{background:#070B16}
-[data-theme=dark]{--ill-navy:#9DB0DE;--ill-grey:#3A4A74}
 @media (max-width:900px){.wz-prog{width:100%}}
 .nowrap{white-space:nowrap}
 .upt-v.none{font-size:30px;letter-spacing:0}

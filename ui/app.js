@@ -3,7 +3,6 @@ import { countdown, now } from './lib/format.js';
 import { loadUsage } from './connections.js';
 import { updateStatus } from './shell.js';
 import { locale, t } from './lib/i18n.js';
-import { loadIllustrations } from './lib/ill.js';
 import { ALIAS, VIEWS, render } from './render.js';
 import { LS, S, lsGet } from './state.js';
 import { reminderStatus } from './views/settings.js';
@@ -73,7 +72,7 @@ window.addEventListener('hashchange', () => { if (location.hash.startsWith('#pai
   if (!await connecting) { showUnpaired(); return; }
   var hm = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = hm[1] || lsGet(LS.view); v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today';
   if (S.view === 'subs' && hm[2]) S.subsGroup = hm[2] === 'all' ? '' : hm[2]; // a Plans page opened by its address keeps its group
-  loadIllustrations(render); render();
+  render();
   loadFromServer().then(function () { notify(); checkUsage(); });
 })();
 window.stacktallyUI = { S: S, loadText: loadText, render: render };
