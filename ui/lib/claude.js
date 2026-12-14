@@ -11,7 +11,7 @@ export function claudeCard(x, pick) {
   var st = x.st, pct = st.pct != null && isFinite(Number(st.pct)) ? Number(st.pct) : null, plan = x.sub ? (x.sub.tier || x.sub.plan) : null;
   var name = x.email ? x.email.address : (x.a.handle || x.a.id);
   const window = st.windows.find(w => w.observedAt === st.observedAt && w.value === pct);
-  const status = st.state === 'likely_reset' ? t('ai.due') : st.stale ? t('ai.old') : L.cl[st.state];
+  const status = st.state === 'likely_reset' ? t('ai.blank') : st.stale ? t('ai.old') : L.cl[st.state];
   if (st.stale) st = { ...st, state: 'no_data' };
   var bar = pct == null ? '<div class="bar"><i style="width:0"></i></div><div class="pct"><span>' + (st.state === 'likely_reset' ? t('cl.past_reset', { date: fmtDT(st.lastResetAt) }) : t('cl.no_pct')) + '</span></div>' :
     usageBar(window) + '<div class="pct"><span>' + h(windowLabel(window?.key)) + '</span><span class="num">' + pct + '%</span></div>';

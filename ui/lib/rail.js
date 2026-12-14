@@ -41,7 +41,7 @@ export function usageRows(includeEmpty = false) {
     const plans = S.db.subscriptions.filter(s => s.accountId === a.id && ['active', 'trial', 'canceling'].includes(s.status));
     const sub = plans.find(s => s.category === 'ai') || plans[0];
     const state = u.stale || tight?.expected ? 'unknown' : u.state;
-    const text = tight?.expected ? tr('ai.due') : u.stale ? tr('ai.old') : L.cl[u.detail];
+    const text = tight?.expected ? tr('ai.blank') : u.stale ? tr('ai.old') : L.cl[u.detail];
     return { a, u, tight, state, name: accountName(a), plan: sub?.tier || sub?.plan || sub?.name,
       chip: statusChip(tone(state), h(text)) };
   });
@@ -49,8 +49,9 @@ export function usageRows(includeEmpty = false) {
 function tone(state) {
   return state === 'ready' ? 'green' : state === 'low' ? 'amber' : state === 'limit' ? 'red' : '';
 }
+// The bar holds what is left, like the number beside it.
 export function usageBar(w) {
-  const pct = Math.max(0, Math.min(100, Number(w?.value) || 0));
+  const pct = Number(Math.max(0, Math.min(100, 100 - (Number(w?.value) || 0))).toFixed(2));
   return '<div class="bar ' + tone(w?.state) + '"><i style="width:' + pct + '%"></i></div>';
 }
 function quotaRows() {
@@ -70,7 +71,7 @@ function quotaRow(r) {
     u.observedAt != null && h(tr('aiq.ago_meta', { ago: ago(u.observedAt) }))].filter(Boolean).join(' · ');
   return '<div class="aq-r" data-open="accounts:' + h(r.a.id) + '"><div class="aq-who"><b title="' + h(r.name) + '">' + h(r.name) + '</b>' +
     (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div>' + r.chip +
-    '<div class="aq-l2">' + (u.pct == null ? '' : usageBar(tight) + '<span class="num aq-pct">' + h(Number(u.pct)) + '%</span>') +
+    '<div class="aq-l2">' + (u.pct == null ? '' : usageBar(tight) + '<span class="num aq-pct">' + h(tr('aiq.left', { pct: Number(Math.max(0, 100 - u.pct).toFixed(2)) })) + '</span>') +
     '<small class="aq-meta">' + meta + '</small></div></div>';
 }
 function quotaBlock() {

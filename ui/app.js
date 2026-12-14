@@ -13,7 +13,7 @@ import './events.js';
 setInterval(function () {
   let due = false;
   document.querySelectorAll('[data-until]').forEach(function (el) { var u = +el.dataset.until; el.textContent = countdown(u); if (u <= now()) due = true; });
-  document.querySelectorAll('.ai-table [data-reset]').forEach(el => { if (+el.dataset.reset <= now()) due = true; });
+  document.querySelectorAll('.ai-grid [data-reset]').forEach(el => { if (+el.dataset.reset <= now()) due = true; });
   if (due && !S.modal && !S.setup) render();
 }, 1000);
 setInterval(function () {

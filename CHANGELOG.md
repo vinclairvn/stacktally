@@ -8,7 +8,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Link a local Codex or Claude Code account with `stacktally usage`. The server refreshes linked sources, and ambiguous weekly resets wait for account selection. A paired browser can also stop the server with explicit confirmation.
 - Claude Code can collect quotas with or without an existing status line. The link preserves Git Bash and PowerShell commands on Windows and refuses installation from the temporary npx cache.
 - The core can reconcile linked AI usage readings, track each quota window independently and warn when a provider reports usage at the configured limit. Reset reminders give the scheduled time for any provider.
-- The AI accounts page names the account to use now and shows every provider's windows, reset times and where each reading came from. Codex and Claude Code are linked there.
+- The AI accounts page leads with a card for the account to use now; every other account has its own card with what is left, when it refills and where the number came from, or a button to enter a new one. Codex and Claude Code are linked there.
+- AI quota on Today shows what is left instead of what is used.
 - One Add button takes a bank file, a pasted table, a stacktally file or a bill. Saved layouts are recognised, questions come one at a time, and price changes are applied only when ticked.
 - A merchant you have matched to a plan is proposed for that plan in the next bank file.
 - The status line in the sidebar opens a menu to close the page or stop stacktally.

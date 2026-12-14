@@ -1,10 +1,12 @@
 import { arrange } from '../arrange.js';
 import { connections, questions, toolName } from '../connections.js';
+import { statusChip } from '../lib/chips.js';
 import { arrangeButton, blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
-import { d2, fmtDate, now } from '../lib/format.js';
+import { d2, fmtDate, now, wdName } from '../lib/format.js';
 import { t as tr } from '../lib/i18n.js';
 import { logoImg, provTile } from '../lib/logos.js';
 import { ago, usageBar, usageRows, windowLabel } from '../lib/rail.js';
+import { get } from '../lib/records.js';
 import { toolbar } from '../lib/table.js';
 import { S } from '../state.js';
 import { subsTable } from './subs.js';
@@ -40,50 +42,64 @@ export function recommendation(rows) {
   return { title: tr(!readings.length ? 'ai.empty' : readings.every(r => r.u.stale || r.tight?.expected) ? 'ai.all_old' : 'ai.none') };
 }
 
-function windowCell(w, small = false) {
-  if (!w) return '<span class="ai-missing">' + h(tr('ai.missing')) + '</span>';
-  if (w.expected) return h(tr('ai.due'));
-  const at = Number(w.resetsAt);
-  const reset = !at ? '' : '<span class="ai-reset" data-reset="' + at + '">' +
-    h(w.key === '5h' ? tr('aiq.resets_in', { cd: timeLeft(at) }) : tr('ai.reset', { time: resetTime(at) })) + '</span>';
-  const pct = w.value == null ? h(tr('ai.missing')) : h(Number(w.value)) + '%';
-  const old = w.stale ? ' <span class="ai-old">' + h(tr('ai.old')) + '</span>' : '', meta = old + reset;
-  if (small) return [pct, meta].filter(Boolean).join(' · ');
-  return '<b class="ai-pct num">' + pct + '</b>' + old + (w.value == null ? '' : usageBar(w)) + reset;
+// The page speaks of what is left, never of what is used: one number per card.
+function refill(w) {
+  const at = Number(w?.resetsAt), left = at - now();
+  if (!at || left <= 0) return '';
+  const v = core.vn(at), week = /(^|:)week$/.test(w.key), sameDay = v.wd === core.vn(now()).wd && left > 864e5; // a week from today needs its date
+  const when = !week ? tr('ai.after', { cd: timeLeft(at) }) : sameDay || left > 7 * 864e5 ? resetTime(at) :
+    tr('ai.day', { day: wdName(v.wd).replace(/^Th\u1ee9/, 'th\u1ee9'), time: d2(v.h) + ':' + d2(v.mi) });
+  return '<span class="ai-refill" data-reset="' + at + '">' + h(w.key === 'week' ? tr('ai.refills', { when }) :
+    tr('ai.refills_w', { window: windowLabel(w.key).toLowerCase(), when })) + '</span>';
 }
-function accountRow(r, pick, keys) {
-  const { a, u } = r, typed = !u.source || u.source === 'manual';
-  const logo = a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
-  const label = !u.obs ? tr('ai.missing') : tr(typed ? 'ai.typed' : 'ai.read_by', { tool: toolName(u.source), ago: ago(u.observedAt).replaceAll(' ', '\u00a0') });
-  const extra = u.windows.filter(w => !['5h', 'week'].includes(w.key)).map(w =>
-    '<small>' + h(windowLabel(w.key)) + ' · ' + windowCell(w, true) + '</small>').join('');
-  return '<tr' + (u.obs ? '' : ' class="ai-blank"') + '><th scope="row"><div class="ai-who">' + logo + '<div><a href="#/ai" title="' + h(r.name) + '" data-open="accounts:' + h(a.id) + '">' + h(r.name) +
-    '</a>' + (r.plan ? '<div class="ai-plan" title="' + h(r.plan) + '">' + h(r.plan) + '</div>' : '') + (u.obs ? r.chip : '') + (r === pick ? '<span class="chip use">' + h(tr('cl.use_this')) + '</span>' : '') +
-    '</div></div></th>' + (u.obs ? keys.map(key => '<td><span class="ai-label">' + h(windowLabel(key)) + '</span>' +
-      windowCell(u.windows.find(w => w.key === key)) + (key === 'week' ? extra : '') + '</td>').join('') : '') +
-    '<td' + (u.obs ? '' : ' colspan="' + (keys.length + 1) + '"') + '><div class="ai-read">' + (u.obs ? ic(typed ? 'pen' : 'monitor') : '') + '<span>' + h(u.obs ? label : tr('ai.none_yet')) + '</span>' +
-    (typed ? '<button class="btn sm" data-act="new-obs" data-v="' + h(a.id) + '">' + h(tr('ai.update')) + '</button>' : '') + '</div></td></tr>';
+const percent = w => Number(Math.max(0, 100 - Number(w.value)).toFixed(2));
+// What a card can honestly say: a number that is current, a number that is old, or no number at all.
+// One window may be past its reset while another still holds: the one that holds is shown, as an old number.
+const known = r => r.u.windows.find(w => !w.expected && w.value != null);
+function kind(r) {
+  const past = !!r.tight?.expected || r.u.stale;
+  return !r.u.obs || (past && !known(r)) ? 'blank' : past ? 'old' : r.state;
 }
-function accountsTable(rows, pick) {
-  if (!rows.length) return '<div class="empty"><button class="btn" data-act="new" data-c="accounts">' + ic('plus') + h(tr('ai.new')) + '</button></div>';
-  // A window that no account has ever reported gets no column.
-  const keys = ['5h', 'week'].filter(key => key === 'week' || rows.some(r => r.u.windows.some(w => w.key === key)));
-  const heads = ['ai.account', ...(keys.length > 1 ? ['ai.hours'] : []), 'ai.week', 'ai.read'].map(key => '<th scope="col">' + h(tr(key)) + '</th>').join('');
-  return '<table class="ai-table" aria-label="' + h(tr('nav.ai')) + '"><thead><tr>' + heads + '</tr></thead><tbody>' +
-    rows.map(r => accountRow(r, pick, keys)).join('') + '</tbody></table>';
+const CARD_ORDER = ['ready', 'low', 'old', 'limit', 'unknown', 'blank'];
+function accountCard(r, pick, title, full) {
+  const { a, u } = r, lead = r === pick, k = kind(r), blank = k === 'blank', typed = !u.source || u.source === 'manual';
+  const logo = a.platform === 'claude' ? logoImg('claude', 'lg') : provTile(a.providerId, a.platform).replace('class="logo', 'class="logo lg');
+  const chip = blank ? statusChip('', h(tr('ai.blank'))) : lead ? statusChip(k === 'low' ? 'amber' : 'green', h(tr('ai.now'))) :
+    k === 'ready' ? statusChip('green', h(tr('ai.ok'))) : k === 'old' ? statusChip('', h(tr('ai.old'))) : r.chip;
+  // A blocked account comes back when its last blocking window does.
+  const w = k === 'limit' ? u.windows.filter(x => x.state === 'limit').sort((x, y) => (y.resetsAt || 0) - (x.resetsAt || 0))[0] || r.tight : k === 'old' ? known(r) : r.tight;
+  const others = blank ? '' : u.windows.filter(x => x !== w && x.value != null && !x.expected).map(x =>
+    '<small>' + h(tr('ai.also', { window: windowLabel(x.key), pct: percent(x) })) + '</small>').join('');
+  const level = blank ? '<button class="btn" data-act="new-obs" data-v="' + h(a.id) + '">' + ic('pen') + h(tr('ai.enter')) + '</button>' :
+    '<div class="ai-level">' + (w?.value == null ? '' : '<div class="ai-left">' + h(tr('ai.remains')) + ' <b class="num">' + percent(w) + '%</b></div>' + usageBar(w)) +
+      refill(w) + others + '</div>';
+  const label = tr(typed ? 'ai.typed' : 'ai.read_by', { tool: toolName(u.source), ago: ago(u.observedAt) });
+  const foot = blank ? '' : '<div class="foot"><small class="muted" title="' + h(label) + '">' + h(label) + '</small><button class="ib" data-act="new-obs" data-v="' + h(a.id) +
+    '" title="' + h(tr('ai.enter')) + '" aria-label="' + h(tr('ai.enter')) + '">' + ic('pen') + '</button></div>';
+  return '<article class="cl ai-card' + (lead ? ' lead' + (full ? ' full' : '') : '') + '" data-st="' + (k === 'limit' ? 'limited' : k) + '" aria-label="' + h(lead ? title : r.name) + '" data-open="accounts:' + h(a.id) + '">' +
+    '<div class="top-row">' + chip + '</div><div class="who">' + logo + '<div><a class="em" href="#/ai" data-open="accounts:' + h(a.id) + '" title="' + h(r.name) + '">' + h(r.name) + '</a>' +
+    (r.plan ? '<small class="plan" title="' + h(r.plan) + '">' + h(r.plan) + '</small>' : '') + '</div></div>' + level + foot + '</article>';
+}
+// An image or voice service nobody ever recorded is not waiting for a number: one quiet button instead of a card.
+const untracked = r => !r.u.obs && !['claude', 'chatgpt'].includes(r.a.platform) && !S.usage?.sources.some(s => s.accountId === r.a.id);
+function accountCards(all, pick, title) {
+  const rest = all.every(untracked) ? [] : all.filter(untracked), rows = all.filter(r => !rest.includes(r));
+  if (!rows.length) return blk(3, '<div class="empty"><button class="btn" data-act="new" data-c="accounts">' + ic('plus') + h(tr('ai.new')) + '</button></div>', 'flat');
+  const full = rows.length === 1 || rows.length % 3 === 0; // otherwise the last row would hold one card and a hole
+  return '<div class="s3 ai-cards"><div class="ai-grid">' + rows.map(r => accountCard(r, pick, title, full)).join('') + '</div>' + (rest.length ? '<div class="row ai-rest"><span>' + h(tr('ai.rest')) + '</span>' + rest.map(r =>
+    '<button class="btn sm" data-act="new-obs" data-v="' + h(r.a.id) + '">' + h(get('providers', r.a.providerId)?.name || r.name) + '</button>').join('') + '</div>' : '') + '</div>';
 }
 
 export function vAI() {
-  const rows = usageRows(true), { pick, title, detail } = recommendation(rows);
+  const rows = usageRows(true), { pick, title } = recommendation(rows);
   const refresh = '<button id="ai-refresh" class="btn' + (S.pending.length ? '' : ' pri') + '" data-act="usage-refresh"' +
     (S.usageBusy ? ' disabled' : '') + '>' + ic('refresh') + h(tr('ai.refresh')) + '</button>';
-  rows.sort((a, b) => Number(b === pick) - Number(a === pick) || Number(!!b.u.obs) - Number(!!a.u.obs));
+  rows.sort((a, b) => Number(b === pick) - Number(a === pick) || CARD_ORDER.indexOf(kind(a)) - CARD_ORDER.indexOf(kind(b)));
   const html = '<div class="ai-head">' + pageHead(tr('nav.ai'), '', refresh, true) +
-    '<p role="status"><strong>' + h(title) + '</strong>' + (detail ? ' <span class="ai-why">' + h(detail) + '</span>' : '') + '</p></div>' +
+    (pick || !rows.length ? '' : '<p role="status">' + h(title) + '</p>') + '</div>' + // the first card is the answer; a sentence stands in only when no account can be used
     (S.usageError ? '<div role="alert" class="ai-error">' + h(S.usageError) + '</div>' : '') +
     (S.usageNotice ? '<p role="status">' + h(S.usageNotice) + '</p>' : '') + questions();
-  const B = [{ id: 'accounts', w: 3, html: blk(3, accountsTable(rows, pick), 'flat hero ai-quota') }];
-  if (S.usage?.tools.length) B.push({ id: 'connections', w: 3, html: blk(3, connections(), 'ai-connections') });
+  const B = [{ id: 'accounts', w: 3, html: accountCards(rows, pick, title) }];
   const aiAll = S.db.subscriptions.filter(s => s.category === 'ai'), nCanc = aiAll.filter(s => s.status === 'canceled').length, showCanc = !!S.showCanc?.ai;
   const subs = aiAll.filter(s => s.status !== 'expired' && (showCanc || s.status !== 'canceled'));
   const actions = '<div class="row"><button class="btn sm" data-act="new-obs">' + ic('plus') + h(tr('cl.new_obs')) +
@@ -91,5 +107,6 @@ export function vAI() {
   const toggle = nCanc ? '<button class="linkbtn" data-act="showcanc" data-v="ai">' + h(showCanc ? tr('cancel.hide') : tr('cancel.show', { n: nCanc })) + '</button>' : '';
   const table = subsTable('ai', subs);
   B.push({ id: 'all', w: 3, html: blk(3, sectionHead('ai', tr('ai.all'), subs.length, '', toggle + actions) + toolbar('ai', [], 'tb.u.plan') + table, 'flat ai-plans') });
+  if (S.usage?.tools.length) B.push({ id: 'connections', w: 3, html: blk(3, connections(), 'ai-connections') });
   return html + arrange('ai', B) + '<div class="row ai-layout">' + arrangeButton() + '</div>';
 }

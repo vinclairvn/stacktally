@@ -67,7 +67,7 @@ test('headline picks a current ready account by the tightest window, then low, w
   assert.equal(choose().title, 'Use work now');
   assert.match(choose().detail, /67% of the 5-hour/);
   const rail = railBlocks().find(b => b.id === 'aiquota').html;
-  assert.match(rail, /33%/);
+  assert.match(rail, /67% left/);
   assert.match(rail, /5-hour/);
   assert.match(rail, /Ready to use/);
   S.db.usageObs[0].windows[1].value = 83;
@@ -78,7 +78,7 @@ test('all blocked: wait for both limits, then choose the earliest account', () =
   read('work', [win('5h', 96, 1), win('week', 97, 5)]);
   read('home', [win('week', 100, 2)]);
   assert.match(choose().title, /home comes back first at/);
-  assert.match(vAI(), /bar red"><i style="width:96%/);
+  assert.match(vAI(), /bar red"><i style="width:3%.*5-hour: 4% left/);
 });
 test('nothing recorded, old and expired readings never recommend a ready account', () => {
   assert.match(choose().title, /No usage recorded/);
@@ -86,10 +86,26 @@ test('nothing recorded, old and expired readings never recommend a ready account
   read('work', [win('week', 12, 48)], 30);
   assert.match(choose().title, /old.*Refresh/);
   read('home', [win('5h', 1, -0.5)]);
-  assert.match(vAI(), /Due to reset/);
+  assert.match(vAI(), /No new number/);
   for (const html of [vAI(), railBlocks().find(b => b.id === 'aiquota').html]) {
     assert.doesNotMatch(html, /Ready to use|Use this one|Use home now/);
   }
+});
+test('cards: the one to use leads, an old number says so, a missing one asks for it, and every figure is what is left', () => {
+  read('work', [win('week', 22, 48)], 30);
+  read('home', [win('week', 40, 48), win('5h', 10)]);
+  const cards = vAI().split('<article ').slice(1);
+  assert.equal(cards.length, 2);
+  assert.match(cards[0], /class="cl ai-card lead".*aria-label="Use home now".*Use now.*<b class="num">60%<\/b>.*width:60%.*Refills .*5-hour: 90% left/);
+  assert.match(cards[1], /data-st="old".*Old reading.*<b class="num">78%<\/b>/);
+  assert.doesNotMatch(cards[1], /Usable|Use now/);
+  S.db.accounts.push({ id: 'acct_voice', providerId: 'prov_openai', handle: 'voice' });
+  assert.equal(vAI().split('<article ').length, 3);
+  assert.match(vAI(), /ai-rest.*data-v="acct_voice"/);
+  S.db.usageObs[0].windows[0].resetsAt = time(-1);
+  const due = vAI().split('<article ')[2];
+  assert.match(due, /data-st="blank".*No new number.*data-act="new-obs" data-v="acct_work".*Enter number/);
+  assert.doesNotMatch(due.split('</article>')[0], /%|class="bar/);
 });
 test('escape account HTML, include other models and one question per reading, keep typed Update tied to the account', () => {
   S.db.accounts[1].handle = '<img onerror="bad">';
@@ -102,7 +118,7 @@ test('escape account HTML, include other models and one question per reading, ke
   assert.match(html, /data-act="new-obs" data-v="acct_work"/);
   assert.equal(html.match(/Which account is this/g).length, 1);
   assert.equal(html.match(/data-act="usage-assign"/g).length, 2);
-  assert.ok(html.indexOf('Which account') < html.indexOf('ai-table'));
+  assert.ok(html.indexOf('Which account') < html.indexOf('ai-grid'));
 });
 test('consent, account matching and Claude Code settings preview escape tool output and keep preview private', () => {
   const before = JSON.stringify(S.db);
@@ -227,7 +243,7 @@ test('404 hides Connections while keeping manual usage, assignment uses the curr
   stub(path => path === '/api/usage' ? reply({}, 404) : reply({ text: core.serialize(S.db) }));
   await loadUsage();
   assert.doesNotMatch(vAI(), /Connections/);
-  assert.match(vAI(), /Update/);
+  assert.match(vAI(), /Enter number/);
   const baseRev = S.baseRev;
   await usageAction('usage-assign', { dataset: { v: 'r', account: 'acct_home' } });
   assert.deepEqual(calls[1], ['/api/usage/assign', { unsure: 'r', accountId: 'acct_home', baseRev }]);
@@ -315,7 +331,7 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
   await act('refresh');
   assert.equal(S.usage.sources[0].code, 'duplicate');
   // The fake five-hour window reset in 1970. Only current numbers belong on the page.
-  assert.match(vAI(), /acct_codex.*Due to reset.*90%.*0%.*5%/);
+  assert.match(vAI(), /acct_codex.*At the limit.*10%<.*95% left.*100% left/);
   assert.doesNotMatch(vAI(), /Could not check/);
 
   const linkClaude = async () => {
@@ -348,7 +364,7 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
     assert.equal(S.usageError, null);
   }
   await push(31, 0);
-  assert.match(vAI(), /acct_first.*31%/);
+  assert.match(vAI(), /acct_first.*69%/);
   await push(47, 3600);
   assert.match(vAI(), /Which account is this.*47% used/);
   assert.equal(S.usage.unsure.length, 1);
@@ -356,7 +372,7 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
   assert.deepEqual(question.accountIds.sort(), ['acct_first', 'acct_second']);
   await act('assign', question.id, 'acct_second');
   assert.doesNotMatch(vAI(), /Which account is this/);
-  assert.match(vAI(), /acct_second.*47%/);
+  assert.match(vAI(), /acct_second.*53%/);
   assert.equal(S.db.usageObs.find(o => o.accountId === 'acct_second').windows[0].value, 47);
   await act('unlink', source);
   assert.match(page.dialog.innerHTML, /Before.*After.*echo synthetic.*Remove line and disconnect/);
