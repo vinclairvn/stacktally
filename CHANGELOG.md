@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-14
 
 ### Added
 - Link a local Codex or Claude Code account with `stacktally usage`. The server refreshes linked sources, and ambiguous weekly resets wait for account selection. A paired browser can also stop the server with explicit confirmation.
@@ -216,6 +216,7 @@ First public version.
 - Edits made while a save is in flight are kept and saved next.
 - A missing `xdg-open` or `open` no longer crashes the CLI; the address is printed instead.
 
+[0.3.0]: https://github.com/vinclairvn/stacktally/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/vinclairvn/stacktally/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/vinclairvn/stacktally/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/vinclairvn/stacktally/compare/v0.2.0...v0.2.1
