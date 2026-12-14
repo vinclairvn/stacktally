@@ -287,7 +287,7 @@ test('the catalog: about 80 services, 4 to 6 tiles per group where there are tha
   for (const g of Object.keys(T.TEMPLATES)) assert.ok(T.topOf(g).length <= 6 && T.topOf(g).length >= 1, g);
   for (const x of all) { if (x.logo) assert.match(x.logo, /^[a-z0-9]+$/, x.id + ' logo slug'); assert.ok(x.usd > 0, x.id + ' has a typical price'); }
   const slugs = new Set(all.map((x) => x.logo));
-  for (const s of ['netflix', 'spotify', 'youtube', 'icloud', 'googleone', 'microsoft', 'perplexity', 'googlegemini', 'notion', 'canva', 'adobe', 'dropbox', 'figma', 'github', 'duolingo', 'amazonprime', 'disneyplus', 'applemusic', 'audible', 'grammarly', 'slack', 'zoom', '1password', 'bitwarden', 'nordvpn', 'expressvpn', 'anthropic', 'google']) assert.ok(slugs.has(s), 'a template uses the logo ' + s);
+  for (const s of ['netflix', 'spotify', 'youtube', 'icloud', 'google', 'microsoft', 'perplexity', 'googlegemini', 'notion', 'canva', 'adobe', 'dropbox', 'figma', 'github', 'duolingo', 'amazonprime', 'disneyplus', 'applemusic', 'audible', 'grammarly', 'slack', 'zoom', '1password', 'bitwarden', 'nordvpn', 'expressvpn', 'anthropic', 'google']) assert.ok(slugs.has(s), 'a template uses the logo ' + s);
 });
 
 test('search: starts-with first, then a word start, then contains; accents ignored; only the groups that are on', () => {

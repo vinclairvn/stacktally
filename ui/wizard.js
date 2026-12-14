@@ -1,6 +1,6 @@
 import { commit } from './lib/api.js';
 import { h, ic } from './lib/dom.js';
-import { approx, fmtD, fmtDate, fmtGuide, fmtMoney, now, whenText } from './lib/format.js';
+import { approx, fmtD, fmtDate, fmtGuide, fmtMoney, now, tplPrice, whenText } from './lib/format.js';
 import { L, getLang, locale, t, tn } from './lib/i18n.js';
 import { ill } from './lib/ill.js';
 import { REMIND_DAYS, STEPS, addCustomGroup, addFromTemplate, addTyped, blankRow, budgetSample, buildSetupOps, currencyChoices, currencyGroups, tzLabel, groupIds, last4Of, needsSetup, newDraft, offsetChoices, offsetLabel, parseDateText, samplePrice, templateOf, setupTotal, submitCardForm, templateRow, toggleGroup, tzName, tzOffsetNow } from './lib/setup.js';
@@ -121,15 +121,14 @@ function plans() {
     var tpls = topOf(g), body;
     if (tpls.length) body = '<div class="wz-tpls">' + tpls.map(function (x) {
       var on = d.rows.some(function (r) { return r.key === x.id; }), nm = tplName(x);
-      return '<button type="button" class="wz-tile wz-tpl' + (on ? ' on' : '') + '" data-act="wz-tpl" data-v="' + h(x.id) + '" data-fid="t:' + h(x.id) + '" aria-pressed="' + on + '"><span class="wz-ck" aria-hidden="true">' + (on ? ic('check') : '') + '</span>' + tplLogo(x) + '<b>' + h(nm) + '</b></button>';
+      return '<button type="button" class="wz-tile wz-tpl' + (on ? ' on' : '') + '" data-act="wz-tpl" data-v="' + h(x.id) + '" data-fid="t:' + h(x.id) + '" aria-pressed="' + on + '"><span class="wz-ck" aria-hidden="true">' + (on ? ic('check') : '') + '</span>' + logoImg(x.logo || nm) + '<span class="tw"><b>' + h(nm) + '</b><small>' + h(tplPrice(x)) + '</small></span></button>';
     }).join('') + '</div>';
     else body = '<p class="wz-none">' + h(t(g === 'domains' ? 'wz.p_dom' : 'wz.p_own')) + '</p>';
     return '<div class="wz-sec"><h2>' + ic(groupIcon(g)) + h(gname(g)) + '</h2>' + body + '</div>';
   }).join('');
   var head = d.rows.length ? '<div class="wz-rows" role="list" aria-label="' + h(t('wz.rows')) + '">' + d.rows.map(planRow).join('') + '</div>' : '';
   return '<h1 id="wz-h" tabindex="-1">' + h(t('wz.p_h')) + '</h1><p class="wz-sub">' + h(t('wz.p_sub')) + '</p>' + searchBox() + secs +
-    '<div class="wz-more"><button type="button" class="linkbtn" data-act="wz-addrow" data-fid="addrow">' + ic('plus') + h(t('wz.p_else')) + '</button></div>' + head +
-    '<div class="wz-csv"><button type="button" class="linkbtn" data-act="wz-csv" data-fid="csv">' + ic('doc') + h(t('wz.csv')) + '</button></div>';
+    '<div class="wz-more"><button type="button" class="linkbtn" data-act="wz-addrow" data-fid="addrow">' + ic('plus') + h(t('wz.p_else')) + '</button><button type="button" class="linkbtn" data-act="wz-csv" data-fid="csv">' + ic('doc') + h(t('wz.csv')) + '</button></div>' + head;
 }
 function cards() {
   var d = S.setup, f = d.card;
@@ -146,8 +145,8 @@ function cards() {
   return '<h1 id="wz-h" tabindex="-1">' + h(t('wz.c_h')) + '</h1><p class="wz-sub">' + h(t('wz.c_sub')) + '</p><div class="wz-two"><div class="wz-colA">' +
     '<div class="wz-box"><h3>' + ic('cards') + h(t('wz.cards')) + '</h3>' + list + '</div>' +
     '<div class="wz-box"><h3>' + ic('plus') + h(t('wz.add_card')) + '</h3><div class="wz-cf">' +
-    '<label for="wz-c-label">' + h(t('wz.label')) + '</label><input id="wz-c-label" data-wz="card" data-f="label" data-fid="cl" value="' + h(f.label) + '" maxlength="60" autocomplete="off">' +
-    '<span class="wz-cl" id="wz-c-net">' + h(t('wz.network')) + '</span><div class="netpick" role="group" aria-labelledby="wz-c-net">' + nets + '</div>' +
+    '<label for="wz-c-label">' + h(t('wz.label')) + '</label><input id="wz-c-label" class="wide" data-wz="card" data-f="label" data-fid="cl" value="' + h(f.label) + '" maxlength="60" autocomplete="off">' +
+    '<span class="wz-cl" id="wz-c-net">' + h(t('wz.network')) + '</span><div class="netpick wide" role="group" aria-labelledby="wz-c-net">' + nets + '</div>' +
     '<label for="wz-c-last4">' + h(t('wz.last4')) + '</label><input id="wz-c-last4" data-wz="card" data-f="last4" data-fid="c4" value="' + h(f.last4) + '" inputmode="numeric" autocomplete="off" placeholder="4242">' +
     '<label for="wz-c-exp">' + h(t('wz.expiry')) + '</label><input id="wz-c-exp" data-wz="card" data-f="exp" data-fid="ce" value="' + h(f.exp) + '" autocomplete="off" placeholder="09/28"></div>' +
     (d.err ? '<p class="wz-err" role="alert">' + h(d.err) + '</p>' : '') + '<button type="button" class="btn sm" data-act="wz-addcard" data-fid="addcard">' + ic('plus') + h(t('wz.add_card_btn')) + '</button></div>' +
@@ -172,7 +171,7 @@ export function wizard() {
     return '<li><button type="button" class="wz-st' + cls + '" data-act="wz-go" data-v="' + n + '" data-fid="st:' + n + '"' + (can ? '' : ' disabled') + (n === s ? ' aria-current="step"' : '') + '><span class="wz-n">' + (cls === ' done' ? ic('check') : n) + '</span>' + ic(STEP_IC[n - 1]) + '<span>' + h(stepName(n)) + '</span></button></li>';
   }).join('') + '</ol>' + ill(STEP_ILL[s - 1]) + '</nav>';
   var go = '<button type="button" class="btn go" data-act="wz-next" data-fid="next">' + h(t(last ? 'wz.finish' : 'wz.continue')) + ic(last ? 'check' : 'arrow') + '</button>';
-  return '<div class="scrim wz-scrim"></div><div class="wiz' + (s <= 3 ? ' short' : '') + '" role="dialog" aria-modal="true" aria-labelledby="wz-h"><div class="wz-body">' + rail + '<div class="wz-main">' + BODY[s]() + '</div></div>' +
+  return '<div class="scrim wz-scrim"></div><div class="wiz" role="dialog" aria-modal="true" aria-labelledby="wz-h"><div class="wz-body">' + rail + '<div class="wz-main">' + BODY[s]() + '</div></div>' +
     '<div class="wz-foot"><div class="wz-sum" id="wz-sum" aria-live="polite">' + sumText() + '</div><div class="wz-prog"><span>' + h(t('wz.step_of', { n: s, total: STEPS })) + '</span><div class="bar" role="progressbar" aria-label="' + h(t('wz.progress')) + '" aria-valuetext="' + h(t('wz.step_of', { n: s, total: STEPS })) + '" aria-valuemin="1" aria-valuemax="' + STEPS + '" aria-valuenow="' + s + '"><i style="width:' + Math.round(s * 100 / STEPS) + '%"></i></div></div>' +
     '<button type="button" class="linkbtn wz-skip" data-act="wz-skip" data-fid="skip">' + h(t('wz.skip')) + '</button>' + go + '</div></div>';
 }

@@ -1,6 +1,6 @@
 // ---------- first-run setup: typical plans per group ----------
 // One data file. Each template is a plan a person is likely to have, with a typical price in USD. About 80 of them: the ones marked top:true are the
-// tiles of the setup screen (4 to 6 per group); the rest are found by typing in the search box above the tiles.
+// tiles of the setup screen (3 or 6 per group, so that every row of three is full); the rest are found by typing in the search box above the tiles.
 // The setup screen shows the price as typical (or converted through the user's own rates) and the user edits it to match the bill.
 // id: short key (also the base of the record id); name: a brand name, or nameKey: a key in ui/i18n for a generic one ("Phone plan");
 // cat: the plan category in the core (it decides the group); usd: typical price per charge; cycle: a plan cycle of the core;
@@ -13,7 +13,7 @@ export var TEMPLATES = {
     { id: 'spotify', name: 'Spotify', cat: 'saas', usd: 11.99, cycle: 'monthly', days: 14, logo: 'spotify', top: true },
     { id: 'youtube-premium', name: 'YouTube Premium', cat: 'saas', usd: 13.99, cycle: 'monthly', days: 19, logo: 'youtube', top: true },
     { id: 'icloud', name: 'iCloud+', cat: 'saas', usd: 2.99, cycle: 'monthly', days: 9, logo: 'icloud', top: true },
-    { id: 'google-one', name: 'Google One', cat: 'saas', usd: 1.99, cycle: 'monthly', days: 22, logo: 'googleone', top: true },
+    { id: 'google-one', name: 'Google One', cat: 'saas', usd: 1.99, cycle: 'monthly', days: 22, logo: 'google', top: true },
     { id: 'microsoft-365', name: 'Microsoft 365', cat: 'saas', usd: 99.99, cycle: 'yearly', days: 120, logo: 'microsoft', top: true },
     { id: 'disney-plus', name: 'Disney+', cat: 'saas', usd: 13.99, cycle: 'monthly', days: 6, logo: 'disneyplus' },
     { id: 'amazon-prime', name: 'Amazon Prime', cat: 'saas', usd: 14.99, cycle: 'monthly', days: 23, logo: 'amazonprime' },
@@ -58,14 +58,14 @@ export var TEMPLATES = {
     { id: 'chatgpt-pro', name: 'ChatGPT Pro', cat: 'ai', usd: 200, cycle: 'monthly', days: 9, logo: 'openai' },
     { id: 'claude-max', name: 'Claude Max', cat: 'ai', usd: 100, cycle: 'monthly', days: 18, logo: 'anthropic' },
     { id: 'supergrok', name: 'SuperGrok', cat: 'ai', usd: 30, cycle: 'monthly', days: 7, logo: 'grok' },
-    { id: 'github-copilot', name: 'GitHub Copilot', cat: 'ai', usd: 10, cycle: 'monthly', days: 14, logo: 'github' },
+    { id: 'github-copilot', name: 'GitHub Copilot', cat: 'ai', usd: 10, cycle: 'monthly', days: 14, logo: 'github', top: true },
     { id: 'cursor', name: 'Cursor Pro', cat: 'ai', usd: 20, cycle: 'monthly', days: 5, logo: 'cursor' },
     { id: 'copilot-pro', name: 'Microsoft Copilot Pro', cat: 'ai', usd: 20, cycle: 'monthly', days: 23, logo: 'microsoft' },
     { id: 'mistral-pro', name: 'Le Chat Pro', cat: 'ai', usd: 14.99, cycle: 'monthly', days: 11, logo: 'mistral' },
     { id: 'midjourney', name: 'Midjourney', cat: 'ai', usd: 10, cycle: 'monthly', days: 19, logo: 'midjourney' },
     { id: 'runway', name: 'Runway', cat: 'ai', usd: 15, cycle: 'monthly', days: 27, logo: 'runway' },
     { id: 'ideogram', name: 'Ideogram Plus', cat: 'ai', usd: 7, cycle: 'monthly', days: 6, logo: 'ideogram' },
-    { id: 'elevenlabs', name: 'ElevenLabs', cat: 'ai', usd: 5, cycle: 'monthly', days: 15, logo: 'elevenlabs' },
+    { id: 'elevenlabs', name: 'ElevenLabs', cat: 'ai', usd: 5, cycle: 'monthly', days: 15, logo: 'elevenlabs', top: true },
     { id: 'suno', name: 'Suno Pro', cat: 'ai', usd: 10, cycle: 'monthly', days: 22, logo: 'suno' }
   ],
   bills: [
@@ -73,8 +73,8 @@ export var TEMPLATES = {
     { id: 'internet', nameKey: 'tpl.internet', cat: 'bill', usd: 30, cycle: 'monthly', days: 11, top: true },
     { id: 'electricity', nameKey: 'tpl.electricity', cat: 'bill', usd: 60, cycle: 'monthly', days: 13, varies: true, top: true },
     { id: 'water', nameKey: 'tpl.water', cat: 'bill', usd: 15, cycle: 'monthly', days: 17, varies: true, top: true },
-    { id: 'gas', nameKey: 'tpl.gas', cat: 'bill', usd: 25, cycle: 'monthly', days: 15, varies: true },
-    { id: 'rent', nameKey: 'tpl.rent', cat: 'bill', usd: 800, cycle: 'monthly', days: 2 },
+    { id: 'gas', nameKey: 'tpl.gas', cat: 'bill', usd: 25, cycle: 'monthly', days: 15, varies: true, top: true },
+    { id: 'rent', nameKey: 'tpl.rent', cat: 'bill', usd: 800, cycle: 'monthly', days: 2, top: true },
     { id: 'cable-tv', nameKey: 'tpl.cable', cat: 'bill', usd: 40, cycle: 'monthly', days: 19 },
     { id: 'waste', nameKey: 'tpl.waste', cat: 'bill', usd: 12, cycle: 'monthly', days: 21 }
   ],
@@ -90,14 +90,14 @@ export var TEMPLATES = {
   memberships: [
     { id: 'gym', nameKey: 'tpl.gym', cat: 'membership', usd: 40, cycle: 'monthly', days: 3, top: true },
     { id: 'club', nameKey: 'tpl.club', cat: 'membership', usd: 60, cycle: 'yearly', days: 90, top: true },
-    { id: 'yoga', nameKey: 'tpl.yoga', cat: 'membership', usd: 60, cycle: 'monthly', days: 12 },
+    { id: 'yoga', nameKey: 'tpl.yoga', cat: 'membership', usd: 60, cycle: 'monthly', days: 12, top: true },
     { id: 'coworking', nameKey: 'tpl.coworking', cat: 'membership', usd: 150, cycle: 'monthly', days: 6 },
     { id: 'costco', name: 'Costco', cat: 'membership', usd: 65, cycle: 'yearly', days: 180, logo: 'costco' }
   ],
   loans: [
     { id: 'phone-installment', nameKey: 'tpl.phone_loan', cat: 'loan', usd: 45, cycle: 'monthly', days: 10, top: true },
     { id: 'car-loan', nameKey: 'tpl.car_loan', cat: 'loan', usd: 350, cycle: 'monthly', days: 5, top: true },
-    { id: 'mortgage', nameKey: 'tpl.mortgage', cat: 'loan', usd: 1200, cycle: 'monthly', days: 1 },
+    { id: 'mortgage', nameKey: 'tpl.mortgage', cat: 'loan', usd: 1200, cycle: 'monthly', days: 1, top: true },
     { id: 'student-loan', nameKey: 'tpl.student_loan', cat: 'loan', usd: 300, cycle: 'monthly', days: 16 },
     { id: 'personal-loan', nameKey: 'tpl.personal_loan', cat: 'loan', usd: 200, cycle: 'monthly', days: 20 }
   ]
@@ -113,7 +113,7 @@ export function findTemplate(id) {
   Object.keys(TEMPLATES).forEach(function (g) { TEMPLATES[g].forEach(function (x) { if (x.id === id) out = Object.assign({ group: g }, x); }); });
   return out;
 }
-// The tiles of a group: its 4 to 6 most common templates. The rest are found by typing in the search box.
+// The tiles of a group: its 3 or 6 most common templates. The rest are found by typing in the search box.
 // the brand logo slug of the template whose brand name is `name` (case and accents ignored); null when there is none
 export function logoFor(name) {
   var n = fold(name), out = null; if (!n) return null;

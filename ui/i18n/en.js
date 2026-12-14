@@ -1298,6 +1298,8 @@ export default {
   'emp.domains': 'No domains yet. Add one and you will see when it expires.',
   'emp.domains_btn': 'Add a domain',
   'set.run_setup': 'Run setup again',
+  'tpl.per_monthly': 'month',
+  'tpl.per_yearly': 'year',
   'tpl.phone': 'Phone plan',
   'tpl.internet': 'Home internet',
   'tpl.electricity': 'Electricity',

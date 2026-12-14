@@ -23,6 +23,8 @@ export function fmtGuide(n, cur) {
   if (getLang() !== 'vi') return fmtMoney({ amount: n, currency: cur });
   try { return new Intl.NumberFormat(locale(), { style: 'currency', currency: cur, currencyDisplay: 'code', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n); } catch (e) { return n + ' ' + cur; }
 }
+// the usual price under a service's name: "15.49 USD / month"; a guide in USD, never a figure from the user's data
+export function tplPrice(x) { return fmtGuide(x.usd, 'USD') + ' / ' + t('tpl.per_' + x.cycle); }
 export function fmtMoney(m, o) { return !m || m.amount == null ? '—' : money(m.amount, m.currency, o); }
 // the mark in front of a converted figure: "≈ " for a partial result (a refund of unknown amount, so the real figure can be lower or higher),
 // "≥ " when some items had no rate or price, "≈ " when a rate was used, else nothing. A result without `partial` keeps the old behaviour.

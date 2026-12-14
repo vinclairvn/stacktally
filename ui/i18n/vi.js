@@ -1298,6 +1298,8 @@ export default {
   'emp.domains': 'Chưa có tên miền nào. Thêm một cái để biết khi nào nó hết hạn.',
   'emp.domains_btn': 'Thêm tên miền',
   'set.run_setup': 'Chạy lại phần thiết lập',
+  'tpl.per_monthly': 'tháng',
+  'tpl.per_yearly': 'năm',
   'tpl.phone': 'Gói điện thoại',
   'tpl.internet': 'Internet nhà',
   'tpl.electricity': 'Tiền điện',
