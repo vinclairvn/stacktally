@@ -334,7 +334,7 @@ test('a base64 order email saves just the reviewed transaction and evidence name
   const original = globalThis.FormData;
   const form = document.getElementById('csvform');
   form.reportValidity = () => true;
-  const fields = { txnAt: '2026-12-08', 'original.amount': '25', 'original.currency': 'USD', paymentMethodId: 'pm_demo' };
+  const fields = { txnAt: '2026-12-08', 'original.amount': '25', 'original.currency': 'USD', paymentMethodId: 'pm_demo', billStatus: 'paid' };
   globalThis.FormData = class extends Map { constructor() { super(Object.entries(fields)); } };
   try {
     act('go');
@@ -347,6 +347,41 @@ test('a base64 order email saves just the reviewed transaction and evidence name
     assert.doesNotMatch(core.serialize(server), /pixel|schema\.org|<script/);
     assert.equal(posts.length, 1);
   } finally { globalThis.FormData = original; delete form.reportValidity; }
+});
+
+test('an unpaid bill is an invoice, not money spent; the same number is never counted twice', async () => {
+  load(); C.openCsv();
+  const original = globalThis.FormData, form = document.getElementById('csvform'), start = server.transactions.length;
+  form.reportValidity = () => true;
+  const submit = async (text, extra = {}) => {
+    if (!S.modal) C.openCsv();
+    await pick('bill.txt', text);
+    const { amount, currency, ...read } = S.csvi.read, fields = { ...read, 'original.amount': String(amount), 'original.currency': currency, billStatus: read.status || '', invoiceNo: read.invoiceNo || '', ...extra };
+    globalThis.FormData = class extends Map { constructor() { super(Object.entries(fields)); } };
+    act('go');
+    await (await import('../ui/lib/api.js')).save();
+  };
+  const bill = state => 'Invoice number: B-29\n' + state + 'Date: 2026-12-01\nTotal: USD 29\nMerchant: Sample Studio';
+  const spent = () => core.ledger(server).filter(p => p.original?.amount === 29).length;
+  try {
+    await submit(bill('')); // the bill does not say: nothing is saved until the reader answers
+    assert.ok(S.csvi.err); assert.equal(server.invoices.filter(i => i.number === 'B-29').length, 0);
+    await submit(bill('Status: due\n'));
+    assert.equal(server.transactions.length, start);
+    assert.equal(server.invoices.find(i => i.number === 'B-29').status, 'due');
+    assert.equal(spent(), 0);
+    await submit(bill('Status: paid\n'));
+    assert.equal(server.transactions.length, start + 1);
+    assert.equal(server.invoices.find(i => i.number === 'B-29').status, 'paid');
+    assert.equal(spent(), 1);
+    await submit(bill('Status: paid\n'));
+    assert.match(S.csvi.err, /already in stacktally/);
+    assert.equal(server.transactions.length, start + 1);
+    assert.equal(spent(), 1);
+    await submit(bill('Status: paid\n').replace('B-29', 'B-30')); // an equal amount with another number is another purchase
+    assert.equal(spent(), 2);
+    assert.equal(core.validate(server).ok, true);
+  } finally { globalThis.FormData = original; delete form.reportValidity; if (S.modal) act('close'); }
 });
 
 test('files over the size cap never enter the reader', () => {
@@ -364,7 +399,7 @@ test('F1 bill filenames are masked before evidence and audit', async () => {
   await pick(prefix + card + '.txt', 'Order: example\nDate: 2026-12-01\nTotal: USD 13.50');
   const form = document.getElementById('csvform'), original = globalThis.FormData;
   form.reportValidity = () => true;
-  globalThis.FormData = class extends Map { constructor() { super([['txnAt', '2026-12-01'], ['original.amount', '13.50'], ['original.currency', 'USD']]); } };
+  globalThis.FormData = class extends Map { constructor() { super([['txnAt', '2026-12-01'], ['original.amount', '13.50'], ['original.currency', 'USD'], ['billStatus', 'paid']]); } };
   try {
     act('go');
     await (await import('../ui/lib/api.js')).save();

@@ -16,6 +16,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Plans and AI plans share one table: renewal day, card, original price, cost per month, decision. On a phone each plan is one block.
 
 ### Fixed
+- A bill added from a file or pasted text asks whether it is paid. An unpaid one is kept as an invoice and does not count as money spent, and the same invoice number is not recorded twice.
 - A reached AI limit stays reached until its reset, even when the reading is old.
 - On a phone the first-run setup no longer hides its steps behind the page.
 - On Windows the page stacktally opens is connected at once. Before, Explorer dropped the pairing code from the link and the page said "Not connected". That page now explains in plain words how to get a connected one.

@@ -70,6 +70,13 @@ export function billValues(text, db) {
   }
   function currency(v) { if (typeof v === 'string' && /^[A-Z]{3}$/.test(v)) record('currency', v); }
   function date(v) { if (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && core.parseT(v) != null) record('txnAt', v); }
+  // Only what the bill states: anything else is left for the reader to answer.
+  function status(v) {
+    const key = fold(String(v).split('/').pop()).trim();
+    if (/^(paid|payment ?complete|payment ?automatically ?applied|da tra|da thanh toan)$/.test(key)) record('status', 'paid');
+    else if (/^(due|open|unpaid|overdue|past due|payment ?due|payment ?past ?due|payment ?declined|chua tra|chua thanh toan)$/.test(key)) record('status', 'due');
+  }
+  function number(v) { if (/^(?=.*\d)[\w./#-]{1,40}$/.test(v) && !/^\d{12,}$/.test(v)) record('invoiceNo', String(v)); }
   function ref(key, list, name, field) {
     const hits = list.filter(r => r[field] && r[field] === name);
     if (hits.length === 1) record(key, hits[0].id);
@@ -83,6 +90,8 @@ export function billValues(text, db) {
       amount(row.price);
       currency(due?.currency ?? due?.priceCurrency);
       currency(row.priceCurrency);
+      if (row.paymentStatus) status(row.paymentStatus);
+      if (row.confirmationNumber) number(row.confirmationNumber);
       date(row.orderDate);
       date(row.paymentDate);
       date(row.invoiceDate);
@@ -108,6 +117,8 @@ export function billValues(text, db) {
         const m = v.match(/^(?:([A-Z]{3})\s*)?(\d+(?:\.\d{1,2})?)(?:\s*([A-Z]{3}))?$/);
         if (m) { amount(m[2]); currency(m[1]); currency(m[3]); }
       }
+      if (/^(status|payment status|trang thai)$/.test(key)) status(v);
+      if (/^(invoice number|invoice no|invoice|so hoa don)$/.test(key)) number(v);
       if (key === 'currency' || key === 'loai tien') currency(v);
       if (key === 'merchant' || key === 'seller' || key === 'nguoi ban') record('merchant', v);
       if (key === 'plan' || key === 'goi') ref('subscriptionId', db.subscriptions, v, 'name');

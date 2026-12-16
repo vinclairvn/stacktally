@@ -244,12 +244,19 @@ function sourcePane() {
     previewTable() + (c.cards.length > 1 ? '<p>' + h(c.last4 ? t('add.filtered', { card: c.last4 }) : t('csvin.warn_cards', { n: c.cards.length })) + '</p>' : '') +
     '<details id="csv-columns"><summary>' + h(t('add.columns')) + '</summary>' + mappingForm() + '</details>';
 }
+// An unpaid bill is kept as an invoice and never counted as money spent, so the reader says which one it is.
+function billState(c) {
+  const mark = key => c.read[key] ? '<small class="csv-read">' + h(t('add.read')) + '</small>' : '';
+  return '<label>' + h(t('add.paid_q')) + '<select required name="billStatus"><option value="">—</option>' + ['paid', 'due'].map(v =>
+    '<option value="' + v + '"' + (c.values.status === v ? ' selected' : '') + '>' + h(t('add.' + v)) + '</option>').join('') + '</select>' + mark('status') +
+    '</label><label>' + h(t('add.number')) + '<input name="invoiceNo" maxlength="40" autocomplete="off" value="' + h(c.values.invoiceNo) + '">' + mark('invoiceNo') + '</label>';
+}
 function bodyHtml() {
   const c = S.csvi;
   if (!c.kind) return dropArea() + (c.err ? '' : '<p class="csv-intro">' + h(t('add.allowed')) + '</p>') +
     '<div class="csv-intro">' + button('manual', t('led.add')) + '</div>';
   const right = c.map ? reviewBlock() : blk(3, sectionHead('receipt', t('add.bill')) +
-    '<p>' + h(t('add.required')) + '</p><div class="csv-grid">' + billFields(c.values, c.read) + '</div>');
+    '<p>' + h(t('add.required')) + '</p><div class="csv-grid">' + billFields(c.values, c.read) + billState(c) + '</div>');
   return g3(blk(1, dropArea() + sourcePane(), 'csv-source hero') +
     '<div class="s2 csv-review">' + right + '</div>', 'csv-panes');
 }
@@ -456,23 +463,49 @@ function confirmedMatch(db, id, plan, card) {
   }
   return match.ops;
 }
+// The same bill: one number, one seller and one amount. Without a number two equal bills stay two, and the ledger asks about them.
+function sameBill(bill) {
+  if (!bill.number) return () => false;
+  const plan = id => S.db.subscriptions.find(s => s.id === id)?.providerId;
+  const seller = r => r.providerId || plan(r.subscriptionId) || '', name = v => String(v || '').trim().toLowerCase();
+  const known = id => name(S.db.providers.find(p => p.id === id)?.name);
+  return r => {
+    const total = r.total || r.original, a = seller(r), b = seller(bill);
+    return String(r.number ?? r.invoiceNo ?? '').trim() === bill.number && total?.amount === bill.total.amount && total.currency === bill.total.currency &&
+      (a && b ? a === b : (known(a) || name(r.merchant || r.plan)) === (known(b) || name(bill.merchant)));
+  };
+}
 function saveBill() {
   const c = S.csvi, form = document.getElementById('csvform');
   if (!form.reportValidity()) return;
   if (S.saving || S.mode !== 'rw') { c.err = t('bk.pending'); paint(); return; }
-  const set = readForm(form, 'transactions', null, true);
-  if (!set.txnAt || set.original?.amount == null || !set.original.currency) { c.err = t('add.required'); paint(); return; }
-  set.type = 'charge';
-  const plan = set.subscriptionId;
-  delete set.subscriptionId;
+  const set = readForm(form, 'transactions', null, true), data = new FormData(form);
+  const status = data.get('billStatus'), number = String(data.get('invoiceNo') || '').trim();
+  if (!set.txnAt || set.original?.amount == null || !set.original.currency || !['paid', 'due'].includes(status)) { c.err = t('add.required'); paint(); return; }
+  const same = sameBill({ ...set, number, total: set.original }), waiting = S.db.invoices.find(same);
+  if (S.db.transactions.some(same) || (waiting && (status === 'due' || waiting.status !== 'due'))) { c.err = t('add.bill_here', { number }); paint(); return; }
   const ev = newId('evidence', { name: c.name });
-  const id = newId('transactions', set);
   const ops = [{ op: 'upsert', c: 'evidence', id: ev, set: { type: c.kind === 'email' ? 'email' : 'invoice',
-    ref: 'imports/' + c.name, capturedAt: core.dayKey(now()) } }, editorOp('transactions', id, set, false, ev)];
-  if (plan) ops.push(...confirmedMatch(core.applyOps(S.db, ops, 'ui').db, id, plan, set.paymentMethodId));
+    ref: 'imports/' + c.name, capturedAt: core.dayKey(now()) } }];
+  if (status === 'due') {
+    const seller = String(set.merchant || '').trim().toLowerCase();
+    const invoice = { date: set.txnAt, total: set.original, status, number, plan: set.merchant, subscriptionId: set.subscriptionId, paymentMethodId: set.paymentMethodId,
+      providerId: S.db.subscriptions.find(s => s.id === set.subscriptionId)?.providerId || (seller && S.db.providers.find(p => p.name?.trim().toLowerCase() === seller)?.id) };
+    for (const key of Object.keys(invoice)) if (!invoice[key]) delete invoice[key];
+    ops.push(editorOp('invoices', newId('invoices', invoice), invoice, false, ev));
+  } else {
+    const plan = set.subscriptionId;
+    delete set.subscriptionId;
+    set.type = 'charge';
+    if (number) set.invoiceNo = number;
+    const id = newId('transactions', set);
+    ops.push(editorOp('transactions', id, set, false, ev));
+    if (plan) ops.push(...confirmedMatch(core.applyOps(S.db, ops, 'ui').db, id, plan, set.paymentMethodId));
+    if (waiting) ops.push(editorOp('invoices', waiting.id, { status: 'paid', transactionId: id }, true, ev)); // the bill that was waiting is the one just paid
+  }
   const validation = core.validate(core.applyOps(S.db, uiEvidence().concat(ops), 'ui').db);
   if (!validation.ok) { c.err = errText(validation.errors[0]); paint(); return; }
-  if (undoable(ops, tn('ev.csv_done', 1))) closeCsv();
+  if (undoable(ops, status === 'due' ? t('add.saved_due') : tn('ev.csv_done', 1))) closeCsv();
 }
 
 // Keep a transaction, its match and the optional price update together, even at a batch boundary.

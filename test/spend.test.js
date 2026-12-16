@@ -71,11 +71,11 @@ test('unnumbered invoice copies need review while different invoice numbers rema
   assert.equal(summary(db).review, 3);
 });
 
-test('the bill form loses invoice number and status; identical saved charges need review', () => {
+test('a bill keeps its number and status; equal charges without a number need review', () => {
   const db = fixture();
   globalThis.core = core;
   const fields = billValues('Invoice number: B-29\nStatus: due\nDate: ' + date + '\nTotal: USD 29\nMerchant: Sample Studio', db);
-  assert.deepEqual(fields, { txnAt: date, amount: 29, currency: 'USD', merchant: 'Sample Studio' });
+  assert.deepEqual(fields, { invoiceNo: 'B-29', status: 'due', txnAt: date, amount: 29, currency: 'USD', merchant: 'Sample Studio' });
   const saved = charge({ txnAt: fields.txnAt, merchant: fields.merchant, original: money(fields.amount, fields.currency) });
   db.transactions.push(saved, { ...saved, id: 'txn_second' });
   assert.deepEqual(amounts(db), [29, 29]);
