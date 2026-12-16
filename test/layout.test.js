@@ -120,13 +120,16 @@ test('usageStatus: Claude and a non-Claude account, same rules; claudeStatus kee
     { op: 'upsert', c: 'usageObs', id: 'uo_c', set: { accountId: 'acct_c', observedAt: '2026-12-06T09:00:00+07:00', weekPct: 40, resetWeekday: 4, resetTime: '10:00' } },
     { op: 'upsert', c: 'usageObs', id: 'uo_g', set: { accountId: 'acct_g', observedAt: '2026-12-06T09:00:00+07:00', weekPct: 95, resetWeekday: 4, resetTime: '10:00' } },
   ], 't').db;
-  const now = T('2026-12-08T12:00:00+07:00');
+  const now = T('2026-12-07T08:00:00+07:00'), later = T('2026-12-08T12:00:00+07:00');
   const c = core.usageStatus(db, 'acct_c', now), g = core.usageStatus(db, 'acct_g', now);
   assert.equal(c.state, 'ready'); assert.equal(c.pct, 40);
   assert.equal(core.isoVN(c.resetAt), '2026-12-10T10:00:00+07:00');
   assert.equal(core.isoVN(c.observedAt), '2026-12-06T09:00:00+07:00');
   assert.equal(g.state, 'limit'); assert.equal(g.detail, 'limited');
   assert.equal(core.claudeStatus(db, 'acct_g', now).state, 'limited', 'the alias keeps the old name');
+  const oldC = core.usageStatus(db, 'acct_c', later), oldG = core.usageStatus(db, 'acct_g', later);
+  assert.equal(oldC.state, 'unknown', 'an old reading never says ready'); assert.equal(oldC.stale, true); assert.equal(oldC.pct, 40);
+  assert.equal(oldG.state, 'limit', 'at the limit stays at the limit until the reset'); assert.equal(oldG.stale, true);
   db.settings.usageLowPct = 30;
   assert.equal(core.usageStatus(db, 'acct_c', now).state, 'low');
   const none = core.usageStatus(db, 'acct_n', now);

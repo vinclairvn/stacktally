@@ -887,7 +887,8 @@ var core = (function () {
   function usageStatus(db, accountId, nowMs, live) {
     var history = usageHistory(db, accountId, live), last = history.latest;
     var rank = { ready: 0, low: 1, unknown: 2, likely_reset: 2, limit: 3 };
-    function priority(w) { return w.stale ? rank.unknown : rank[w.state]; }
+    // Use only grows until the reset, so an old reading at the limit still means the limit.
+    function priority(w) { return w.stale && w.state !== 'limit' ? rank.unknown : rank[w.state]; }
     var windows = history.activeWindows().map(function ({ o, w, at }) {
       var resetsAt = parseT(w.resetsAt), expired = resetsAt != null && nowMs >= resetsAt;
       var state = expired ? 'likely_reset' : usageLevel(db.settings, w.value);
@@ -903,7 +904,7 @@ var core = (function () {
     // A denial can arrive on its own. Do not attribute it to another reading's percentage or clock.
     var best = denied ? windows.find(function (w) { return history.current.get(w.key).o === last.o; }) : windows[0];
     var o = best ? history.current.get(best.key).o : last?.o || null;
-    var expired = best?.state === 'likely_reset', state = denied ? 'limit' : expired || best?.stale || !best ? 'unknown' : best.state;
+    var expired = best?.state === 'likely_reset', state = denied ? 'limit' : expired || !best || best.stale && best.state !== 'limit' ? 'unknown' : best.state;
     var detail = denied ? 'limited' : !best ? 'no_data' : best.stale && best.state === 'ready' ? 'no_pct' :
       ({ limit: 'limited', unknown: 'no_pct' }[best.state] || best.state);
     var result = { state, detail, obs: o, pct: expired ? null : best?.value ?? null, resetAt: best?.resetsAt ?? null,
