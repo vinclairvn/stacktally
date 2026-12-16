@@ -9,9 +9,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - See what you paid for AI this month, per currency, and send those totals with a question after reviewing the exact text.
 
 ### Changed
-- Upcoming charges: fine engraved lines separate the columns, the price is one column (the billed amount sits under the converted one), and the button now says "Mark paid", has a visible outline and its own column.
+- Upcoming charges on Today: the totals of the coming weeks come first, each week is named in the margin, and fine engraved lines separate the columns. "Mark paid" appears on the day of the charge; before that it is in the detail panel.
+- AI quota has one rule on both pages: a current number offers Chat, an old one is grey and offers a refresh, a reached limit says when the account works again.
+- A payment card looks like the card in your hand wherever you add, edit or open one, and asks for the last 4 digits only. A longer number is cut to its last 4 digits and the page says so.
+- One colour per kind of button: teal goes forward, white goes back or cancels, red deletes. Deleting is confirmed in the app, and the question names what goes.
+- Plans and AI plans share one table: renewal day, card, original price, cost per month, decision. On a phone each plan is one block.
 
 ### Fixed
+- A reached AI limit stays reached until its reset, even when the reading is old.
+- On a phone the first-run setup no longer hides its steps behind the page.
 - On Windows the page stacktally opens is connected at once. Before, Explorer dropped the pairing code from the link and the page said "Not connected". That page now explains in plain words how to get a connected one.
 
 ## [0.3.0] - 2026-12-14

@@ -1,5 +1,5 @@
 import { h, ic } from './dom.js';
-import { dayDiff, fmtDate } from './format.js';
+import { cap, dayDiff, fmtDate, now, wdName, whenText } from './format.js';
 import { t, tn } from './i18n.js';
 import { decisionOf, get, nextDateOf } from './records.js';
 import { L, S } from '../state.js';
@@ -13,6 +13,11 @@ export function dueChip(ms) {
   if (d === 0) return statusChip('amber', t('when.today'));
   if (d === 1) return statusChip('amber', t('when.tomorrow'));
   return statusChip(d <= 3 ? 'amber' : '', tn('due.left', d));
+}
+// a day in a list: "Saturday 19/12" over "in 3 days"; amber within 3 days, red once it has passed
+export function whenCell(ms) {
+  var left = dayDiff(ms), far = core.vn(ms).y !== core.vn(now()).y;
+  return '<b class="num">' + h(far ? fmtDate(ms) : wdName(core.vn(ms).wd) + ' ' + fmtDate(ms, false)) + '</b><small class="' + (left < 0 ? 'late' : left <= 3 ? 'soon' : '') + '">' + h(left < 0 || left > 1 ? cap(left < 0 ? whenText(ms) : tn('today.left', left)) : cap(whenText(ms))) + '</small>';
 }
 export function metaChip(r) {
   var st = (r && r._meta && r._meta.status) || 'unverified';

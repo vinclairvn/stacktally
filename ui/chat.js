@@ -26,7 +26,8 @@ const fresh = (source, accountId) => ({ source, accountId, id: null, models: [],
 async function post(action, body) {
   const r = await api('/api/chat/' + action, { method: 'POST', body }).catch(() => null);
   if (r?._status === 200) return r;
-  throw Object.assign(new Error(message(r?.code || 'unavailable')), { code: r?.code || 'offline' });
+  const code = action === 'open' && r?.code === 'unsafe' ? 'unsafe_open' : r?.code || 'unavailable'; // before a chat starts it is the setup that is unsafe, not an answer
+  throw Object.assign(new Error(message(code)), { code: r?.code || 'offline' });
 }
 
 // ---------- events from the server ----------

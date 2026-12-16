@@ -14,7 +14,7 @@ export function applyChips(key, base, chips) {
   var st = tbState(key); chips.forEach(function (c) { c.n = base.filter(c.f).length; });
   return base.filter(function (r) { return chips.every(function (c) { return !st.chips[c.k] || c.f(r); }); });
 }
-// sp: {key, rows, cols:[{k,h (a text key),cls,sort(r),cell(r)}], id(r), open(r), text(r), rowCls(r), group(r)->{k,html}, total(rows)->html, csv: view|null, csvRow(r), pick: bool, bulk: [html], empty}
+// sp: {key, cls, rows, cols:[{k,h (a text key),cls,sort(r),cell(r)}], id(r), open(r), text(r), rowCls(r), group(r)->{k,html}, total(rows)->html, csv: view|null, csvRow(r), pick: bool, bulk: [html], empty}
 export function tbl(sp) {
   var st = tbState(sp.key), rows = sp.rows;
   if (st.q) { var q = st.q.toLowerCase(); rows = rows.filter(function (r) { return sp.text(r).toLowerCase().indexOf(q) >= 0; }); }
@@ -39,9 +39,9 @@ export function tbl(sp) {
   var tot = sp.total && rows.length ? sp.total(rows) : null;
   var foot = !tot ? '' : typeof tot === 'object' ? '<tfoot><tr class="tfa">' + (sp.pick ? '<td></td>' : '') + sp.cols.map(function (c) { return '<td class="' + (c.cls || '') + '">' + (tot[c.k] || '') + '</td>'; }).join('') + '</tr></tfoot>' : '<tfoot><tr><td colspan="' + ncol + '">' + tot + '</td></tr></tfoot>';
   var bar = nPick ? '<div class="bulk"><b>' + tr('tb.picked', { n: nPick }) + '</b>' + (sp.bulk || []).join('') + '<span class="sp"></span>' + (sp.csv ? '<button class="btn sm" data-act="csv" data-t="' + sp.key + '" data-only="picked">' + ic('download') + tr('tb.csv_picked') + '</button>' : '') + '<button class="btn sm ghost" data-act="unpick" data-t="' + sp.key + '">' + tr('tb.unpick') + '</button></div>' : '';
-  return '<div class="tbl-wrap"><table class="t"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody>' + foot + '</table></div>' + bar;
+  return '<div class="tbl-wrap"><table class="t' + (sp.cls ? ' ' + sp.cls : '') + '"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody>' + foot + '</table></div>' + bar;
 }
-var HEAD_IC = { 'col.plan': 'subs', 'col.account': 'accounts', 'col.renewal': 'cal', 'col.original': 'wallet', 'col.in_report': 'wallet', 'col.card': 'cards', 'col.decision': 'check', 'col.domain': 'domains', 'col.expires': 'cal', 'col.autorenew': 'refresh', 'col.website': 'globe', 'col.date': 'cal', 'col.item': 'list', 'col.amount': 'wallet', 'col.invoice': 'doc', 'col.recon': 'check', 'col.email': 'accounts', 'col.login_email': 'accounts', 'col.accounts_using': 'accounts', 'col.status': 'alert', 'col.twofa': 'check', 'col.project': 'projects', 'col.hosting': 'globe', 'col.cms': 'settings' };
+var HEAD_IC = { 'col.plan': 'subs', 'col.account': 'accounts', 'col.renewal': 'cal', 'col.original': 'wallet', 'col.in_report': 'wallet', 'subs.col_month': 'subs', 'today.col_from': 'cards', 'col.card': 'cards', 'col.decision': 'check', 'col.domain': 'domains', 'col.expires': 'cal', 'col.autorenew': 'refresh', 'col.website': 'globe', 'col.date': 'cal', 'col.item': 'list', 'col.amount': 'wallet', 'col.invoice': 'doc', 'col.recon': 'check', 'col.email': 'accounts', 'col.login_email': 'accounts', 'col.accounts_using': 'accounts', 'col.status': 'alert', 'col.twofa': 'check', 'col.project': 'projects', 'col.hosting': 'globe', 'col.cms': 'settings' };
 // One filter chip: thin grey outline, icon + label + count; on = teal outline, light teal tint and an x (the whole chip is the button that clears it)
 export function fchip(attrs, icon, label, n, on, tone) { return '<button class="fchip ' + (tone || '') + (on ? ' on' : '') + '" ' + attrs + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + (icon ? ic(icon) : '') + '<span>' + h(label) + '</span>' + (n != null ? '<b>' + n + '</b>' : '') + (on ? '<i class="fx">' + ic('x') + '</i>' : '') + '</button>'; }
 // The one tab component (Plans groups, Domains registrars, the Domains view switch): icon or logo + label + count; the selected tab has a light teal tint and a teal underline. items: [{ attrs, icon (html), label, n, on, title }]

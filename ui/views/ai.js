@@ -1,11 +1,12 @@
 import { arrange } from '../arrange.js';
 import { connections, questions, toolName } from '../connections.js';
 import { statusChip } from '../lib/chips.js';
-import { arrangeButton, blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
+import { blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
 import { t as tr } from '../lib/i18n.js';
 import { logoImg, provTile } from '../lib/logos.js';
-import { accountActs, ago, kind, known, percent, refill, resetTime, tokensToday, usageBar, usageRows, windowLabel } from '../lib/rail.js';
+import { accountActs, ago, chatBlocked, kind, known, percent, refill, resetTime, tokensToday, usageBar, usageRows, windowLabel } from '../lib/rail.js';
 import { get } from '../lib/records.js';
+import { spendBlock } from '../lib/spend.js';
 import { toolbar } from '../lib/table.js';
 import { S } from '../state.js';
 import { subsTable } from './subs.js';
@@ -32,6 +33,11 @@ export function recommendation(rows) {
   return { title: tr(!readings.length ? 'ai.empty' : readings.every(r => r.u.stale || r.tight?.expected) ? 'ai.all_old' : 'ai.none') };
 }
 
+// Only for an account that could chat now but for its link; why Claude cannot chat is said once, under Connections.
+function whyNoChat(r, k) {
+  const why = S.usage && r.a.platform === 'chatgpt' && (k === 'ready' || k === 'low') && chatBlocked(r);
+  return why ? '<small>' + h(why) + '</small>' : '';
+}
 const CARD_ORDER = ['ready', 'low', 'old', 'limit', 'unknown', 'blank'];
 function accountCard(r, pick, title, full) {
   const { a, u } = r, lead = r === pick, k = kind(r), blank = k === 'blank';
@@ -44,8 +50,8 @@ function accountCard(r, pick, title, full) {
   const others = more.map(x =>
     '<small>' + h(tr('ai.also', { window: windowLabel(x.key), pct: percent(x) })) + '</small>').join('');
   const level = blank ? '<button class="btn" data-act="new-obs" data-v="' + h(a.id) + '">' + ic('pen') + h(tr('ai.enter')) + '</button>' :
-    '<div class="ai-level">' + (w?.value == null ? '' : '<div class="ai-left">' + h(tr('ai.remains')) + ' <b class="num">' + percent(w) + '%</b></div>' + usageBar(w)) +
-      refill(w) + others + tokensToday(a.id) + '</div>';
+    '<div class="ai-level">' + (w?.value == null ? '' : '<div class="ai-left">' + h(tr('ai.remains')) + ' <b class="num">' + percent(w) + '%</b></div>' + usageBar(k === 'old' ? { value: w.value } : w)) +
+      refill(w) + others + tokensToday(a.id) + whyNoChat(r, k) + '</div>';
   // The oldest number on the card sets its age, and the source named beside that age is the one that gave this number.
   const oldest = [w, ...more].filter(Boolean).sort((x, y) => x.observedAt - y.observedAt)[0] || u;
   const label = tr(!oldest.source || oldest.source === 'manual' ? 'ai.typed' : 'ai.read_by', { tool: toolName(oldest.source), ago: ago(oldest.observedAt) });
@@ -70,11 +76,12 @@ export function vAI() {
   const refresh = '<button id="ai-refresh" class="btn' + (S.pending.length ? '' : ' pri') + '" data-act="usage-refresh"' +
     (S.usageBusy ? ' disabled' : '') + '>' + ic('refresh') + h(tr('ai.refresh')) + '</button>';
   rows.sort((a, b) => Number(b === pick) - Number(a === pick) || CARD_ORDER.indexOf(kind(a)) - CARD_ORDER.indexOf(kind(b)));
-  const html = '<div class="ai-head">' + pageHead(tr('nav.ai'), '', refresh, true) +
+  const html = '<div class="ai-head">' + pageHead(tr('nav.ai'), '', refresh) +
     (pick || !rows.length ? '' : '<p role="status">' + h(title) + '</p>') + '</div>' + // the first card is the answer; a sentence stands in only when no account can be used
     (S.usageError ? '<div role="alert" class="ai-error">' + h(S.usageError) + '</div>' : '') +
     (S.usageNotice ? '<p role="status">' + h(S.usageNotice) + '</p>' : '') + questions();
   const B = [{ id: 'accounts', w: 3, html: accountCards(rows, pick, title) }];
+  if (rows.length) B.push({ id: 'spend', w: 3, html: spendBlock() });
   const aiAll = S.db.subscriptions.filter(s => s.category === 'ai'), nCanc = aiAll.filter(s => s.status === 'canceled').length, showCanc = !!S.showCanc?.ai;
   const subs = aiAll.filter(s => s.status !== 'expired' && (showCanc || s.status !== 'canceled'));
   const actions = '<div class="row"><button class="btn sm" data-act="new-obs">' + ic('plus') + h(tr('cl.new_obs')) +
@@ -83,5 +90,5 @@ export function vAI() {
   const table = subsTable('ai', subs);
   B.push({ id: 'all', w: 3, html: blk(3, sectionHead('ai', tr('ai.all'), subs.length, '', toggle + actions) + toolbar('ai', [], 'tb.u.plan') + table, 'flat ai-plans') });
   if (S.usage?.tools.length) B.push({ id: 'connections', w: 3, html: blk(3, connections(), 'ai-connections') });
-  return html + arrange('ai', B) + '<div class="row ai-layout">' + arrangeButton() + '</div>';
+  return html + arrange('ai', B);
 }

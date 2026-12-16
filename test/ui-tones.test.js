@@ -9,7 +9,7 @@ globalThis.core = core;
 globalThis.document = { getElementById: () => ({ addEventListener() {} }), addEventListener() {}, documentElement: { dataset: {} }, querySelector: () => null };
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 const { S } = await import('../ui/state.js');
-const { GROUP_TONE, groupTone, groupChip, groupTile, groupDot, CUSTOM_TONE } = await import('../ui/lib/tracking.js');
+const { GROUP_TONE, groupTone, groupChip, groupTile, CUSTOM_TONE } = await import('../ui/lib/tracking.js');
 const { statusChip, dueChip } = await import('../ui/lib/chips.js');
 
 const css = fs.readFileSync(new URL('../ui/app.css', import.meta.url), 'utf8');
@@ -40,12 +40,11 @@ test('every tracking group has a tone with tokens and classes; a custom group ta
   assert.equal(new Set(core.TRACK_GROUPS.map(groupTone)).size, core.TRACK_GROUPS.length, 'built-in groups have different hues');
 });
 
-test('group chip, tile and dot carry the tone class, an icon and the name', () => {
+test('group chip and tile carry the tone class, an icon and the name', () => {
   S.db = core.emptyDb(); S._ix = null;
   const chip = groupChip('memberships');
   assert.match(chip, /class="chip gchip g-memberships"/); assert.match(chip, /<svg/); assert.match(chip, /<span>Memberships<\/span>/);
   assert.match(groupTile('ai'), /class="gtile g-ai"><svg/);
-  assert.match(groupDot('domains'), /gdot g-domains/);
 });
 
 test('status chips: one colour per urgency and always an icon', () => {

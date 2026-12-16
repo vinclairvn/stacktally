@@ -71,7 +71,7 @@ export function connections() {
     const action = sources.map(sourceControls).join('') + (sources.length && !another ? '' : code ? h(failure(tool.adapter, code)) :
       '<button class="btn sm" id="connect-' + i + '" data-act="usage-connect" data-v="' + h(tool.adapter) + '">' + h(t(sources.length ? 'ai.connect_more' : 'ai.connect')) + '</button>');
     const logo = tool.adapter === 'codex' ? 'openai' : tool.adapter === 'claude-code' ? 'claude' : String(tool.adapter);
-    return '<div class="ai-tool"><b>' + logoImg(logo) + h(toolName(tool.adapter)) + '</b><div>' + action + '</div></div>';
+    return '<div class="ai-tool"><b>' + logoImg(logo) + h(toolName(tool.adapter)) + (tool.adapter === 'claude-code' ? '<small>' + h(t('chat.no_claude')) + '</small>' : '') + '</b><div>' + action + '</div></div>';
   }).join('');
 }
 

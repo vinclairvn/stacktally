@@ -28,4 +28,3 @@ export function groupOfRecord(c, r) { return c === 'subscriptions' ? core.groupO
 // accent pieces: the class gives --gi (ink), --gs (soft) and --gx (solid) to the element that wears it
 export function groupTile(g, cls) { return '<span class="gtile g-' + groupTone(g) + (cls ? ' ' + cls : '') + '">' + ic(groupIcon(g)) + '</span>'; }
 export function groupChip(g) { return '<span class="chip gchip g-' + groupTone(g) + '" title="' + h(groupFull(g)) + '">' + ic(groupIcon(g)) + '<span>' + h(groupName(g)) + '</span></span>'; }
-export function groupDot(g) { return '<i class="gdot g-' + groupTone(g) + '" aria-hidden="true"></i>'; }

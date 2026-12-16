@@ -66,7 +66,7 @@ function timeLeft(ms) {
   const m = Math.max(1, Math.ceil((ms - now()) / 60000));
   return m < 60 ? tr('ai.in_m', { m }) : tr('ai.in_hm', { h: Math.floor(m / 60), m: m % 60 });
 }
-// "thứ Bảy, 09:00"; a week from today, or later, needs its date
+// "Saturday, 09:00"; a week from today, or later, needs its date
 export function dayTime(at) {
   const v = core.vn(at), left = at - now(), sameDay = v.wd === core.vn(now()).wd && left > 864e5;
   return sameDay || left > 7 * 864e5 ? resetTime(at) : tr('ai.day', { day: wdName(v.wd).replace(/^Th\u1ee9/, 'th\u1ee9'), time: d2(v.h) + ':' + d2(v.mi) });

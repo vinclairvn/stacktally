@@ -1,9 +1,9 @@
 import { arrange } from '../arrange.js';
 import { calendarBlock } from '../lib/calendar.js';
-import { paidBtn, pmChip } from '../lib/chips.js';
+import { paidBtn, pmChip, whenCell } from '../lib/chips.js';
 import { dateGroups } from '../lib/dategroups.js';
 import { blk, h, ic, kpi, lrow, okLine, pageHead, sectionHead, shLink } from '../lib/dom.js';
-import { approx, cap, dayDiff, fmtDate, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, wdName, whenText } from '../lib/format.js';
+import { approx, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { savedFor } from '../lib/layout.js';
 import { logoOf, provTile } from '../lib/logos.js';
@@ -115,12 +115,12 @@ function week(name, count, items, cls, later) {
 function nameHtml(name) { return h(name).replace(/(\w)\.(?=\w)/g, '$1.<wbr>'); }
 // Four facts, one per column. The amount is what leaves in the report currency; the billed amount is in the title and in the detail panel.
 function renewalRow(e, margin, later) {
-  var s = e.sub, d = e.domain, name = s ? s.name : d.name, left = dayDiff(e.at), far = core.vn(e.at).y !== core.vn(now()).y;
+  var s = e.sub, d = e.domain, name = s ? s.name : d.name;
   var cv = e.money ? core.convertColumn(S.db, [moneyOf(e)], reportCurrency(), null).rows[0] : null;
   var price = !e.money ? '<span class="muted">' + (s && s.cycle === 'usage' ? L.cycle.usage : h(tr('today.no_price_yet'))) + '</span>' : e.money.currency === reportCurrency() ? origCell(e.money, e.varies) :
     cv.amount == null ? origCell(e.money, e.varies) + '<small>' + repCell(cv) + '</small>' : '<span title="' + h(fmtMoney(e.money)) + '">' + repCell(cv) + '</span>';
   return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '">' + margin + '<td class="first"><div class="row">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm" title="' + h(name) + '">' + nameHtml(name) + '</span>' + (e.kind === 'domain_expires' ? '<small>' + h(tr('today.r_dom_expires')) + '</small>' : '') + '</div></div></td>' +
-    '<td class="when"><b class="num">' + h(far ? fmtDate(e.at) : wdName(core.vn(e.at).wd) + ' ' + fmtDate(e.at, false)) + '</b><small class="' + (left < 0 ? 'late' : left <= 3 ? 'soon' : '') + '">' + h(left < 0 ? whenText(e.at) : left < 2 ? cap(whenText(e.at)) : tn('today.left', left)) + '</small></td>' +
+    '<td class="when">' + whenCell(e.at) + '</td>' +
     '<td class="card">' + pmChip(s ? s.paymentMethodId : d.paymentMethodId, true) + '</td><td class="r">' + price + paidBtn(e, later) + '</td></tr>';
 }
 // a hint that was dismissed stays hidden (settings.ui.hintsDismissed, a list of "kind:id")

@@ -103,11 +103,11 @@ export function shLink(href, text) { return '<a class="sh-a" href="' + h(href) +
 export function g3(inner, cls) { return '<div class="g3 ' + (cls || '') + '">' + inner + '</div>'; }
 export function blk(span, inner, cls, attrs) { return '<section class="blk s' + span + ' ' + (cls || '') + '"' + (attrs || '') + '>' + inner + '</section>'; }
 // Every page head carries the "Arrange page" button; in arrange mode a sticky bar sits above the head: Reset, "Done" (the page's only primary) and "Add block" (see ui/arrange.js).
-export function arrangeButton() {
+function arrangeButton() {
   return S.db && S.arrange !== S.view ? '<button class="btn" data-act="arrange">' + ic('arrange') + t('arr.button') + '</button>' : '';
 }
-export function pageHead(title, lede, acts, arrangeBelow = false) {
-  var on = S.arrange && S.arrange === S.view, btn = arrangeBelow ? '' : arrangeButton();
+export function pageHead(title, lede, acts) {
+  var on = S.arrange && S.arrange === S.view, btn = arrangeButton();
   var bar = on ? '<div class="ab-top" role="region" aria-label="' + h(t('arr.title')) + '"><span class="ab-top-ic">' + ic('arrange') + '</span><div class="ab-top-t"><b>' + t('arr.title') + '</b><small>' + t('arr.hint') + '</small></div><div class="ab-top-a"><button class="btn quiet" data-act="ab-reset">' + t('arr.reset') + '</button><button class="btn pri" data-act="ab-done">' + ic('check') + t('arr.done') + '</button><button class="btn" data-act="ab-open">' + ic('plus') + t('arr.add_block') + '</button></div></div>' : '';
   if (on && acts) acts = plainPrimary(acts);
   return bar + '<div class="ph"><div><h1>' + h(title) + '</h1>' + (lede ? '<p class="lede">' + lede + '</p>' : '') + '</div>' + (acts || btn ? '<div class="acts">' + (acts || '') + btn + '</div>' : '') + '</div>';
