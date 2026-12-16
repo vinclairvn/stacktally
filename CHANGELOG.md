@@ -7,8 +7,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added
 - Getting started offers a StackTally icon on the desktop. It opens this copy of stacktally with the same data folder, so you do not have to find the folder again. No window stays open: stop stacktally from the status line in its sidebar. Offered only where stacktally runs from a folder you keep, not through npx.
 - `start.cmd`, `stop.cmd`, `start.sh` and `stop.sh` sit at the top of the repository: download the ZIP or clone it, then double-click `start.cmd`. The README's Install section walks through it.
-- Chat with a linked Codex account from the AI accounts page: pick a model, read the answer as it is written, ask again, stop. Codex runs with its tools switched off, and only when it is signed in to the linked account.
-- See what you paid for AI this month, per currency, and send those totals with a question after reviewing the exact text.
+- Chat, from the button at the bottom right of every page, answers questions about your plans, domains, cards, spending and AI quota through a linked Codex account: pick a model, read the answer as it is written, ask again, stop. Your stacktally data goes to OpenAI with the question, without full email addresses or card numbers. The panel shows the exact text, and one click leaves your data out. Codex runs with its tools switched off, and only when it is signed in to the linked account.
+- See what you paid for AI this month, per currency.
 
 ### Changed
 - Every plan is listed on one page only: AI plans on AI accounts, hosting and domains on Domains & Hosting, the rest on Other software. The page that listed all plans is gone; its old address opens Spending.
