@@ -121,6 +121,33 @@ test('one status line follows the Claude login: each account gets its own number
   assert.deepEqual([...new Set(db().usageObs.map(o => o.accountId))].sort(), ['acct_a', 'acct_b']);
 });
 
+test('the quota Claude Code saved is used as is for the account it names, without a status line or a question', async t => {
+  const { dir, options, db } = workspace(t), file = path.join(options.home, '.claude.json');
+  applyAndWrite(dir, accounts.slice(0, 2).flatMap(id => [{ op: 'upsert', c: 'emails', id: 'em' + id.slice(4), set: { address: id + '@example.invalid' } },
+    { op: 'upsert', c: 'accounts', id, set: { loginEmailId: 'em' + id.slice(4) } }]), 'test', 1);
+  let clock = Date.UTC(2026, 0, 1);
+  options.now = () => clock;
+  const svc = usageService(dir, options); t.after(() => svc.close());
+  const { source } = svc.link((await svc.preview('claude-code')).previewId, 'acct_a', db().meta.revision);
+  const save = (who, used, over = {}) => fs.writeFileSync(file, JSON.stringify({ oauthAccount: { accountUuid: who, emailAddress: who + '@example.invalid' },
+    cachedUsageUtilization: { fetchedAtMs: clock - 1000, accountUuid: who, utilization: { five_hour: { utilization: 0, resets_at: null },
+      seven_day: { utilization: used, resets_at: '2026-01-05T06:59:59.726529+00:00' } }, ...over } }));
+  const check = async () => { clock += 12000; const [r] = await svc.refresh(source); return [r.code, r.accountId]; };
+  save('acct_a', 76);
+  assert.deepEqual(await check(), ['new', 'acct_a']);
+  const week = core.usageStatus(db(), 'acct_a', clock).windows.find(w => w.key === 'week');
+  assert.deepEqual([week.value, week.resetsAt], [76, Date.UTC(2026, 0, 5, 7)]);
+  save('acct_b', 12);
+  assert.deepEqual(await check(), ['new', 'acct_b'], 'the same weekly reset as another account is no reason to ask: the number names its account');
+  save('acct_b', 99, { accountUuid: 'acct_a' });
+  await check();
+  assert.equal(core.usageStatus(db(), 'acct_b', clock).windows.find(w => w.key === 'week').value, 12, 'a number left by the previous login is not used');
+  for (const bad of ['{', '{}', JSON.stringify({ oauthAccount: { accountUuid: 'x', emailAddress: 'x' }, cachedUsageUtilization: { fetchedAtMs: 1, accountUuid: 'x', utilization: { seven_day: { utilization: 'a' } } } })]) {
+    fs.writeFileSync(file, bad); assert.equal(claudeCode.cached(file).ok, false);
+  }
+  assert.equal((await svc.status()).unsure.length, 0);
+});
+
 function workspace(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-usage-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));

@@ -9,6 +9,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - See what you paid for AI this month, per currency, and send those totals with a question after reviewing the exact text.
 
 ### Changed
+- Claude quota arrives without typing, also when Claude Code runs in VS Code: stacktally reads the last quota Claude Code saved on this computer, with the login email it belongs to. The login token is never opened.
 - One Claude Code link now serves every Claude login on this computer. The email of the login says whose number it is, so switching accounts needs no new link and no question. The app asks only when a number carries the weekly reset of another account.
 - An AI account is "at the limit" only when all of its quota is used, or when its provider says so. At 90 to 99% used it is "running low" and you can still chat with it. The 90% setting now only decides when the reminder goes out.
 - Upcoming charges on Today: near is large, far is small. The total comes first, then the next charge in large type, then the rest of the window one line each. Charges expected in the 30 days after the window sit in one dashed strip, outside the total, that opens on a click. Overdue charges and a card that expires before the charge are red and say what to do; charges paid in the last 7 days are one line with a green check.

@@ -1,5 +1,6 @@
 import { finished } from 'node:stream/promises';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import { detect as probe, run, runCommand } from './run.js';
 
 export const id = 'claude-code';
@@ -37,6 +38,31 @@ export function collect({ input } = {}) {
     return { ok: true, reading: { v: 1, kind: 'usage', adapter: id, identity: null,
       observedAt: new Date().toISOString(), windows, allowed: null }, display: {} };
   } catch { return malformed; }
+}
+
+// Claude Code keeps the last quota it fetched in its own .claude.json, also when it runs in an editor, where no status line exists.
+// Only that entry and the login's email are used. The login token is in another file, which is never opened.
+// The entry is not documented: whatever does not look as expected counts as no number.
+export function cached(file) {
+  const none = { ok: false, code: 'waiting' };
+  try {
+    if (fs.statSync(file).size > 16 * 1024 * 1024) return none;
+    const { cachedUsageUtilization: entry, oauthAccount: login } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    // After a change of login the entry can still be the previous account's.
+    if (!object(entry) || !object(entry.utilization) || !Number.isSafeInteger(entry.fetchedAtMs) || typeof login?.emailAddress !== 'string' ||
+        !login.accountUuid || entry.accountUuid !== login.accountUuid) return none;
+    const windows = [];
+    for (const [field, key, minutes] of [['five_hour', '5h', 300], ['seven_day', 'week', 10080]]) {
+      const w = entry.utilization[field];
+      if (w == null) continue;
+      const reset = w.resets_at == null ? null : Math.round(Date.parse(w.resets_at) / 1000) * 1000;
+      if (!Number.isFinite(w.utilization) || w.utilization < 0 || Number.isNaN(reset)) return none;
+      windows.push({ key, unit: 'percent', value: Math.min(w.utilization, 100), minutes, resetsAt: reset === null ? null : new Date(reset).toISOString() });
+    }
+    if (!windows.length) return none;
+    return { ok: true, email: login.emailAddress, reading: { v: 1, kind: 'usage', adapter: id, identity: null,
+      observedAt: new Date(entry.fetchedAtMs).toISOString(), windows, allowed: null } };
+  } catch { return none; }
 }
 
 export async function runStatusLine({ input, command, onReading }) {
@@ -86,4 +112,4 @@ export async function login({ tool, signal }) {
     return { ok: true, code: 'waiting', identity, display: { email, plan: subscriptionType } };
   } catch { return { ok: false, code: 'malformed' }; }
 }
-export default { id, capabilities, detect, collect, login };
+export default { id, capabilities, detect, collect, login, cached };

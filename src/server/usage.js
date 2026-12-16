@@ -60,7 +60,8 @@ function inboxReading(state, id) {
 
 export function usageService(dir, options = {}) {
   const { offline = false, home = os.homedir(), codexHome = process.env.CODEX_HOME || path.join(home, '.codex'),
-    configFile = path.join(home, '.claude', 'settings.json'), now = Date.now, tools = {}, write = applyAndWrite } = options;
+    configFile = path.join(home, '.claude', 'settings.json'),
+    claudeFile = path.join(options.home ? home : process.env.CLAUDE_CONFIG_DIR || home, '.claude.json'), now = Date.now, tools = {}, write = applyAndWrite } = options;
   const state = paths(dir).state, file = path.join(state, 'usage.json');
   const stop = new AbortController();
   const homes = new Map(), previews = new Map(), running = new Map(), pending = new Map();
@@ -247,13 +248,18 @@ export function usageService(dir, options = {}) {
   async function collect(source, entry) {
     const { id, adapter, identity } = source;
     if (entry?.binding !== binding(source) || (adapter === codex.id && !path.isAbsolute(entry.home || ''))) return { source: id, code: 'unlinked' };
-    let result, sample, loginAccountId, unverifiedInbox = false;
+    let result, sample, loginAccountId, saved, unverifiedInbox = false;
     try {
       sample = adapter === codex.id ? await codex.collect({ ...opts(adapter), home: entry.home, expectedIdentity: identity })
         : inboxReading(state, id);
       if (stop.signal.aborted) return { source: id, code: 'cancelled' };
       if (!active(readDb(dir).db, id)) return { source: id, code: 'unknown_account' };
       if (adapter === claudeCode.id) {
+        // The number Claude Code saved names its own account, so it needs no second check.
+        const own = claudeCode.cached(claudeFile), target = own.ok && accountOf(source, own.email);
+        if (target) saved = reconcile(source, own.reading, target, undefined, true);
+      }
+      if (adapter === claudeCode.id && (sample.reading || !saved)) {
         const login = await claudeCode.login(opts(adapter));
         const own = login.ok && !!identity && login.identity === identity;
         loginAccountId = own || !login.ok ? undefined : accountOf(source, login.display.email);
@@ -279,6 +285,7 @@ export function usageService(dir, options = {}) {
         }
       }
       result ??= sample.reading ? reconcile(source, sample.reading, undefined, undefined, unverifiedInbox, loginAccountId) : { code: sample.code };
+      if (saved && !['new', 'newer'].includes(result.code)) result = saved;
       if (result.code === 'account_unsure' && offline) sample.retry?.();
       else if (result.code === 'account_unsure') {
         forget(id);
