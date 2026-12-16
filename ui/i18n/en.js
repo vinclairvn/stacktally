@@ -441,7 +441,7 @@ export default {
   'ai.week': 'Weekly',
   'ai.minutes': '{n} min',
   'ai.unknown_window': 'Other window',
-  'ai.old': 'Old reading',
+  'ai.old': 'Waiting for an update',
   'ai.use': 'Use {name} now',
   'ai.left': '{pct}% of the {window} window left',
   'ai.back': '{name} comes back first at {time}',

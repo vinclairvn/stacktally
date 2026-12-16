@@ -59,6 +59,16 @@ function read(name, windows, hours = 1) {
 }
 const choose = () => recommendation(usageRows(true));
 
+test('loading status updates the displayed number without a database revision', async () => {
+  read('work', [win('week', 40)]);
+  const live = [{ accountId: 'acct_work', observedAt: time(0), source: 'codex', windows: [win('week', 44)], allowed: true }];
+  const turns = { acct_work: { today: { turns: 1, unknown: 1 } } };
+  stub(() => reply({ tools: [], sources: [], live, turns }));
+  await loadUsage();
+  assert.match(vAI(), /56%<\/b>/);
+  assert.deepEqual(S.usage.turns, turns);
+});
+
 test('headline picks a current ready account by the tightest window, then low, with the same rail status', () => {
   read('work', [win('week', 20), win('5h', 77)]);
   read('home', [win('week', 60)]);
@@ -86,7 +96,7 @@ test('nothing recorded, old and expired readings never recommend a ready account
   read('work', [win('week', 12, 48)], 30);
   assert.match(choose().title, /old.*Refresh/);
   read('home', [win('5h', 1, -0.5)]);
-  assert.match(vAI(), /No new number/);
+  assert.match(vAI(), /Waiting for an update/);
   for (const html of [vAI(), railBlocks().find(b => b.id === 'aiquota').html]) {
     assert.doesNotMatch(html, /Ready to use|Use this one|Use home now/);
   }
@@ -97,15 +107,15 @@ test('cards: the one to use leads, an old number says so, a missing one asks for
   const cards = vAI().split('<article ').slice(1);
   assert.equal(cards.length, 2);
   assert.match(cards[0], /class="cl ai-card lead".*aria-label="Use home now".*Use now.*<b class="num">60%<\/b>.*width:60%.*Refills .*5-hour: 90% left/);
-  assert.match(cards[1], /data-st="old".*Old reading.*<b class="num">78%<\/b>/);
+  assert.match(cards[1], /data-st="old".*Waiting for an update.*<b class="num">78%<\/b>/);
   assert.doesNotMatch(cards[1], /Usable|Use now/);
   S.db.accounts.push({ id: 'acct_voice', providerId: 'prov_openai', handle: 'voice' });
   assert.equal(vAI().split('<article ').length, 3);
   assert.match(vAI(), /ai-rest.*data-v="acct_voice"/);
   S.db.usageObs[0].windows[0].resetsAt = time(-1);
   const due = vAI().split('<article ')[2];
-  assert.match(due, /data-st="blank".*No new number.*data-act="new-obs" data-v="acct_work".*Enter number/);
-  assert.doesNotMatch(due.split('</article>')[0], /%|class="bar/);
+  assert.match(due, /data-st="old".*Waiting for an update.*78%/);
+  assert.match(due.split('</article>')[0], /class="bar/);
 });
 test('a countdown is shown, the oldest number on a card sets its age, and accounts with one short name can be told apart', () => {
   S.db.usageObs.push({ id: 'uo_a', accountId: 'acct_home', observedAt: time(-20), windows: [win('week', 80, 48)], source: 'codex' });
@@ -329,7 +339,7 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
   const fixture = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));
   const tools = {
     codex: { file: process.execPath, args: [fixture, 'multi'] },
-    'claude-code': { file: process.execPath, args: ['-e', 'console.log("2.1.337")', '--'] }
+    'claude-code': { file: process.execPath, args: ['-e', 'console.log(process.argv.includes("--version") ? "2.1.337" : JSON.stringify({ loggedIn: true, orgId: "demo", email: "fake@example.invalid", subscriptionType: "pro" }))', '--'] }
   };
   const previousStorage = globalThis.localStorage;
   let server;
@@ -351,7 +361,8 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
       set: { handle, status: 'active', platform: handle === 'codex' ? 'chatgpt' : 'claude',
         providerId: handle === 'codex' ? 'prov_openai' : 'prov_anthropic' } }))
   ], 'test', 0);
-  server = createServer(dir, { usage: { home, codexHome, configFile, tools } });
+  let clock = Date.now();
+  server = createServer(dir, { usage: { home, codexHome, configFile, tools, now: () => clock } });
   const url = 'http://127.0.0.1:' + await server.start(0);
   globalThis.fetch = (route, init) => realFetch(url + route, init);
   const { code } = (await requestControl(dir, '/api/pair/new', {})).data;
@@ -369,7 +380,7 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
   assert.match(page.dialog.innerHTML, /22% used.*90% used/);
   await page.submit();
   await act('refresh');
-  assert.equal(S.usage.sources[0].code, 'duplicate');
+  assert.equal(S.usage.sources[0].code, 'new');
   // The fake five-hour window reset in 1970. Only current numbers belong on the page.
   assert.match(vAI(), /acct_codex.*At the limit.*10%<.*95% left.*100% left/);
   assert.doesNotMatch(vAI(), /Could not check/);
@@ -400,20 +411,19 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
     const closed = once(child, 'close');
     child.stdin.end(JSON.stringify({ rate_limits: { seven_day: { used_percentage: used, resets_at: reset + offset } } }));
     assert.equal((await closed)[0], 0);
+    clock += 11000;
+    const inbox = path.join(dir, '.stacktally', 'usage-inbox', source + '.json');
+    const sample = JSON.parse(fs.readFileSync(inbox));
+    sample.reading.observedAt = new Date(clock - 1).toISOString();
+    fs.writeFileSync(inbox, JSON.stringify(sample));
     await act('refresh');
     assert.equal(S.usageError, null);
   }
   await push(31, 0);
   assert.match(vAI(), /acct_first.*69%/);
   await push(47, 3600);
-  assert.match(vAI(), /Which account is this.*47% used/);
-  assert.equal(S.usage.unsure.length, 1);
-  const question = S.usage.unsure[0];
-  assert.deepEqual(question.accountIds.sort(), ['acct_first', 'acct_second']);
-  await act('assign', question.id, 'acct_second');
-  assert.doesNotMatch(vAI(), /Which account is this/);
-  assert.match(vAI(), /acct_second.*53%/);
-  assert.equal(S.db.usageObs.find(o => o.accountId === 'acct_second').windows[0].value, 47);
+  assert.equal(S.usage.unsure.length, 0);
+  assert.equal(S.db.usageObs.filter(o => o.accountId === 'acct_first').at(-1).windows[0].value, 47);
   await act('unlink', source);
   assert.match(page.dialog.innerHTML, /Before.*After.*echo synthetic.*Remove line and disconnect/);
   assert.ok(page.dialog.innerHTML.includes(source));

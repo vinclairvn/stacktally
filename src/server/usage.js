@@ -1,3 +1,4 @@
+import { recordTurn, turnTotals } from './turn-log.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,14 @@ const active = (db, id) => sources(db).find(s => s.id === id && s.on);
 const success = ['new', 'newer', 'duplicate', 'stale', 'account_unsure', 'waiting'];
 const idPattern = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
 const commandHash = command => createHash('sha256').update(command).digest('hex');
+
+function liveReadings(db, entries) {
+  return sources(db).filter(s => s.on && entries[s.id]?.binding === binding(s))
+    .flatMap(s => {
+      const entry = entries[s.id];
+      return entry.live ? [entry.live, ...(entry.previousWindows || [])] : [];
+    });
+}
 
 function editLine(edit, options) {
   try { return edit(options); }
@@ -104,7 +113,8 @@ export function usageService(dir, options = {}) {
       const { adapter, windows } = item.reading;
       unsure.push({ id, adapter, windows, accountIds: item.accountIds });
     }
-    return { tools, sources: links, unsure };
+    const live = liveReadings(db, entries);
+    return { tools, sources: links, unsure, live, turns: turnTotals(dir, now()) };
   }
   async function preview(adapter, candidate) {
     let folder;
@@ -116,11 +126,11 @@ export function usageService(dir, options = {}) {
     const check = await (adapter === codex.id ? codex : claudeCode).detect(options);
     if (!check.installed) return { code: 'not_installed' };
     if (!check.supported) return { code: 'unsupported_version' };
-    const result = adapter === codex.id ? await codex.collect({ ...options, home: folder }) : { ok: true, code: 'waiting' };
+    const result = adapter === codex.id ? await codex.collect({ ...options, home: folder }) : await claudeCode.login(options);
     const previewId = result.ok ? randomUUID() : null;
     if (previewId) {
       const expiry = setTimeout(() => previews.delete(previewId), 300000).unref();
-      previews.set(previewId, { adapter, home: folder, reading: result.reading, expires: now() + 300000, expiry });
+      previews.set(previewId, { adapter, home: folder, reading: result.reading, identity: result.identity, verifiedAt: now(), expires: now() + 300000, expiry });
     }
     return { previewId, display: result.display || {}, windows: result.reading?.windows || [], code: result.code || 'ok' };
   }
@@ -136,7 +146,7 @@ export function usageService(dir, options = {}) {
     const db = current(baseRev), id = 'src_' + randomUUID();
     if (!db.accounts.some(a => a.id === accountId && a.status !== 'closed')) fail('invalid_account');
     const source = { id, adapter: item.adapter, accountId, on: true, linkedAt: new Date(now()).toISOString(),
-      identity: item.reading?.identity ?? null };
+      identity: item.reading?.identity ?? item.identity ?? null };
     const ops = core.linkSourceOps(db, source);
     let code = 'waiting';
     if (item.reading) {
@@ -147,7 +157,8 @@ export function usageService(dir, options = {}) {
       ops.push(...plan.ops);
     }
     // A copied database alone must never start a local collector.
-    remember(id, { binding: binding(source), home: item.home ?? null, last: { at: source.linkedAt, code }, failures: 0 });
+    remember(id, { binding: binding(source), home: item.home ?? null, verifiedAt: item.verifiedAt, last: { at: source.linkedAt, code }, failures: 0,
+      ...(item.reading && { live: liveRow(accountId, item.reading), result: { source: id, code, accountId } }) });
     let out;
     try { out = write(dir, ops, 'collector', baseRev); }
     catch (e) {
@@ -168,22 +179,46 @@ export function usageService(dir, options = {}) {
     const db = current(baseRev), source = sources(db).find(s => s.id === id);
     if (!source || (!remove && typeof on !== 'boolean')) fail('invalid_source');
     const ops = remove ? core.unlinkSourceOps(db, id) : core.linkSourceOps(db, { ...source, on });
+    if (!remove && !on && source.identity && source.adapter === claudeCode.id) {
+      changeSidecar(file, {}, entries => {
+        if (entries[id]?.binding !== binding(source)) return;
+        entries[id].verifiedAt = null;
+        delete entries[id].result;
+        return entries;
+      });
+    }
     const out = write(dir, ops, 'cli', baseRev);
     if (remove) remember(id, null);
     if (remove || !on) forget(id);
     return { source: id, rev: out.db.meta.revision };
   }
-  function reconcile(source, reading, assignedAccountId, baseRev) {
+  function liveRow(accountId, { adapter: source, observedAt, windows, allowed }) {
+    return { accountId, source, observedAt, windows, allowed };
+  }
+  function reconcile(source, reading, assignedAccountId, baseRev, unverifiedInbox = false) {
     const id = source.id;
     for (let attempt = 0; ; attempt++) {
       const db = baseRev === undefined ? readDb(dir).db : current(baseRev);
       const live = active(db, id);
       if (!live || binding(live) !== binding(source)) return { code: 'unknown_account' };
-      const { ops, outcomes: [outcome] } = core.reconcile(db, [reading], { now: now(), sourceId: id, assignedAccountId });
+      const entries = local(), entry = entries[id];
+      if (entry?.binding !== binding(source)) return { code: 'unlinked' };
+      const { ops, outcomes: [outcome] } = core.reconcile(db, [reading], { now: now(), sourceId: id, assignedAccountId,
+        unverifiedInbox, live: liveReadings(db, entries) });
       if (assignedAccountId !== undefined && outcome.accountId !== assignedAccountId) fail('invalid_account');
-      if (!ops.length) return { ...outcome, rev: db.meta.revision };
       try {
-        const out = write(dir, ops, 'collector', db.meta.revision);
+        const out = ops.length ? write(dir, ops, 'collector', db.meta.revision) : { db };
+        if (['new', 'newer', 'duplicate'].includes(outcome.code)) changeSidecar(file, {}, entries => {
+          const current = entries[id];
+          if (current?.binding !== binding(source) || Date.parse(current.live?.observedAt) > Date.parse(reading.observedAt)) return;
+          const keys = new Set(reading.windows.map(w => w.key));
+          current.previousWindows = [current.live, ...(current.previousWindows || [])].filter(Boolean).flatMap(row => {
+            const windows = row.windows.filter(w => row.accountId !== outcome.accountId || !keys.has(w.key));
+            return windows.length ? [{ ...row, windows }] : [];
+          });
+          current.live = liveRow(outcome.accountId, reading);
+          return entries;
+        });
         return { ...outcome, rev: out.db.meta.revision };
       } catch (e) {
         if (e.code !== 'conflict' || attempt || baseRev !== undefined) throw e;
@@ -195,6 +230,7 @@ export function usageService(dir, options = {}) {
     changeSidecar(file, {}, entries => {
       if (!Object.hasOwn(entries, id)) return;
       const entry = entries[id];
+      entry.result = { source: id, ...result };
       entry.last = { at: new Date(now()).toISOString(), code };
       entry.failures = success.includes(code) ? 0 : (entry.failures || 0) + 1;
       return entries;
@@ -204,18 +240,35 @@ export function usageService(dir, options = {}) {
   async function collect(source, entry) {
     const { id, adapter, identity } = source;
     if (entry?.binding !== binding(source) || (adapter === codex.id && !path.isAbsolute(entry.home || ''))) return { source: id, code: 'unlinked' };
-    let result, sample;
+    let result, sample, unverifiedInbox = false;
     try {
       sample = adapter === codex.id ? await codex.collect({ ...opts(adapter), home: entry.home, expectedIdentity: identity })
         : inboxReading(state, id);
       if (stop.signal.aborted) return { source: id, code: 'cancelled' };
       if (!active(readDb(dir).db, id)) return { source: id, code: 'unknown_account' };
-      result = sample.reading ? reconcile(source, sample.reading) : { code: sample.code };
+      if (adapter === claudeCode.id && identity) {
+        const login = await claudeCode.login(opts(adapter));
+        const verified = login.ok && login.identity === identity;
+        const previous = entry.verifiedAt;
+        const verifiedAt = now();
+        changeSidecar(file, {}, entries => {
+          if (entries[id]?.binding !== binding(source)) return;
+          entries[id].verifiedAt = verified ? verifiedAt : null;
+          return entries;
+        });
+        if (!verified) result = { code: login.ok ? 'identity_changed' : login.code };
+        else if (sample.reading) {
+          const at = Date.parse(sample.reading.observedAt);
+          unverifiedInbox = previous == null || !(at > previous && at <= verifiedAt);
+          if (!unverifiedInbox) sample.reading = { ...sample.reading, identity };
+        }
+      }
+      result ??= sample.reading ? reconcile(source, sample.reading, undefined, undefined, unverifiedInbox) : { code: sample.code };
       if (result.code === 'account_unsure' && offline) sample.retry?.();
       else if (result.code === 'account_unsure') {
         forget(id);
         pending.set(randomUUID(), {
-          sourceId: id, binding: entry.binding, reading: sample.reading, accountIds: result.accountIds
+          sourceId: id, binding: entry.binding, reading: sample.reading, accountIds: result.accountIds, unverifiedInbox
         });
       }
     } catch (e) {
@@ -240,6 +293,13 @@ export function usageService(dir, options = {}) {
         const delay = entry?.failures >= 3 ? 4 * interval : scheduled === 'startup' ? interval : 0;
         if (now() - Date.parse(entry?.last?.at) < delay) continue;
       }
+      const age = now() - Date.parse(entry?.last?.at);
+      const hasResult = entry?.result && (entry.result.code !== 'account_unsure' ||
+        [...pending.values()].some(item => item.sourceId === source.id));
+      if (!scheduled && !running.has(source.id) && entry?.binding === binding(source) && hasResult && age >= 0 && age < 10000) {
+        jobs.push(entry.result);
+        continue;
+      }
       if (!running.has(source.id)) {
         const job = collect(source, entry).finally(() => running.delete(source.id));
         running.set(source.id, job);
@@ -253,7 +313,7 @@ export function usageService(dir, options = {}) {
     if (!item?.accountIds.includes(accountId)) fail('invalid_account');
     const source = active(current(baseRev), item.sourceId);
     if (!source || binding(source) !== item.binding) fail('invalid_source');
-    const result = reconcile(source, item.reading, accountId, baseRev);
+    const result = reconcile(source, item.reading, accountId, baseRev, item.unverifiedInbox);
     if (!success.includes(result.code)) fail(result.code);
     pending.delete(id);
     return checked(source.id, result);
@@ -329,7 +389,26 @@ export function usageService(dir, options = {}) {
     }
   }
   async function tick(schedule = true) { if (!stop.signal.aborted) return refresh(undefined, schedule); }
-  return { candidates, status, preview, link, refresh, assign, request, tick,
+  function connectedSource(sourceId) {
+    const source = active(readDb(dir).db, sourceId);
+    if (!source) fail('invalid_source');
+    const entry = local()[sourceId];
+    if (entry?.binding !== binding(source) || (source.adapter === codex.id && !path.isAbsolute(entry.home || ''))) fail('unlinked');
+    if (!source.identity) fail('account_unsure');
+    return { source, home: entry.home };
+  }
+  function connection(sourceId) {
+    const { source: { adapter, accountId, identity }, home } = connectedSource(sourceId);
+    return { sourceId, adapter, accountId, home, identity };
+  }
+  function observe(sourceId, reading) {
+    const { source } = connectedSource(sourceId);
+    return reconcile(source, reading);
+  }
+  // A finished chat turn: counts only, filed under the account the chat was opened with.
+  function turn({ sourceId, accountId }, counts) { recordTurn(dir, { sourceId, accountId, ...counts }); }
+  function live() { return liveReadings(readDb(dir).db, local()); }
+  return { connection, observe, turn, live, candidates, status, preview, link, refresh, assign, request, tick,
     start() {
       const check = async schedule => {
         try { await tick(schedule); } catch { /* A busy or damaged workspace can be checked again next tick. */ }

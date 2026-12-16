@@ -6,6 +6,24 @@ import { setImmediate } from 'node:timers/promises';
 import { claudeCode, runStatusLine } from '../src/adapters/index.js';
 
 const weekly = { seven_day: { used_percentage: 100 } };
+
+test('auth status fingerprints organization and login and only previews email and plan', async () => {
+  const payload = { loggedIn: true, orgId: 'example-org', email: 'Demo@example.invalid', subscriptionType: 'pro',
+    configDirectory: '/fictional', authMethod: 'claude.ai' };
+  const check = patch => {
+    const script = 'if (process.argv.slice(1).join(" ") !== "auth status --json") process.exit(2); console.log(' +
+      JSON.stringify(JSON.stringify({ ...payload, ...patch })) + ')';
+    return claudeCode.login({ tool: { file: process.execPath, args: ['-e', script, '--'] } });
+  };
+  const login = await check({});
+  assert.match(login.identity, /^[0-9a-f]{32}$/);
+  assert.deepEqual(login.display, { email: payload.email, plan: 'pro' });
+  assert.equal((await check({ email: payload.email.toLowerCase() })).identity, login.identity);
+  assert.notEqual((await check({ orgId: 'other' })).identity, login.identity);
+  assert.equal((await check({ loggedIn: false })).code, 'logged_out');
+  assert.equal((await check({ orgId: null })).code, 'malformed');
+  assert.equal((await check({ subscriptionType: { raw: 'private' } })).code, 'malformed');
+});
 const input = JSON.stringify({ session_id: 'ignored', rate_limits: {
   ...weekly, five_hour: { used_percentage: 12.5, resets_at: 1 }, spend_limit: { used_percentage: 10 },
 } }) + '\r\n';

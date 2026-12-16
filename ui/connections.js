@@ -82,7 +82,9 @@ export async function loadUsage() {
   if (id !== loadId || S.stopped) return;
   S.usageError = null;
   if (j?._status === 404) S.usage = null;
-  else if (j?._status === 200 && Array.isArray(j.tools)) S.usage = { tools: j.tools, sources: j.sources || [], unsure: j.unsure || [] };
+  else if (j?._status === 200 && Array.isArray(j.tools)) S.usage = {
+    tools: j.tools, sources: j.sources || [], unsure: j.unsure || [], live: j.live || [], turns: j.turns || {}
+  };
   else S.usageError = t('ai.load_error');
   if (S.view === 'ai' && !S.modal && !S.usageBusy) render();
 }

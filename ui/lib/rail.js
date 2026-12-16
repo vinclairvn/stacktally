@@ -35,17 +35,17 @@ export function accountName(a) {
 }
 // The core orders windows by severity and usage. A separate denial may have no window at all.
 export function usageRows(includeEmpty = false) {
-  const at = now(), seen = new Set(core.usageAccounts(S.db).map(a => a.id));
+  const at = now(), seen = new Set(core.usageAccounts(S.db, S.usage?.live).map(a => a.id));
   return S.db.accounts.filter(a => seen.has(a.id) || (includeEmpty && a.status !== 'closed' &&
     (Object.hasOwn(PRODUCT, a.platform) || get('providers', a.providerId)?.kind === 'ai' ||
      S.db.subscriptions.some(s => s.accountId === a.id && s.category === 'ai') ||
      S.usage?.sources.some(s => s.accountId === a.id)))).map(a => {
-    const u = core.usageStatus(S.db, a.id, at);
+    const u = core.usageStatus(S.db, a.id, at, S.usage?.live);
     const tight = u.windows.find(w => w.observedAt === u.observedAt && (w.value === u.pct || w.expected));
     const plans = S.db.subscriptions.filter(s => s.accountId === a.id && ['active', 'trial', 'canceling'].includes(s.status));
     const sub = plans.find(s => s.category === 'ai') || plans[0];
     const state = u.stale || tight?.expected ? 'unknown' : u.state;
-    const text = tight?.expected ? tr('ai.blank') : u.stale ? tr('ai.old') : L.cl[u.detail];
+    const text = tight?.expected || u.stale ? tr('ai.old') : L.cl[u.detail];
     return { a, u, tight, state, name: accountName(a), plan: sub?.tier || sub?.plan || sub?.name,
       chip: statusChip(tone(state), h(text)) };
   });
@@ -75,7 +75,7 @@ function quotaRow(r) {
     u.observedAt != null && h(tr('aiq.ago_meta', { ago: ago(u.observedAt) }))].filter(Boolean).join(' · ');
   return '<div class="aq-r" data-open="accounts:' + h(r.a.id) + '"><div class="aq-who"><b title="' + h(r.name) + '">' + h(r.name) + '</b>' +
     (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div>' + r.chip +
-    '<div class="aq-l2">' + (u.pct == null ? '' : usageBar(tight) + '<span class="num aq-pct">' + h(tr('aiq.left', { pct: Number(Math.max(0, 100 - u.pct).toFixed(2)) })) + '</span>') +
+    '<div class="aq-l2">' + (tight?.value == null ? '' : usageBar(tight) + '<span class="num aq-pct">' + h(tr('aiq.left', { pct: Number(Math.max(0, 100 - tight.value).toFixed(2)) })) + '</span>') +
     '<small class="aq-meta">' + meta + '</small></div></div>';
 }
 function quotaBlock() {

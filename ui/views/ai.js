@@ -55,7 +55,7 @@ function refill(w) {
 const percent = w => Number(Math.max(0, 100 - Number(w.value)).toFixed(2));
 // What a card can honestly say: a number that is current, a number that is old, or no number at all.
 // One window may be past its reset while another still holds: the one that holds is shown, as an old number.
-const known = r => r.u.windows.find(w => !w.expected && w.value != null);
+const known = r => r.tight?.value != null ? r.tight : r.u.windows.find(w => w.value != null);
 function kind(r) {
   const past = !!r.tight?.expected || r.u.stale;
   return !r.u.obs || (past && !known(r)) ? 'blank' : past ? 'old' : r.state;

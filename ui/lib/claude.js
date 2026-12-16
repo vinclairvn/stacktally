@@ -3,15 +3,17 @@ import { countdown, d2, fmtD, fmtDT, fmtDate, now, wdName } from './format.js';
 import { t, tn } from './i18n.js';
 import { logoImg } from './logos.js';
 import { usageBar, windowLabel } from './rail.js';
-import { L } from '../state.js';
+import { L, S } from '../state.js';
 
 var CL_TONE = { ready: 'green', low: 'amber', limited: 'red' }; // the card's status chip: the same chip as everywhere else
 var CL_IC = { ready: 'check', low: 'alert', limited: 'alert', likely_reset: 'refresh', no_pct: 'search', no_data: 'search' };
 export function claudeCard(x, pick) {
-  var st = x.st, pct = st.pct != null && isFinite(Number(st.pct)) ? Number(st.pct) : null, plan = x.sub ? (x.sub.tier || x.sub.plan) : null;
+  const u = core.usageStatus(S.db, x.a.id, now(), S.usage?.live);
+  var st = { ...u, state: u.detail }, pct = st.pct != null && isFinite(Number(st.pct)) ? Number(st.pct) : null, plan = x.sub ? (x.sub.tier || x.sub.plan) : null;
+  if (st.estimated) pct = st.windows.find(w => w.expected && w.observedAt === st.observedAt)?.value ?? null;
   var name = x.email ? x.email.address : (x.a.handle || x.a.id);
   const window = st.windows.find(w => w.observedAt === st.observedAt && w.value === pct);
-  const status = st.state === 'likely_reset' ? t('ai.blank') : st.stale ? t('ai.old') : L.cl[st.state];
+  const status = st.state === 'likely_reset' || st.stale ? t('ai.old') : L.cl[st.state];
   if (st.stale) st = { ...st, state: 'no_data' };
   var bar = pct == null ? '<div class="bar"><i style="width:0"></i></div><div class="pct"><span>' + (st.state === 'likely_reset' ? t('cl.past_reset', { date: fmtDT(st.lastResetAt) }) : t('cl.no_pct')) + '</span></div>' :
     usageBar(window) + '<div class="pct"><span>' + h(windowLabel(window?.key)) + '</span><span class="num">' + h(t('aiq.left', { pct: Number(Math.max(0, 100 - pct).toFixed(2)) })) + '</span></div>';

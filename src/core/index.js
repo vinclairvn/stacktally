@@ -724,12 +724,13 @@ var core = (function () {
       pct >= (settings.usageLowPct ?? 75) ? 'low' : 'ready';
   }
   // Keep the original observation alongside each window. Missing windows never acquire a newer timestamp.
-  function usageHistory(db, accountId) {
-    var current = new Map(), latest = null;
+  function usageHistory(db, accountId, live = []) {
+    var current = new Map(), latest = null, lastWindows = new Map();
     function add(o) {
       if (o.accountId !== accountId || o._meta?.status === 'superseded') return;
       var at = parseT(o.observedAt);
       if (!latest || at > latest.at) latest = { o, at };
+      if (o.windows?.length) lastWindows.set(o.source, Math.max(at, lastWindows.get(o.source) ?? -Infinity));
       function put(w) {
         var old = current.get(w.key);
         if (!old || at > old.at) current.set(w.key, { o, at, w });
@@ -739,7 +740,12 @@ var core = (function () {
         value: percent(o.weekPct) ? o.weekPct : null, resetsAt: nextWeekday(at, o.resetWeekday, o.resetTime) });
     }
     db.usageObs.forEach(add);
-    return { current, add, get latest() { return latest; } };
+    live.forEach(add);
+    function activeWindows() {
+      return Array.from(current.values()).filter(({ o, w, at }) =>
+        (lastWindows.get(o.source) ?? at) - at <= freshFor(w, db.settings));
+    }
+    return { current, add, activeWindows, get latest() { return latest; } };
   }
   // How long a reading of this window counts as current.
   function freshFor(w, settings) {
@@ -799,48 +805,48 @@ var core = (function () {
       ops.push({ op: 'delete', c: 'usageObs', id: o.id });
     });
   }
-  function reconcile(db, readings, { now, sourceId, assignedAccountId }) {
+  function reconcile(db, readings, { now, sourceId, assignedAccountId, live = [], unverifiedInbox = false }) {
     var tm = parseT(now), ops = [], outcomes = [], pending = [];
     var source = (db.settings.sources || []).find(function (s) { return s.id === sourceId && s.on; });
     var linked = source && db.accounts.find(function (a) { return a.id === source.accountId && a.status !== 'closed'; });
-    var candidates = linked && source.identity === null ?
+    var unidentified = source?.identity === null || unverifiedInbox;
+    var candidates = linked && unidentified ?
       db.accounts.filter(function (a) { return a.status !== 'closed' && a.providerId === linked.providerId; }) : [];
     var histories = new Map();
     function historyFor(a) {
       if (!histories.has(a.id)) histories.set(a.id, usageHistory(db, a.id));
       return histories.get(a.id);
     }
-    function cycle(a) { return parseT(historyFor(a).current.get('week')?.w.resetsAt); }
     readings.forEach(function (r, i) {
       if (!Number.isFinite(tm) || !validReading(r, tm)) outcomes[i] = { code: 'invalid' };
       else if (!linked || source.adapter !== r.adapter) outcomes[i] = { code: 'unknown_account' };
-      else if (source.identity !== r.identity) outcomes[i] = { code: 'identity_changed', accountId: linked.id };
+      else if ((unverifiedInbox ? null : source.identity) !== r.identity) outcomes[i] = { code: 'identity_changed', accountId: linked.id };
       else pending.push({ r, i, at: parseT(r.observedAt) });
     });
     // Decisions see earlier operations in this batch, but outcomes follow the caller's order.
     var ids, added = [];
     pending.sort(function (a, b) { return a.at - b.at; }).forEach(function ({ r, i, at }) {
       var account = linked;
-      if (source.identity === null) {
-        var reset = parseT(r.windows.find(function (w) { return w.key === 'week'; })?.resetsAt);
-        var matches = reset === null ? [] : candidates.filter(function (a) {
-          var known = cycle(a);
-          if (known === null) return false;
-          var delta = Math.abs(reset - known) % (7 * DAY);
-          return Math.min(delta, 7 * DAY - delta) <= 600000;
-        });
-        if (matches.length === 1) account = matches[0];
-        else if (matches.length || (reset === null ? candidates.length > 1 : cycle(linked) !== null)) {
-          var choices = matches.length ? matches : candidates;
-          account = choices.find(function (a) { return a.id === assignedAccountId; });
+      if (unidentified) {
+        var known = parseT(usageHistory(db, linked.id, live).current.get('week')?.w.resetsAt);
+        var reset = parseT(r.windows.find(w => w.key === 'week')?.resetsAt);
+        var delta = known === null || reset === null ? 0 : Math.abs(known - reset) % (7 * DAY);
+        var disagrees = Math.min(delta, 7 * DAY - delta) > 600000;
+        if (unverifiedInbox || candidates.length > 1 || disagrees) {
+          account = candidates.find(a => a.id === assignedAccountId);
           if (!account) {
-            outcomes[i] = { code: 'account_unsure', accountIds: choices.map(function (a) { return a.id; }) };
+            outcomes[i] = { code: 'account_unsure', accountIds: candidates.map(a => a.id) };
             return;
           }
         }
       }
       var history = historyFor(account);
       var code = compareUsage(history, r, db.settings);
+      if (live.length) {
+        var visible = usageHistory(db, account.id, live);
+        if (visible.latest?.at > at) code = 'stale';
+        else if (compareUsage(visible, r, db.settings) === 'conflict') code = 'conflict';
+      }
       // A replay of an already compacted day must not reinsert and immediately delete the same sample.
       if (r.adapter !== 'manual' && tm - at > USAGE_FULL_DAYS * DAY && (tm - at > 400 * DAY || db.usageObs.some(function (o) {
         if (o.accountId !== account.id || !programObs(o)) return false;
@@ -878,10 +884,11 @@ var core = (function () {
   // Quota status across the newest observations of each window.
   // state: ready | low | limit | unknown. detail keeps the finer cause: no_data | no_pct | ready | low | limited | likely_reset.
   // pct = percent used in the current window, resetAt = next reset (ms), observedAt = when the reading was taken (ms).
-  function usageStatus(db, accountId, nowMs) {
-    var history = usageHistory(db, accountId), last = history.latest;
-    var rank = { likely_reset: 0, unknown: 1, ready: 2, low: 3, limit: 4 };
-    var windows = Array.from(history.current.values(), function ({ o, w, at }) {
+  function usageStatus(db, accountId, nowMs, live) {
+    var history = usageHistory(db, accountId, live), last = history.latest;
+    var rank = { ready: 0, low: 1, unknown: 2, likely_reset: 2, limit: 3 };
+    function priority(w) { return w.stale ? rank.unknown : rank[w.state]; }
+    var windows = history.activeWindows().map(function ({ o, w, at }) {
       var resetsAt = parseT(w.resetsAt), expired = resetsAt != null && nowMs >= resetsAt;
       var state = expired ? 'likely_reset' : usageLevel(db.settings, w.value);
       var window = { key: w.key, value: w.value, resetsAt, observedAt: at, source: obsSource(o), state, expected: expired };
@@ -889,15 +896,16 @@ var core = (function () {
       return window;
     });
     windows.sort(function (a, b) {
-      return rank[b.state] - rank[a.state] || b.value - a.value || b.observedAt - a.observedAt || a.key.localeCompare(b.key);
+      return priority(b) - priority(a) || b.value - a.value || b.observedAt - a.observedAt || a.key.localeCompare(b.key);
     });
     var denied = last?.o.allowed === false && (!last.o.windows?.length ||
       last.o.windows.some(function (w) { return w.resetsAt == null || parseT(w.resetsAt) > nowMs; }));
     // A denial can arrive on its own. Do not attribute it to another reading's percentage or clock.
     var best = denied ? windows.find(function (w) { return history.current.get(w.key).o === last.o; }) : windows[0];
     var o = best ? history.current.get(best.key).o : last?.o || null;
-    var expired = best?.state === 'likely_reset', state = denied ? 'limit' : expired || !best ? 'unknown' : best.state;
-    var detail = state === 'limit' ? 'limited' : !best ? 'no_data' : expired ? 'likely_reset' : state === 'unknown' ? 'no_pct' : state;
+    var expired = best?.state === 'likely_reset', state = denied ? 'limit' : expired || best?.stale || !best ? 'unknown' : best.state;
+    var detail = denied ? 'limited' : !best ? 'no_data' : best.stale && best.state === 'ready' ? 'no_pct' :
+      ({ limit: 'limited', unknown: 'no_pct' }[best.state] || best.state);
     var result = { state, detail, obs: o, pct: expired ? null : best?.value ?? null, resetAt: best?.resetsAt ?? null,
       estimated: !!expired, observedAt: best?.observedAt ?? last?.at ?? null, windows, source: o ? obsSource(o) : null };
     if (expired) {
@@ -910,9 +918,10 @@ var core = (function () {
   // Kept for one release: the same answer with the Claude-era state names (no_data | no_pct | ready | low | limited | likely_reset).
   function claudeStatus(db, accountId, nowMs) { var u = usageStatus(db, accountId, nowMs); u.state = u.detail; return u; }
   // Accounts that have at least one usage reading, in the order they are stored.
-  function usageAccounts(db) {
-    var seen = {}; db.usageObs.forEach(function (o) { if (!(o._meta && o._meta.status === 'superseded')) seen[o.accountId] = 1; });
-    return db.accounts.filter(function (a) { return seen[a.id] && a.status !== 'closed'; });
+  function usageAccounts(db, live = []) {
+    var seen = new Set();
+    for (var o of db.usageObs.concat(live)) if (o._meta?.status !== 'superseded') seen.add(o.accountId);
+    return db.accounts.filter(function (a) { return seen.has(a.id) && a.status !== 'closed'; });
   }
 
   // ---------- renewals (computed, never stored) ----------
@@ -2349,10 +2358,10 @@ var core = (function () {
   // Anchor a claim to the first high reading in this cycle. The reset clock may drift a little from one reading to the next: each reading is
   // compared with the one after it, so small steps never add up to a new cycle.
   // Without a reset time, the next below-threshold reading ends the run.
-  function usageLimitCycle(db, accountId, w, observedAt) {
+  function usageLimitCycle(db, accountId, w, observedAt, live) {
     var reset = parseT(w.resetsAt), cycle = reset ?? observedAt, below = -Infinity;
     var highs = [], samples = [];
-    db.usageObs.forEach(function (o) {
+    db.usageObs.concat(live).forEach(function (o) {
       if (o.accountId !== accountId || !programObs(o) || o._meta?.status === 'superseded') return;
       var sample = o.windows?.find(function (v) { return v.key === w.key; });
       if (!sample) return;
@@ -2374,7 +2383,7 @@ var core = (function () {
   }
 
   // Keep identifiers in the local claim key. Only the four payload fields may leave the machine.
-  function dueReminders(db, tm) {
+  function dueReminders(db, tm, live = []) {
     var days = (Array.isArray(db.settings.alertDays) ? db.settings.alertDays : [7, 14, 30])
       .filter(function (d) { return Number.isFinite(d) && d > 0; }).sort(function (a, b) { return a - b; });
     var win = days[days.length - 1] || 7, out = [];
@@ -2388,14 +2397,14 @@ var core = (function () {
         kind: e.kind, name: name || 'StackTally', at: e.at, money: trial ? e.after : e.money,
         estimate: e.estimated && e.amount != null ? { amount: e.amount, currency: reportCurrencyOf(db) } : null });
     });
-    usageAccounts(db).forEach(function (a) {
+    usageAccounts(db, live).forEach(function (a) {
       var seen = new Set();
-      usageHistory(db, a.id).current.forEach(function ({ w, o, at }) {
+      usageHistory(db, a.id, live).activeWindows().forEach(function ({ w, o, at }) {
         var reset = parseT(w.resetsAt), event;
         // A window shorter than a week resets often: worth a word only when it had run out.
         if (reset != null && reset <= tm) event = (windowMinutes(w) || 0) < 10080 && usageLevel(db.settings, w.value) !== 'limit' ? null : { key: 'reset:' + a.id + ':' + reset, kind: 'reset', at: reset };
         else if (programObs(o) && usageLevel(db.settings, w.value) === 'limit') {
-          var cycle = usageLimitCycle(db, a.id, w, at);
+          var cycle = usageLimitCycle(db, a.id, w, at, live);
           event = { key: 'usage_limit:' + a.id + ':' + cycle, kind: 'usage_limit', at: reset ?? cycle, pct: db.settings.usageReadyMaxPct ?? 90 };
         }
         if (event && !seen.has(event.key)) { seen.add(event.key); out.push(event); }
@@ -2449,7 +2458,7 @@ var core = (function () {
     notificationDefaults: notificationDefaults, dueReminders: dueReminders, reminderPayload: reminderPayload, reminderText: reminderText,
     exampleReminder: exampleReminder, exportJson: exportJson, SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets, maskCardNumbers: maskCardNumbers,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
-    fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
+    fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageHistory: usageHistory, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     aiSpend, aiSpendText, currentMonth,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, canUndo: canUndo, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,

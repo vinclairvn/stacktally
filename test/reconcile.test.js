@@ -276,3 +276,40 @@ test('F12 unidentified links reject newly identified readings', () => {
   assert.equal(p.outcomes[0].code, 'identity_changed');
   assert.deepEqual(p.ops, []);
 });
+
+test('live samples and partial freshness', () => {
+  const db = apply(fixture(), [reading(start, [win(40), win(20, 10080)])]);
+  const live = [{ accountId: 'acct_0', observedAt: iso(start + hour), source: 'codex', windows: [win(44)], allowed: true }];
+  assert.equal(core.usageStatus(db, 'acct_0', start + hour, live).pct, 44);
+  assert.equal(status(db, start + 5 * hour).state, 'unknown');
+  const updated = apply(db, [reading(start + 6 * hour, [win(22, 10080)])], start + 6 * hour);
+  assert.equal(status(updated, start + 6 * hour).state, 'ready');
+});
+
+test('a lone unidentified account asks when its known weekly reset disagrees', () => {
+  const db = apply(fixture(), [reading(start, [win(20, 10080)])]);
+  db.settings.sources[0].identity = null;
+  const row = reading(start + hour, [win(23, 10080, start + 7 * core.DAY + hour)], { identity: null });
+  assert.deepEqual(plan(db, [row], start + hour).outcomes, [{ code: 'account_unsure', accountIds: ['acct_0'] }]);
+  const assigned = core.reconcile(db, [row], { now: start + hour, sourceId: 'src_0', assignedAccountId: 'acct_0' });
+  assert.equal(assigned.ops[0].set.accountId, 'acct_0');
+});
+
+test('a newer empty update cannot resurrect a retired window', () => {
+  const db = apply(fixture(), [reading(start, [win(45), win(20, 10080)])]);
+  const later = start + 6 * hour;
+  const updated = apply(db, [reading(later, [win(21, 10080)])], later);
+  const allowed = apply(updated, [reading(later + 6 * hour, [], { allowed: true })], later + 6 * hour);
+  assert.equal(status(allowed, later + 6 * hour).state, 'ready');
+});
+
+test('a coalesced reset shift changes reminder eligibility immediately', () => {
+  const reset = start + 5 * hour;
+  const db = apply(fixture(), [reading(start, [win(95)])]);
+  const newer = reading(start + hour, [win(96, 300, reset + 60000)]);
+  assert.deepEqual(plan(db, [newer], start + hour).ops, []);
+  const live = [{ accountId: 'acct_0', source: 'codex', observedAt: newer.observedAt,
+    windows: newer.windows, allowed: true }];
+  assert.deepEqual(core.dueReminders(db, reset, live).map(x => x.kind), ['usage_limit']);
+  assert.equal(core.dueReminders(db, reset + 60000, live)[0].at, reset + 60000);
+});

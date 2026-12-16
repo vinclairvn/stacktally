@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { core } from '../src/core/index.js';
 import { createServer, requestControl } from '../src/server/server.js';
 import { usageService } from '../src/server/usage.js';
-import { restoreBackup, replaceImport, wipeData, acquireLock, releaseLock, ensureWorkspace, applyAndWrite, readDb } from '../src/server/store.js';
+import { binding, changeSidecar, restoreBackup, replaceImport, wipeData, acquireLock, releaseLock, ensureWorkspace, applyAndWrite, readDb } from '../src/server/store.js';
 import { claudeCode } from '../src/adapters/index.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/adapters/app-server.js', import.meta.url));
@@ -22,6 +22,71 @@ const seed = [{ op: 'upsert', c: 'providers', id: 'prov_ai', set: { name: 'Demo'
 const payload = reset => JSON.stringify({ session_id: 'ignored', rate_limits: { seven_day: { used_percentage: 30, resets_at: reset } } });
 const close = server => new Promise(resolve => server.close(resolve));
 
+test('chat observations share live usage across restarts and preserve identity errors', async t => {
+  const { dir, options, db, backups } = workspace(t);
+  let clock = Date.now();
+  options.now = () => clock;
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  const preview = await svc.preview('claude-code');
+  assert.deepEqual(preview.display, { email: 'fake@example.invalid', plan: 'pro' });
+  const { source } = svc.link(preview.previewId, accounts[0], 1);
+  const { identity } = svc.connection(source);
+  const sample = (pct, at = clock) => ({ ...claudeCode.collect({ input: payload(1900000000) }).reading,
+    observedAt: new Date(at).toISOString(), identity, windows: [{ key: 'week', unit: 'percent', minutes: 10080, value: pct, resetsAt: null }] });
+  assert.equal(svc.observe(source, sample(40)).code, 'new');
+  const rev = db().meta.revision, files = fs.readdirSync(backups);
+  clock += 60000;
+  assert.equal(svc.observe(source, sample(44)).code, 'duplicate');
+  const again = usageService(dir, options);
+  t.after(() => again.close());
+  const { live } = await again.status();
+  assert.equal(core.usageStatus(db(), accounts[0], clock, live).pct, 44);
+  assert.equal(again.observe(source, sample(98, clock - 1)).code, 'stale');
+  assert.equal(again.observe(source, { ...sample(98, clock - 1), identity: 'other' }).code, 'identity_changed');
+  assert.equal(again.observe(source, sample(99)).code, 'conflict');
+  assert.equal(core.usageStatus(db(), accounts[0], clock, (await again.status()).live).pct, 44);
+  clock += 60000;
+  const partial = sample(10);
+  partial.windows = [{ ...partial.windows[0], key: '5h', minutes: 300 }];
+  assert.equal(again.observe(source, partial).code, 'newer');
+  const windows = core.usageStatus(db(), accounts[0], clock, (await again.status()).live).windows;
+  assert.equal(windows.find(w => w.key === 'week').value, 44);
+  assert.equal(db().meta.revision, rev + 1);
+  assert.deepEqual(fs.readdirSync(backups), files);
+});
+
+test('Claude inbox needs two matching checks around the observation', async t => {
+  const { dir, state, options, db } = workspace(t);
+  let clock = Date.UTC(2026, 0, 1);
+  options.now = () => clock;
+  const svc = usageService(dir, options);
+  t.after(() => svc.close());
+  const { source } = svc.link((await svc.preview('claude-code')).previewId, accounts[0], 1);
+  const folder = path.join(state, 'usage-inbox');
+  fs.mkdirSync(folder, { recursive: true });
+  const push = at => fs.writeFileSync(path.join(folder, source + '.json'), JSON.stringify({ sourceId: source,
+    reading: { ...claudeCode.collect({ input: payload(1900000000) }).reading, observedAt: new Date(at).toISOString() } }));
+  const check = async () => (await svc.refresh(source))[0].code;
+  const tool = options.tools['claude-code'];
+  clock += 12000;
+  push(clock - 100);
+  options.tools['claude-code'] = { ...tool, args: tool.args.map(a => a.replace('fake@example.invalid', 'other@example.invalid')) };
+  assert.equal(await check(), 'identity_changed');
+  options.tools['claude-code'] = tool;
+  clock += 12000;
+  push(clock - 100);
+  assert.equal(await check(), 'account_unsure');
+  assert.equal(db().usageObs.length, 0);
+  const [question] = (await svc.status()).unsure;
+  assert.deepEqual(question.accountIds, accounts);
+  assert.equal(svc.assign(question.id, accounts[1], db().meta.revision).accountId, accounts[1]);
+  clock += 12000;
+  push(clock - 100);
+  assert.equal(await check(), 'new');
+  assert.equal(db().usageObs.at(-1).accountId, accounts[0]);
+});
+
 function workspace(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-usage-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
@@ -32,21 +97,21 @@ function workspace(t) {
   fs.mkdirSync(path.join(home, '.codex-work'));
   fs.mkdirSync(path.join(home, '.codexother'));
   const configFile = path.join(home, 'settings.json');
-  const options = { home, codexHome, configFile, tools: { codex: tool('multi'), 'claude-code': { file: process.execPath, args: ['-e', 'console.log("2.1.337")', '--'] } } };
+  const options = { home, codexHome, configFile, tools: { codex: tool('multi'), 'claude-code': { file: process.execPath, args: ['-e', 'console.log(process.argv.includes("--version") ? "2.1.337" : JSON.stringify({ loggedIn: true, orgId: "demo", email: "fake@example.invalid", subscriptionType: "pro" }))', '--'] } } };
   const env = { ...process.env, USERPROFILE: home, HOME: home, LOCALAPPDATA: home, CODEX_HOME: codexHome };
   // Offline CLI tests get a disposable version probe ahead of every other tool.
   if (process.platform === 'win32') {
     fs.mkdirSync(path.join(home, 'node_modules'));
-    fs.writeFileSync(path.join(home, 'node_modules', 'version.js'), 'console.log("2.1.337")');
+    fs.writeFileSync(path.join(home, 'node_modules', 'version.js'), 'console.log(process.argv.includes("--version") ? "2.1.337" : JSON.stringify({ loggedIn: true, orgId: "demo", email: "fake@example.invalid", subscriptionType: "pro" }))');
     fs.writeFileSync(path.join(home, 'claude.cmd'), '"%dp0%\\node_modules\\version.js" %*');
-  } else fs.writeFileSync(path.join(home, 'claude'), '#!/bin/sh\necho 2.1.337\n', { mode: 0o700 });
+  } else fs.writeFileSync(path.join(home, 'claude'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 2.1.337; else echo \'{"loggedIn":true,"orgId":"demo","email":"fake@example.invalid","subscriptionType":"pro"}\'; fi\n', { mode: 0o700 });
   const search = Object.keys(env).find(key => key.toLowerCase() === 'path');
   env[search] = home + path.delimiter + env[search];
   const run = async (...args) => JSON.parse((await exec(process.execPath, [cli, 'usage', ...args, '--json', '--data', dir], { env })).stdout);
   return { ...p, options, env, run, configFile, db: () => readDb(dir).db };
 }
 
-test('three open accounts use the newest weekly mark, including typed resets and seven-day wraparound', () => {
+test('a matching typed reset cannot identify one of three accounts', () => {
   const db = core.applyOps(core.emptyDb(), seed, 'test').db;
   const now = Date.UTC(2026, 1, 1);
   db.settings.sources = [{ id: 'src', accountId: accounts[0], adapter: 'claude-code', on: true, identity: null, linkedAt: new Date(now).toISOString() }];
@@ -55,27 +120,15 @@ test('three open accounts use the newest weekly mark, including typed resets and
   db.usageObs.push({ id: 'uo_typed', accountId: accounts[1], observedAt: new Date(now - core.DAY).toISOString(),
     resetWeekday: 3, resetTime: '14:00', weekPct: 10 });
   const typed = core.usageStatus(db, accounts[1], now).resetAt;
-  assert.equal(plan(read(typed + 7 * core.DAY - 600000)).ops[0].set.accountId, accounts[1]);
-  assert.equal(plan(read(typed + 601000)).ops[0].set.accountId, accounts[0]);
-  const rows = [read(typed + core.DAY, now - 1000), read(typed + 2 * core.DAY)];
-  const batch = core.reconcile(db, rows, { now, sourceId: 'src' });
-  assert.deepEqual(batch.outcomes[1], { code: 'account_unsure', accountIds: accounts });
-  db.usageObs.push({ ...batch.ops[0].set, id: 'uo_a' });
-  assert.equal(plan(rows[1]).ops.length, 0);
-  assert.equal(plan(rows[1], accounts[2]).ops[0].set.accountId, accounts[2]);
-  const short = read(typed);
-  Object.assign(short.windows[0], { key: '5h', minutes: 300 });
-  assert.deepEqual(plan(short).outcomes[0], { code: 'account_unsure', accountIds: accounts });
-  db.usageObs.push({ ...batch.ops[0].set, id: 'uo_c', accountId: accounts[2] });
-  assert.deepEqual(plan(rows[0]).outcomes[0].accountIds, [accounts[0], accounts[2]]);
-  db.accounts[2].status = 'closed';
-  assert.equal(plan(rows[0]).outcomes[0].accountId, accounts[0]);
+  assert.deepEqual(plan(read(typed)).outcomes[0], { code: 'account_unsure', accountIds: accounts });
+  assert.equal(plan(read(typed), accounts[2]).ops[0].set.accountId, accounts[2]);
 });
 
 test('paired usage API, two homes, duplicate refresh, CLI, restart, switched identity and deletion', async t => {
   const { dir, options, state, db, run } = workspace(t);
   let server;
   const start = async () => {
+    options.now = () => Date.now() + (options.tools.codex.args.includes('missing') ? 11000 : 0);
     server = createServer(dir, { usage: options });
     return 'http://127.0.0.1:' + await server.start(0);
   };
@@ -109,13 +162,13 @@ test('paired usage API, two homes, duplicate refresh, CLI, restart, switched ide
   assert.equal(JSON.parse(sidecar())[source].home, path.join(options.home, '.codex-work'));
   assert.doesNotMatch(sidecar() + JSON.stringify(db()), /fake@example|plus/);
   assert.doesNotMatch(JSON.stringify(db()), /codex-work|checkedAt/);
-  for (let i = 0; i < 2; i++) assert.equal((await call('refresh', { source })).data.results[0].code, 'duplicate');
+  for (let i = 0; i < 2; i++) assert.equal((await call('refresh', { source })).data.results[0].code, 'new');
   assert.equal(db().usageObs.length, 1);
   assert.equal(db().meta.revision, rev);
   assert.equal((await run())[0].windows.length, 4);
   await close(server);
   await start();
-  assert.equal((await call()).data.sources[0].code, 'duplicate');
+  assert.equal((await call()).data.sources[0].code, 'new');
   options.tools.codex = tool('missing');
   assert.equal((await run('refresh', '--source', source)).results[0].code, 'identity_changed');
   assert.equal(db().usageObs.length, 1);
@@ -144,10 +197,14 @@ test('shared collection retries a revision race once, then backs off after three
   assert.throws(() => svc.link(preview.previewId, accounts[0], 1), { code: 'expired_preview' });
   now = Date.now();
   const { source } = svc.link((await svc.preview('codex', candidate)).previewId, accounts[0], 1);
+  now += 10000;
   options.tools.codex = tool('over');
-  const [first, second] = await Promise.all([svc.refresh(source), svc.refresh(source)]);
+  const [first, second] = await Promise.all([svc.refresh(source), svc.refresh()]);
   assert.equal(first[0].code, 'newer');
   assert.equal(first[0], second[0]);
+  assert.deepEqual(await svc.refresh(source), first);
+  assert.equal(svc.connection(source).accountId, accounts[0]);
+  assert.equal(typeof svc.observe, 'function');
   assert.equal(attempts, 2);
   assert.equal(db().settings.lang, 'vi');
   // The previous collection finished partway through the server's poll interval.
@@ -171,6 +228,7 @@ test('shared collection retries a revision race once, then backs off after three
 
 test('server shutdown interrupts a hanging collector before the adapter timeout', async t => {
   const { dir, options } = workspace(t);
+  options.now = () => Date.now() + (options.tools.codex.args.includes('hang') ? 11000 : 0);
   const server = createServer(dir, { usage: options });
   await server.start(0);
   t.after(async () => { if (server.listening) await close(server); });
@@ -213,7 +271,11 @@ test('status line preserves output and exit with no workspace or a held lock, in
   const missing = path.join(dir, 'missing');
   assert.deepEqual(await wrapper(missing, env, 'src_a', input), expected);
   assert.equal(fs.existsSync(missing), false);
-  const { source } = await run('link', 'claude-code', accounts[0]);
+  // A workspace linked before Claude login fingerprints were supported.
+  const legacy = { id: 'src_old', adapter: 'claude-code', identity: null, accountId: accounts[0], on: true, linkedAt: new Date().toISOString() };
+  applyAndWrite(dir, core.linkSourceOps(db(), legacy), 'test', db().meta.revision);
+  const source = legacy.id;
+  changeSidecar(path.join(state, 'usage.json'), {}, () => ({ [source]: { binding: binding(legacy), push: true } }));
   const token = acquireLock(lock);
   try { assert.deepEqual(await wrapper(dir, env, source, input), expected); }
   finally { releaseLock(lock, token); }
@@ -226,21 +288,28 @@ test('status line preserves output and exit with no workspace or a held lock, in
   assert.deepEqual(await wrapper(dir, env, source, input), expected);
   const original = fs.readFileSync(inbox, 'utf8');
   assert.doesNotMatch(original, /session_id|ignored/);
+  let clock = Date.now();
+  options.now = () => clock;
   const svc = usageService(dir, options);
   t.after(() => svc.close());
   for (const data of ['broken', JSON.stringify({ ...JSON.parse(original), sourceId: 'other' }),
     JSON.stringify({ sourceId: source, reading: { ...JSON.parse(original).reading, raw: 'extra' } })]) {
     fs.writeFileSync(inbox, data);
+    clock += 10000;
     assert.equal((await svc.refresh(source))[0].code, 'invalid');
     assert.equal(db().usageObs.length, 0);
   }
   fs.writeFileSync(inbox, original);
-  assert.equal((await svc.tick())[0].accountId, accounts[0]);
+  assert.equal((await svc.refresh(source))[0].code, 'invalid');
+  assert.ok(fs.existsSync(inbox));
+  assert.equal((await svc.tick())[0].code, 'account_unsure');
+  svc.assign((await svc.status()).unsure[0].id, accounts[0], db().meta.revision);
   assert.equal(db().usageObs.length, 1);
   const changed = payload(1900003600);
   await wrapper(dir, env, source, input);
   await wrapper(dir, env, source, changed);
   assert.equal((await run('refresh')).results[0].code, 'account_unsure');
+  clock += 10000;
   assert.equal((await svc.refresh())[0].code, 'account_unsure');
   assert.equal(db().usageObs.length, 1);
   const { unsure: [question] } = await svc.status();
@@ -249,8 +318,8 @@ test('status line preserves output and exit with no workspace or a held lock, in
   assert.equal(svc.assign(question.id, accounts[1], db().meta.revision).accountId, accounts[1]);
   assert.equal(db().usageObs.length, 2);
   await wrapper(dir, env, source, changed);
-  assert.equal((await svc.refresh())[0].accountId, accounts[1]);
-  assert.deepEqual((await svc.status()).unsure, []);
+  clock += 10000;
+  assert.equal((await svc.refresh())[0].code, 'account_unsure');
   await run('unlink', source);
   assert.deepEqual(db().settings.sources, []);
 });
@@ -285,6 +354,7 @@ test('Claude settings require preview and confirmation, reject stale or invalid 
   const original = '{ "nested": {"command": "other"},\r\n "statusLine" : {"type":"command", "command" : ' +
     JSON.stringify(command).replace('echo', '\\u0065cho') + ', "padding": 1} }\r\n';
   fs.writeFileSync(configFile, original);
+  options.now = () => Date.now() + (options.tools.codex.args.includes('hang') ? 11000 : 0);
   const server = createServer(dir, { usage: options });
   await server.start(0);
   try {
@@ -376,6 +446,7 @@ test('a removal or a link interrupted halfway is recognised afterwards', async t
 
 test('linking Codex from the command line needs a yes, and a flag needs its value', async t => {
   const { dir, options, run, db, state } = workspace(t);
+  options.now = () => Date.now() + (options.tools.codex.args.includes('hang') ? 11000 : 0);
   const server = createServer(dir, { usage: options });
   await server.start(0);
   t.after(async () => { if (server.listening) await close(server); });

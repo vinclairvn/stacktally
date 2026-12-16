@@ -140,8 +140,8 @@ export function createServer(dir, opts = {}) {
     redirects.clear();
   }
   let published = false;
-  const reminders = reminderService(dir, VERSION, opts.reminders);
   const usage = usageService(dir, opts.usage);
+  const reminders = reminderService(dir, VERSION, { live: usage.live, ...opts.reminders });
   const chat = chatService(dir, usage, opts.chat);
   let port = null;
   const okHost = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;

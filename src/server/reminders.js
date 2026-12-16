@@ -88,7 +88,7 @@ const RETRY_STATUS = new Set([408, 425, 429]);
 // Errors raised before any byte of the request left this machine.
 const NOT_SENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'UND_ERR_CONNECT_TIMEOUT']);
 
-export function reminderService(dir, version, { now = Date.now, fetch: request = fetch, notify = nativeNotification } = {}) {
+export function reminderService(dir, version, { now = Date.now, fetch: request = fetch, notify = nativeNotification, live = () => [] } = {}) {
   const log = paths(dir).sent;
   const stop = new AbortController();
   let timer, running, checking;
@@ -147,7 +147,7 @@ export function reminderService(dir, version, { now = Date.now, fetch: request =
   function browserClaim(key) {
     const { db, ok } = readDb(dir);
     if (!ok || enabled(db.settings.notifications)) return false;
-    const event = core.dueReminders(db, now()).find(e => e.key === key);
+    const event = core.dueReminders(db, now(), live()).find(e => e.key === key);
     return event ? ledger(event).claimed : false;
   }
   // A network error before the request was sent, or a status that says "try later", is worth another try.
@@ -195,7 +195,7 @@ export function reminderService(dir, version, { now = Date.now, fetch: request =
     }
     const lang = pickLang(db.settings.lang), t = translator(lang), channels = CHANNELS.filter(c => on(n, c));
     const rows = new Map(readSent().map(row => [row.key, row]));
-    for (const e of core.dueReminders(db, now())) {
+    for (const e of core.dueReminders(db, now(), live())) {
       const row = rows.get(e.key);
       if (row && !(row.ch && Object.values(row.ch).some(st => st.s === 'retry' || st.s === 'pending'))) continue;
       // A user may disable a channel or replace their data during an earlier delivery.

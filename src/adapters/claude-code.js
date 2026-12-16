@@ -1,9 +1,10 @@
 import { finished } from 'node:stream/promises';
-import { detect as probe, runCommand } from './run.js';
+import { createHash } from 'node:crypto';
+import { detect as probe, run, runCommand } from './run.js';
 
 export const id = 'claude-code';
 export const capabilities = {
-  mode: 'push', identity: false, network: false,
+  mode: 'push', identity: true, network: false,
   writes: 'The collector writes no usage files. Your existing status line command may write its own files.',
 };
 export const detect = opts => probe('claude', [2, 1, 337], opts);
@@ -72,4 +73,17 @@ function output(result, input, onReading) {
   return { stdout: result.stdout, exitCode: result.exitCode };
 }
 
-export default { id, capabilities, detect, collect };
+export async function login({ tool, signal }) {
+  const result = await run(tool, ['auth', 'status', '--json'], { signal });
+  if (!result.ok) return result;
+  try {
+    const { loggedIn, email, orgId, subscriptionType } = JSON.parse(result.stdout);
+    if (loggedIn === false) return { ok: false, code: 'logged_out' };
+    if (result.exitCode !== 0 || loggedIn !== true || typeof email !== 'string' || !email.trim() ||
+        typeof orgId !== 'string' || !orgId.trim() || (subscriptionType != null && typeof subscriptionType !== 'string'))
+      return { ok: false, code: 'malformed' };
+    const identity = createHash('sha256').update(id + JSON.stringify([orgId, email.trim().toLowerCase()])).digest('hex').slice(0, 32);
+    return { ok: true, code: 'waiting', identity, display: { email, plan: subscriptionType } };
+  } catch { return { ok: false, code: 'malformed' }; }
+}
+export default { id, capabilities, detect, collect, login };

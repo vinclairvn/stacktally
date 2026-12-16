@@ -441,7 +441,7 @@ export default {
   'ai.week': 'Hằng tuần',
   'ai.minutes': '{n} phút',
   'ai.unknown_window': 'Khoảng khác',
-  'ai.old': 'Số liệu cũ',
+  'ai.old': 'Chờ cập nhật',
   'ai.use': 'Bạn nên dùng {name} ngay',
   'ai.left': 'còn {pct}% hạn mức {window}',
   'ai.back': '{name} có hạn mức trở lại sớm nhất vào {time}',
