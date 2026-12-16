@@ -1,5 +1,6 @@
 // A "StackTally" icon on the desktop that opens this copy of stacktally with this data folder, so nobody has to find the folder again.
-// Windows: a .lnk to start.cmd, its window minimized. macOS: a .command file. Linux: a .desktop entry. Made only when the person asks.
+// It passes --background: stacktally runs without a window and is stopped from its own page. Windows: a .lnk to start.cmd, whose window is minimized
+// and closes by itself once the browser is open. macOS: a .command file. Linux: a .desktop entry. Made only when the person asks.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,10 +43,10 @@ export function shortcutService(dir, { platform = process.platform, root = ROOT,
     if (temporary()) throw new StoreError('temporary_install', 'temporary_install');
     const d = await desk();
     if (!d || !fs.statSync(d, { throwIfNoEntry: false })?.isDirectory()) throw new StoreError('no_desktop', 'no_desktop');
-    const file = path.join(d, name), data = own ? '' : '--data ' + quote(path.resolve(dir));
+    const file = path.join(d, name), data = '--background' + (own ? '' : ' --data ' + quote(path.resolve(dir)));
     if (win) await run(powershell(), ['-NoProfile', '-NonInteractive', '-Command', WRITE], { ST_LNK: file, ST_TARGET: launcher, ST_ARGS: data, ST_ROOT: root, ST_ICON: path.join(root, 'assets', 'brand', 'stacktally.ico') });
-    else if (platform === 'darwin') fs.writeFileSync(file, '#!/bin/sh\nexec ' + quote(launcher) + (data ? ' ' + data : '') + '\n', { mode: 0o755 });
-    else fs.writeFileSync(file, '[Desktop Entry]\nType=Application\nName=StackTally\nExec=' + quote(launcher) + (data ? ' ' + data : '') + '\nIcon=' + path.join(root, 'assets', 'brand', 'icon-512.png') + '\nTerminal=true\n', { mode: 0o755 });
+    else if (platform === 'darwin') fs.writeFileSync(file, '#!/bin/sh\nexec ' + quote(launcher) + ' ' + data + '\n', { mode: 0o755 });
+    else fs.writeFileSync(file, '[Desktop Entry]\nType=Application\nName=StackTally\nExec=' + quote(launcher) + ' ' + data + '\nIcon=' + path.join(root, 'assets', 'brand', 'icon-512.png') + '\nTerminal=true\n', { mode: 0o755 });
     return { made: true, file };
   }
   return { status, make };

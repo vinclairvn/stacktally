@@ -40,6 +40,7 @@ Usage: stacktally [command] [--data <folder>] [--json]
 
   (no command)                start the local server and open the browser
   open                        same as no command; if it is already running, just open it
+  open --background           the same without keeping a window; stop it from the page or with "stacktally stop"
   start [--port N] [--no-open]    run the server (keep this window open)
   stop                        stop the server for this data folder
   status                      is the server running, and on which port
@@ -477,6 +478,7 @@ Dùng:  stacktally [lệnh] [--data <thư mục>] [--json]
 
   (không lệnh)                chạy server trên máy và mở trình duyệt
   open                        như không lệnh; nếu đang chạy thì chỉ mở trình duyệt
+  open --background           như trên nhưng không giữ cửa sổ; tắt ở trong trang hoặc gõ "stacktally stop"
   start [--port N] [--no-open]    chạy server (cửa sổ này phải để mở)
   stop                        tắt server của thư mục dữ liệu này
   status                      server có đang chạy không, ở cổng nào

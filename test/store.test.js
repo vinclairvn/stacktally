@@ -426,3 +426,12 @@ test('restore and wipe abort on live read or safety-copy flush errors', (t) => {
     assert.deepEqual(read(p.data), expected);
   }
 });
+
+test('open --background ends by itself and leaves a server that stop can stop', async () => {
+  const dir = tmpDir();
+  const r = await runCliAsync(dir, ['open', '--background', '--no-open', '--port', '0']);
+  try {
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(runCli(dir, ['status', '--json']).stdout).running, true);
+  } finally { assert.equal(JSON.parse(runCli(dir, ['stop', '--json']).stdout).stopped, true); }
+});

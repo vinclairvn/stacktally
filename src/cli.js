@@ -155,6 +155,21 @@ function checkExportTarget(dir, out, t) {
   if (fs.existsSync(out)) throw new Error(t('exportExists', { file: out }));
 }
 
+// `open --background` (the desktop icon): the server gets a process of its own with no window, and this one only opens the browser and ends.
+// When that server does not come up, the caller goes on in the foreground, where the real error is printed.
+async function startHidden(dir, a) {
+  if (await findRunning(dir)) return;
+  const port = a.flags.port === undefined ? [] : ['--port', String(a.flags.port)];
+  const child = spawn(process.execPath, [process.argv[1], 'start', '--no-open', '--data', dir, ...port], { detached: true, windowsHide: true, stdio: 'ignore' });
+  let ended = false;
+  child.on('error', () => { ended = true; }).on('exit', () => { ended = true; });
+  child.unref();
+  for (const end = Date.now() + 20000; !ended && Date.now() < end;) {
+    if (await findRunning(dir)) return;
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+}
+
 // Start the server for `dir` and keep running. `demo` = the fictional workspace was just built (or is already running).
 async function serve(dir, a, t, cmd) {
   const run = await findRunning(dir);
@@ -214,6 +229,7 @@ async function main(argv) {
   const lang = langOf(dir, { discovery }), t = translator(lang), money = (n) => fmtMoney(lang, n, cur);
   const fmtT = (ms) => (ms == null ? '—' : core.isoVN(ms).slice(0, 16).replace('T', ' '));
 
+  if (cmd === 'open' && a.flags.background) await startHidden(selected, a);
   if (cmd === 'open' || cmd === 'start') return serve(selected, a, t, cmd);
   if (cmd === 'stop') {
     const run = await requestControl(selected, '/api/shutdown', {});
