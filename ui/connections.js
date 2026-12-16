@@ -69,7 +69,8 @@ export function connections() {
     // One computer can hold several logins, each in its own folder: the button stays while one of them is not linked.
     const another = !code && tool.candidates?.some(c => !c.linked);
     const action = sources.map(sourceControls).join('') + (sources.length && !another ? '' : code ? h(failure(tool.adapter, code)) :
-      '<button class="btn sm" id="connect-' + i + '" data-act="usage-connect" data-v="' + h(tool.adapter) + '">' + h(t(sources.length ? 'ai.connect_more' : 'ai.connect')) + '</button>');
+      '<button class="btn sm" id="connect-' + i + '" data-act="usage-connect" data-v="' + h(tool.adapter) + '">' + h(t(sources.length ? 'ai.connect_more' : 'ai.connect')) + '</button>') +
+      (!code && sources.length && tool.adapter === 'claude-code' ? '<button class="btn sm" id="signin" data-act="usage-signin">' + h(t('ai.signin')) + '</button>' : '');
     const logo = tool.adapter === 'codex' ? 'openai' : tool.adapter === 'claude-code' ? 'claude' : String(tool.adapter);
     return '<div class="ai-tool"><b>' + logoImg(logo) + h(toolName(tool.adapter)) + (tool.adapter === 'claude-code' ? '<small>' + h(t('chat.no_claude')) + '</small>' : '') + '</b><div>' + action + '</div></div>';
   }).join('');
@@ -126,6 +127,7 @@ export async function usageAction(action, button) {
     if (tool) connect(button, tool);
     return;
   }
+  if (action === 'usage-signin') { signIn(button); return; }
   S.usageBusy = true;
   button.disabled = true;
   try {
@@ -215,7 +217,7 @@ function step(dialog, title, body, action, submit) {
     '</h2><button class="x" data-dismiss aria-label="' + h(t('shell.close')) +
     '">×</button></div><form class="form">' + body + '<p class="ai-error" role="alert"></p><div class="modal-f">' +
     (submit ? '<button type="button" class="btn" data-dismiss>' + h(t('ed.cancel')) + '</button>' : '') +
-    '<button class="btn pri">' + h(t(action)) + '</button></div></form>';
+    '<button class="btn' + (action === 'ai.signin_stop' ? '' : ' pri') + '">' + h(t(action)) + '</button></div></form>';
   const form = dialog.querySelector('form');
   form.onsubmit = async e => {
     e.preventDefault();
@@ -287,8 +289,9 @@ async function lineDialog(trigger, source, remove = false, existing) {
 
 function connect(trigger, tool) {
   const dialog = openDialog(trigger, 'ai-dialog'), adapter = tool.adapter, claude = adapter === 'claude-code';
-  step(dialog, stepTitle(adapter, 1), consent(tool), 'ai.connect', async fields => {
-    const candidate = fields.home?.value ?? freeHomes(tool)[0]?.id ?? null;
+  step(dialog, stepTitle(adapter, 1), consent(tool), 'ai.connect', fields => choose(fields.home?.value ?? freeHomes(tool)[0]?.id ?? null));
+  return { dialog, choose };
+  async function choose(candidate, known) {
     const preview = await usagePost('preview', { adapter, candidate }, adapter);
     if (!preview.previewId) throw new Error(failure(adapter, 'malformed'));
     const { account, nickname } = step(dialog, stepTitle(adapter, 2), previewBody(adapter, preview), 'ai.connect', async () => {
@@ -324,5 +327,43 @@ function connect(trigger, tool) {
       nickname.parentElement.hidden = !nickname.required;
     };
     account.onchange();
-  });
+    // The person has just signed in to this very account: no second question.
+    if (known && account.value && account.value !== '+') { S.usageBusy = dialog.busy = false; dialog.querySelector('form').requestSubmit(); }
+  }
+}
+
+// Claude accounts that have an address and no link of their own yet
+const unlinkedClaude = () => S.db.accounts.filter(a => a.platform === 'claude' && a.status !== 'closed' && !S.usage.sources.some(s => s.accountId === a.id))
+  .map(a => ({ a, email: get('emails', a.loginEmailId)?.address })).filter(x => x.email);
+export function signinBody(list, said = '') {
+  return (said ? '<p class="ai-error">' + h(said) + '</p>' : '') + '<p>' + h(t('ai.signin_how')) + '</p><label>' + h(t('ai.signin_which')) + (list.length ?
+    '<select name="email">' + list.map(x => '<option value="' + h(x.email) + '">' + h(accountName(x.a) === x.email ? x.email : accountName(x.a) + ' \u00b7 ' + x.email) + '</option>').join('') + '<option value="">' + h(t('ai.signin_else')) + '</option></select>' : '') +
+    '</label><label' + (list.length ? ' hidden' : '') + '>' + h(t('ai.signin_email')) + '<input type="email" name="other" autocomplete="off"' + (list.length ? '' : ' required') + '></label><p>' + h(t('ai.signin_safe')) + '</p>';
+}
+// Sign in to one more Claude account without leaving the app: Claude Code opens Anthropic's page, this dialog waits for it.
+function signIn(trigger) {
+  const { dialog, choose } = connect(trigger, S.usage.tools.find(x => x.adapter === 'claude-code'));
+  let waiting = null;
+  dialog.addEventListener('close', () => { if (waiting) usagePost('signin', { cancel: waiting }).catch(() => {}); });
+  const ask = said => {
+    const list = unlinkedClaude(), fields = step(dialog, t('ai.signin'), signinBody(list, said), 'ai.signin_go', async ({ email, other }) => {
+      const address = email?.value || other.value.trim();
+      waiting = (await usagePost('signin', { email: address }, 'claude-code')).id;
+      step(dialog, t('ai.signin_wait'), '<p role="status">' + h(t('ai.signin_there', { email: address })) + '</p>', 'ai.signin_stop');
+      wait(waiting);
+    });
+    if (fields.email) fields.email.onchange = () => { fields.other.parentElement.hidden = !!fields.email.value; fields.other.required = !fields.email.value; };
+  };
+  async function wait(id) {
+    while (dialog.open && waiting === id) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const now = (await api('/api/usage').catch(() => null))?.signin;
+      if (!now || now.state === 'waiting' && now.id === id || !dialog.open) continue;
+      waiting = null;
+      if (now.id !== id || now.state !== 'done') return ask(now.state === 'other' ? t('ai.signin_other', { got: now.got, email: now.email }) : t('ai.signin_failed'));
+      try { await loadUsage(); await choose(now.candidate, true); }
+      catch (e) { ask(e.message); }
+    }
+  }
+  ask();
 }

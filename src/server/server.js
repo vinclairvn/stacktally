@@ -291,7 +291,7 @@ export function createServer(dir, opts = {}) {
             throw e;
           }
         }
-        const usageRoute = /^\/api\/usage\/(preview|link|refresh|unlink|pause|assign|statusline)$/.exec(p);
+        const usageRoute = /^\/api\/usage\/(preview|signin|link|refresh|unlink|pause|assign|statusline)$/.exec(p);
         if ((p === '/api/usage' && req.method === 'GET') || (usageRoute && req.method === 'POST')) {
           let body;
           if (usageRoute) {

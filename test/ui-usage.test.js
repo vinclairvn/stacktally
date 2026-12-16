@@ -137,7 +137,7 @@ test('Claude Code linked once: no Claude login is asked to type its number, and 
   assert.match(vAI(), /Enter number/);
   S.usage.sources = [{ id: 'src_c', adapter: 'claude-code', accountId: 'acct_other', on: true, code: 'new' }, { id: 'src_x', adapter: 'codex', accountId: 'acct_home', on: true, code: 'new' }];
   assert.doesNotMatch(vAI(), /Enter number/);
-  assert.match(vAI(), /once you sign in to it in Claude Code/);
+  assert.match(vAI(), /data-act="usage-signin".*Sign in to each Claude account once/);
 });
 test('a countdown is shown, the oldest number on a card sets its age, and accounts with one short name can be told apart', () => {
   S.db.usageObs.push({ id: 'uo_a', accountId: 'acct_home', observedAt: time(-20), windows: [win('week', 80, 48)], source: 'codex' });

@@ -224,6 +224,41 @@ test('a Claude account in a folder of its own is linked and read there, beside t
   assert.equal(JSON.stringify(await svc.status()).includes(JSON.stringify(extra).slice(1, -1)), false, 'the page never sees the whole path');
 });
 
+test('signing in to one more Claude account: a folder of its own, the right person only, and nothing left behind otherwise', async t => {
+  const { dir, options } = workspace(t), made = () => fs.readdirSync(options.home).filter(f => f.startsWith('.claude-'));
+  const as = (who, wait = 0) => { options.tools['claude-code'] = { file: process.execPath, args: ['-e', `
+    const fs = require('fs'), a = process.argv.slice(1), own = process.env.CLAUDE_CONFIG_DIR, file = own + '/.claude.json';
+    if (a.includes('--version')) console.log('2.1.337');
+    else if (a[1] === 'login') { if (a[2] !== '--claudeai' || a[3] !== '--email') process.exit(2); setTimeout(() => fs.writeFileSync(file, JSON.stringify({ oauthAccount: { accountUuid: 'u', emailAddress: ${JSON.stringify(who)} } })), ${wait}); }
+    else if (a[1] === 'logout') fs.writeFileSync(own + '/../signed-out', '');
+    else console.log(JSON.stringify({ loggedIn: true, orgId: 'o', email: JSON.parse(fs.readFileSync(file)).oauthAccount.emailAddress, subscriptionType: 'max' }));`, '--'] }; };
+  const svc = usageService(dir, options); t.after(() => svc.close());
+  const run = async email => {
+    const { id } = await svc.request('signin', { email });
+    for (;;) { const { signin } = await svc.status(); assert.equal(signin.id, id); if (signin.state !== 'waiting') return signin; await new Promise(r => setTimeout(r, 50)); }
+  };
+  const settled = async () => { for (let i = 0; made().length && i < 60; i++) await new Promise(r => setTimeout(r, 50)); return made(); };
+  for (const email of ['', 'no-at', '--help@example.invalid', 'a b@example.invalid', 'a"&calc@example.invalid', null]) await assert.rejects(svc.request('signin', { email }), { code: 'invalid_email' });
+  as('someone@example.invalid');
+  const other = await run('work@example.invalid');
+  assert.deepEqual([other.state, other.got, other.candidate], ['other', 'someone@example.invalid', undefined]);
+  assert.ok(fs.existsSync(path.join(options.home, 'signed-out')));
+  assert.deepEqual(await settled(), []);
+  as('work@example.invalid', 60000);
+  const { id } = await svc.request('signin', { email: 'work@example.invalid' });
+  assert.equal((await svc.status()).signin.state, 'waiting');
+  await svc.request('signin', { cancel: id });
+  assert.deepEqual(await settled(), []);
+  as('work@example.invalid');
+  const done = await run('Work@example.invalid');
+  assert.equal(done.state, 'done');
+  assert.deepEqual(made(), ['.claude-work']);
+  assert.equal((await svc.preview('claude-code', done.candidate)).display.email, 'work@example.invalid');
+  as('work@second.example');
+  assert.equal((await run('work@second.example')).state, 'done');
+  assert.deepEqual(made(), ['.claude-work', '.claude-work-second.example'], 'two logins with one short name do not share a folder');
+});
+
 function workspace(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-usage-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));

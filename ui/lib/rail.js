@@ -128,9 +128,12 @@ export function automatic(r) {
 export function oldAction(rows) {
   const typed = rows.filter(r => !automatic(r)), linked = (S.usage?.sources || []).filter(s => s.on && s.code !== 'unlinked' && rows.some(r => r.a.id === s.accountId));
   if (typed.length) return '<button class="btn sm" data-act="new-obs"' + (typed.length === 1 ? ' data-v="' + h(typed[0].a.id) + '"' : '') + '>' + h(tr('ai.enter')) + '</button>';
+  if (rows.some(needsSignin)) return '<button class="btn sm" data-act="usage-signin"' + (S.usageBusy ? ' disabled' : '') + '>' + h(tr('ai.signin')) + '</button>';
   return linked.length ? '<button class="btn sm" data-act="usage-refresh"' + (linked.length === 1 ? ' data-source="' + h(linked[0].id) + '"' : '') + (S.usageBusy ? ' disabled' : '') + '>' + h(tr('ai.refresh_one')) + '</button>' : '';
 }
-export const followsLogin = rows => rows.some(r => automatic(r) && !S.usage.sources.some(s => s.accountId === r.a.id)) ? '<p class="rw-note">' + h(tr('ai.follows')) + '</p>' : '';
+// A Claude login that nobody has signed in to in a folder of its own: its number comes only while it is the usual login.
+const needsSignin = r => automatic(r) && !S.usage.sources.some(s => s.accountId === r.a.id);
+export const followsLogin = rows => rows.some(needsSignin) ? '<p class="rw-note">' + h(tr('ai.follows')) + '</p>' : '';
 export const accountLogo = a => a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
 export const isOld = r => ['old', 'unknown', 'blank'].includes(kind(r));
 // One account on Today: its name, what to do with it, then both of its quotas.

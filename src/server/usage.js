@@ -10,7 +10,7 @@ import { resolveTool } from '../adapters/run.js';
 import { binding, applyAndWrite, changeSidecar, paths, readDb, StoreError, tFor } from './store.js';
 import { safeStat, readPrivateFile, removePrivateFile, writePrivateFile } from './private-fs.js';
 
-const interval = 15 * 60000, minute = 60000;
+const interval = 15 * 60000, minute = 60000, signinTime = 10 * minute;
 const fail = code => { throw new StoreError(code, code); };
 const adapters = [codex, claudeCode];
 const sources = db => (db.settings.sources || []).filter(s => adapters.some(a => a.id === s.adapter));
@@ -68,6 +68,7 @@ export function usageService(dir, options = {}) {
   // Claude Code signs in to one account per folder. The usual folder is stored as no home: its .claude.json sits beside it, not inside.
   const claudeHome = path.resolve(options.home ? path.join(home, '.claude') : process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'));
   const claudeOwn = folder => folder && folder !== claudeHome ? folder : undefined;
+  let signin = null; // the one sign-in under way, or the last one
   const homes = new Map(), previews = new Map(), running = new Map(), pending = new Map();
   let timer;
   const opts = adapter => ({
@@ -128,7 +129,46 @@ export function usageService(dir, options = {}) {
       unsure.push({ id, adapter, windows, accountIds: item.accountIds });
     }
     const live = liveReadings(db, entries);
-    return { tools, sources: links, unsure, live, turns: turnTotals(dir, now()) };
+    return { tools, sources: links, unsure, live, signin: signin && { id: signin.id, state: signin.state, email: signin.email, candidate: signin.candidate, got: signin.got }, turns: turnTotals(dir, now()) };
+  }
+  // A further Claude account gets a folder of its own, so the usual login stays as it is.
+  function folderFor(email) {
+    const clean = s => s.toLowerCase().replace(/[^a-z0-9._-]/g, '-'), [name, domain] = email.split('@');
+    for (const tail of [clean(name), clean(name + '-' + domain), randomUUID()]) {
+      const folder = path.join(home, '.claude-' + tail), file = path.join(folder, '.claude.json');
+      if (!fs.existsSync(folder)) return folder;
+      let owner;
+      try { owner = JSON.parse(fs.readFileSync(file, 'utf8')).oauthAccount?.emailAddress; } catch { continue; } // another tool's folder
+      if (!owner || owner.toLowerCase() === email.toLowerCase()) return folder;
+    }
+  }
+  async function startSignin({ email, cancel }) {
+    if (cancel !== undefined) { if (signin?.id === cancel) signin.stop.abort(); return {}; }
+    if (typeof email !== 'string' || email.length > 254 || !/^[^\s@"'<>-][^\s@"'<>]*@[^\s@"'<>]+\.[^\s@"'<>]+$/.test(email)) fail('invalid_email');
+    const options = opts(claudeCode.id), check = await claudeCode.detect(options);
+    if (!check.installed) fail('not_installed');
+    if (!check.supported) fail('unsupported_version');
+    signin?.stop.abort();
+    await signin?.done;
+    const folder = folderFor(email), fresh = !fs.existsSync(folder), item = { id: randomUUID(), state: 'waiting', email, stop: new AbortController() };
+    if (fresh) fs.mkdirSync(folder, { mode: 0o700 });
+    signin = item;
+    const signal = AbortSignal.any([stop.signal, item.stop.signal, AbortSignal.timeout(signinTime)]);
+    item.done = (async () => {
+      const ok = await claudeCode.signIn({ tool: options.tool, configDir: folder, email, signal });
+      const login = ok ? await claudeCode.login({ ...options, configDir: folder }) : null;
+      if (login?.ok && login.display.email.toLowerCase() === email.toLowerCase()) {
+        item.candidate = candidates(claudeCode.id).find(c => homes.get(c.id).folder === folder)?.id;
+        item.state = item.candidate ? 'done' : 'failed';
+        return;
+      }
+      // The browser was signed in to somebody else: that login is undone, so the folder never holds an account nobody chose.
+      if (login?.ok) { await claudeCode.signOut({ tool: options.tool, configDir: folder }); item.got = login.display.email; }
+      item.state = item.got ? 'other' : 'failed';
+    })().catch(() => { item.state = 'failed'; }).finally(() => {
+      if (fresh && item.state !== 'done') fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+    }).catch(() => { /* an empty folder left behind is used next time */ });
+    return { id: item.id };
   }
   async function preview(adapter, candidate) {
     let folder;
@@ -428,6 +468,7 @@ export function usageService(dir, options = {}) {
     switch (action) {
       case 'status': return status();
       case 'preview': return preview(body.adapter, body.candidate);
+      case 'signin': return startSignin(body);
       case 'link': return link(body.previewId, body.accountId, body.baseRev);
       case 'refresh': return { results: await refresh(body.source) };
       case 'unlink': return change(body.source, false, body.baseRev, true);
@@ -471,7 +512,7 @@ export function usageService(dir, options = {}) {
       for (const { expiry } of previews.values()) clearTimeout(expiry);
       previews.clear();
       pending.clear();
-      return Promise.allSettled(running.values());
+      return Promise.allSettled([...running.values(), signin?.done]);
     }
   };
 }

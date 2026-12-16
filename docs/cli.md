@@ -34,14 +34,9 @@ A workspace from before the rename holds `data/acc.json`. The first command that
 
 ### Several Claude accounts
 
-Claude Code keeps one login per folder. Give each further account its own folder named `.claude-<name>` in your user folder, and sign in there once:
+Claude Code keeps one login per folder. On the AI accounts page press Add a Claude account: Claude Code opens Anthropic's sign-in page in your browser and keeps the login in a new folder, `.claude-<name>`, in your user folder. Stacktally never sees the password and does not read the token. Your usual login stays as it is. One Refresh then reads every linked account.
 
-```
-PowerShell:  $env:CLAUDE_CONFIG_DIR = "$HOME\.claude-work"; claude auth login
-macOS/Linux: CLAUDE_CONFIG_DIR=~/.claude-work claude auth login
-```
-
-The sign-in happens in Claude Code and on Anthropic's page. Stacktally never sees the password or the token. Your usual login stays as it is. Then press Connect another on the AI accounts page. From there one Refresh reads every linked account.
+Without the page, sign in with `CLAUDE_CONFIG_DIR` set to such a folder and `claude auth login`, then link it with `--candidate`.
 
 Without `--yes`, status line changes are previews. Use the source ID from `usage link` or `usage`. Each preview replaces the previous one for that link and works once within five minutes. Preview again before removal. The preview shows the old command, and the new line contains a reversible copy. Keep both private. If the link is gone, remove the stacktally entry by hand in Claude Code settings or restore your previous command. Stacktally can create `settings.json` in an existing `.claude` folder. If you had no status line, the link collects quotas silently. Removing it leaves any other settings intact and an otherwise new file contains `{}`. Invalid settings or a change during confirmation stops the edit. Claude Code reloads the file when it changes.
 

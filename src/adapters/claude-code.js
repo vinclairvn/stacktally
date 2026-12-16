@@ -1,7 +1,7 @@
 import { finished } from 'node:stream/promises';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { detect as probe, run, runCommand } from './run.js';
+import { detect as probe, run, runCommand, startProgram } from './run.js';
 
 export const id = 'claude-code';
 export const capabilities = {
@@ -127,4 +127,21 @@ export async function login({ tool, signal, configDir }) {
     return { ok: true, code: 'waiting', identity, display: { email, plan: subscriptionType } };
   } catch { return { ok: false, code: 'malformed' }; }
 }
-export default { id, capabilities, detect, collect, login, cached, renew };
+// Claude Code signs the person in by itself: it opens Anthropic's page in their browser, waits for the answer and keeps the token in its
+// own folder. Stacktally starts and stops the program, and reads nothing it prints.
+export async function signIn({ tool, configDir, email, signal }) {
+  const program = await startProgram(tool, ['auth', 'login', '--claudeai', '--email', email], { configDir, signal });
+  if (!program.ok) return false;
+  const { child, close } = program;
+  child.stdout.resume();
+  const code = await new Promise(resolve => {
+    child.once('exit', resolve);
+    child.once('error', () => resolve(null));
+    signal.addEventListener('abort', () => resolve(null), { once: true });
+    if (signal.aborted || child.exitCode !== null) resolve(child.exitCode);
+  });
+  await close().catch(() => {});
+  return code === 0;
+}
+export const signOut = ({ tool, configDir }) => run(tool, ['auth', 'logout'], { configDir });
+export default { id, capabilities, detect, collect, login, cached, renew, signIn, signOut };
