@@ -1575,7 +1575,7 @@ body:has(.ai-dialog[open]) #ai-refresh{background:var(--card);color:var(--text);
 [data-st=low] .aq-f small,[data-st=low] .aq-f .ai-refill{color:var(--amber-ink)}
 [data-st=limit] .aq-f small,[data-st=limit] .aq-t .num{color:var(--red)}
 [data-st=old] .aq-t .num{color:var(--muted)}
-.blk.s1 .sh-a{white-space:nowrap}.blk.s1 .sh-line{display:none}.blk.s1 .sh-a{margin-left:auto}
+.blk.s1 .sh-a{white-space:nowrap}.blk.s1 .sh-line{display:none}.blk.s1 .sh-a{margin-left:auto}.blk.s1>.sh h2{white-space:normal;min-width:0;line-height:1.15}
 .card-chip.short img{height:20px;width:24px}.card-chip.short img.wm{width:34px;height:16px}
 /* ---- every list in the app reads like the Today sheet: quiet column names, engraved lines between the columns, the figure the heaviest thing in its row ---- */
 .t th,.tbl-wrap .t th{background:transparent;font-size:var(--fs-sm);font-weight:700;color:var(--muted);text-transform:none;letter-spacing:0;border-bottom:2px solid var(--line-2)}
