@@ -2,6 +2,12 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Chat with a linked Codex account from the AI accounts page: pick a model, read the answer as it is written, ask again, stop. Codex runs with its tools switched off, and only when it is signed in to the linked account.
+- See what you paid for AI this month, per currency, and send those totals with a question after reviewing the exact text.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
