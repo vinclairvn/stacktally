@@ -1304,21 +1304,18 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .ai-now .nm{display:block;font-size:var(--fs-h2);font-weight:900;line-height:1.2;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
 .ai-now .nm:hover{text-decoration:underline}
 .ai-now .who{display:grid;gap:var(--gap-1);justify-items:start;min-width:0}
-.ai-now .who small,.ai-refill{font-size:var(--fs);font-weight:700;color:var(--text-2)}
-.ai-now .lvl{display:flex;align-items:center;gap:var(--gap-3);border-left:1px solid var(--groove);box-shadow:inset 1px 0 0 var(--groove-hi);padding-left:var(--gap-4);min-width:0}
-.ai-now .lvl b{font-size:var(--fs-big);font-weight:900;line-height:1;letter-spacing:-.02em}
-.ai-now .bar{flex:1;height:16px}
+.ai-now .who small{font-size:var(--fs);font-weight:700;color:var(--text-2)}
+.ai-now .lvl{border-left:1px solid var(--groove);box-shadow:inset 1px 0 0 var(--groove-hi);padding-left:var(--gap-4);min-width:0}
 .t-ai .grp td{padding:var(--gap-3) 0 var(--gap-1);border-bottom:1.5px solid var(--line-2);background:transparent}
 .t-ai .grp .rw-cap{border:0;padding:0;min-height:32px;color:var(--text-2)}
 .t-ai td small{display:block;color:var(--muted);font-size:var(--fs-sm);font-weight:700}
-.t-ai td.first{width:35%;max-width:0}.t-ai td.first small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.t-ai td.left{width:17%;min-width:110px}.t-ai td.left .num{font-size:var(--fs-h3);font-weight:900;line-height:1.2}.t-ai td.left .bar{height:8px;margin:4px 0}
-.t-ai tr.st-old td.left .num{color:var(--muted)}.t-ai tr.st-limit td.left .num{color:var(--red)}
-.t-ai td.when,.t-ai td.when .ai-refill{font-weight:700}.t-ai td.when:nth-child(4){white-space:nowrap}.t-ai td:nth-child(3){width:19%}
+.t-ai td.first{width:35%;max-width:0}.t-ai td.first small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.t-ai td.used{width:34%;min-width:250px}.t-ai td.used>small{margin-top:var(--gap-1)}
+.t-ai td.when{font-weight:700}.t-ai td.when{white-space:nowrap}
 .ai-plans .tbl-wrap{margin-top:var(--gap-2)}
 .t-ai .who-l{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 .t-ai td.act{text-align:right;white-space:nowrap;width:1%}
 @container (max-width:760px){
-  .ai-now{grid-template-columns:auto minmax(0,1fr);gap:var(--gap-3)}.ai-now .lvl{grid-column:1/-1;border:0;box-shadow:none;padding:0;min-width:0}.ai-now .lvl b{font-size:var(--fs-h2)}.ai-now>.btn{grid-column:1/-1}
+  .ai-now{grid-template-columns:auto minmax(0,1fr);gap:var(--gap-3)}.ai-now .lvl{grid-column:1/-1;border:0;box-shadow:none;padding:0;min-width:0}.ai-now>.btn{grid-column:1/-1}
 }
 @container (max-width:540px){
   .ai-tool{grid-template-columns:minmax(0,1fr)}
@@ -1466,17 +1463,27 @@ body:has(.ai-dialog[open]) #ai-refresh{background:var(--card);color:var(--text);
 .rw[data-st=old]>.num{color:var(--muted)}.rw[data-st=old] .logo img{opacity:.75}
 .work-in{padding:0 0 var(--gap-2) var(--gap-3);border-left:3px solid var(--line-2);margin-bottom:var(--gap-2)}
 .hint-n{margin:var(--gap-2) 0 0;color:var(--muted);font-weight:700;font-size:var(--fs-sm)}
-/* AI quota: the number at the right, the bar across the row, one grey line under it */
+/* AI quota: name and action, then one line per quota */
 .aq-r{align-items:flex-start;padding:12px 0}.aq-body .aq-r:first-child{padding-top:var(--gap-1)}
 .aq-t{display:flex;align-items:baseline;justify-content:space-between;gap:var(--gap-2)}
 .aq-t b{font-weight:800;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aq-t .num{flex:none;font-size:var(--fs-h3);font-weight:900;line-height:1.1}
-.aq-m .bar{height:8px;margin:6px 0}
+.aq-t .btn{flex:none}
+/* One quota: name, bar, number; when it starts again sits under the bar. The same in the list, on Today and in the account's panel. */
+.mts{display:grid;gap:var(--gap-2);min-width:0}
+.aq-t+.mts{margin-top:var(--gap-2)}
+.qm{display:grid;grid-template-columns:52px minmax(0,1fr) 48px;column-gap:var(--gap-2);align-items:center;min-width:0}
+.qm-n{font-size:var(--fs-sm);font-weight:800;overflow-wrap:anywhere}
+.qm-b{position:relative}.qm-b .bar{height:8px}
+.qm-b s{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:2px;background:var(--text)}
+.qm .num{font-size:var(--fs);font-weight:900;text-align:right}
+.qm small{grid-column:2/-1;font-size:var(--fs-sm);font-weight:700;color:var(--text-2)}
+.qm small:empty{display:none}
+.qm[data-st=limit] .num{color:var(--red)}.qm[data-st=old] .num{color:var(--muted)}
+.mts.big{gap:var(--gap-3)}.mts.big .qm{grid-template-columns:64px minmax(0,1fr) 76px;column-gap:var(--gap-3)}
+.mts.big .qm-n{font-size:var(--fs)}.mts.big .bar{height:12px}.mts.big .num{font-size:var(--fs-h2);line-height:1}
+.mts.big small{grid-column:2;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 var(--gap-3)}
+.aq-say{display:block;margin-top:var(--gap-1);font-size:var(--fs-sm);font-weight:700;color:var(--red)}
 .bar:not(.green):not(.amber):not(.red) i{background:var(--grey-lip)}
-.aq-f{display:flex;align-items:center;justify-content:space-between;gap:var(--gap-2)}
-.aq-f small,.aq-f .ai-refill{font-size:var(--fs-sm);font-weight:700;color:var(--text-2);min-width:0}.aq-f .btn{flex:none}
-[data-st=low] .aq-f small,[data-st=low] .aq-f .ai-refill{color:var(--amber-ink)}
-[data-st=limit] .aq-f small,[data-st=limit] .aq-t .num{color:var(--red)}
 /* the figures of a page: one block, engraved lines between them */
 .figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap-4)}
 .kpi{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-content:start;min-width:0}
@@ -1549,7 +1556,7 @@ button.cal-d{cursor:pointer}button.cal-d:hover{background:var(--hover)}
   .t-ai tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
   .t-ai tr.grp,.t-ai tr.none{display:block;padding:0}
   .t.t-ai tbody tr:not(.none) td,.t.t-ai tfoot td{display:block;border:0;padding:0!important;min-width:0;width:auto;text-align:left}
-  .t.t-ai tbody tr td::before{display:none!important}.t-ai td.first{grid-column:1/-1;max-width:none}.t-ai td.first small{white-space:normal}.t-ai td.when,.t-ai td.when .ai-refill{white-space:normal}.t-ai tbody td:nth-child(3){text-align:right!important}.t-ai tfoot td.first{grid-column:1}.t.t-ai td.rep,.t.t-ai td.act{text-align:right!important}.t-ai td:empty{display:none!important}
+  .t.t-ai tbody tr td::before{display:none!important}.t-ai td.first{grid-column:1/-1;max-width:none}.t-ai td.first small{white-space:normal}.t-ai td.when{white-space:normal}.t-ai td.used,.t-ai td.act{grid-column:1/-1}.t-ai tfoot td.first{grid-column:1}.t.t-ai td.rep,.t.t-ai td.act{text-align:right!important}.t-ai td:empty{display:none!important}
   .t-plans,.t-plans tbody,.t-plans tfoot{display:block}.t-plans thead{display:none}
   .t-plans tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:14px 18px;border-bottom:1px solid var(--line)}
   .t-plans tr.none{display:block}

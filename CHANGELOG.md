@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 - Claude quota arrives without typing, also when Claude Code runs in VS Code: stacktally has Claude Code itself fetch the current quota (`claude -p /usage`, which sends nothing to the AI and uses no quota), then reads the number and the login email it belongs to. The login token is never opened.
+- Quota is shown as Claude shows it: how much is used, the 5-hour quota first and the weekly one under it, each with its own reset time and a mark for the time already gone.
 - The Today and AI pages ask linked accounts for a new number when the last check is more than five minutes old. The button still asks at once.
 - One Claude Code link now serves every Claude login on this computer. The email of the login says whose number it is, so switching accounts needs no new link and no question. The app asks only when a number carries the weekly reset of another account.
 - An AI account is "at the limit" only when all of its quota is used, or when its provider says so. At 90 to 99% used it is "running low" and you can still chat with it. The 90% setting now only decides when the reminder goes out.
@@ -20,7 +21,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - One set of sizes for the whole app: five font sizes, three logo sizes, three kinds of row. Large is the page's one answer, normal is what needs you soon, slim is everything else.
 - Today: the three money figures share one block, the to-do list has one line for each kind of work, and blocks side by side have the same height.
 - The calendar is a ruled month sheet: each charge shows its logo, name and amount on its day, and the last column adds up the week. A domain that expires is marked on its day.
-- AI accounts: one answer (the account to use now), then one list of accounts and plans with what is left, when it refills, the renewal and the price. Old numbers stand in their own grey group.
+- AI accounts: one answer (the account to use now), then one list of accounts and plans with both quotas, the renewal and the price. Old numbers stand in their own grey group.
 - A linked account is never asked to have its number typed. "Enter number" shows only for accounts without a link.
 - On a phone each plan is one block.
 

@@ -51,34 +51,37 @@ export function usageRows(includeEmpty = false) {
 function tone(state) {
   return state === 'ready' ? 'green' : state === 'low' ? 'amber' : state === 'limit' ? 'red' : '';
 }
-// The bar holds what is left, like the number beside it.
+// The bar holds what is used, like the number beside it and like the providers' own pages.
+export const percent = w => Number(Math.max(0, Math.min(100, Number(w?.value) || 0)).toFixed(2));
 export function usageBar(w) {
-  const pct = Number(Math.max(0, Math.min(100, 100 - (Number(w?.value) || 0))).toFixed(2));
-  return '<div class="bar ' + tone(w?.state) + '"><i style="width:' + pct + '%"></i></div>';
+  return '<div class="bar ' + tone(w?.state) + '"><i style="width:' + percent(w) + '%"></i></div>';
 }
 export function resetTime(ms) {
   const v = core.vn(ms);
   return fmtDate(ms, false) + ' ' + d2(v.h) + ':' + d2(v.mi);
-}
-// Hours and minutes: the page is read at a glance, so nothing on it ticks.
-function timeLeft(ms) {
-  const m = Math.max(1, Math.ceil((ms - now()) / 60000));
-  return m < 60 ? tr('ai.in_m', { m }) : tr('ai.in_hm', { h: Math.floor(m / 60), m: m % 60 });
 }
 // "Saturday, 09:00"; a week from today, or later, needs its date
 export function dayTime(at) {
   const v = core.vn(at), left = at - now(), sameDay = v.wd === core.vn(now()).wd && left > 864e5;
   return sameDay || left > 7 * 864e5 ? resetTime(at) : tr('ai.day', { day: wdName(v.wd).replace(/^Th\u1ee9/, 'th\u1ee9'), time: d2(v.h) + ':' + d2(v.mi) });
 }
-// The page speaks of what is left, never of what is used: one number per card.
-export function refill(w, bare) {
-  const at = Number(w?.resetsAt), left = at - now();
-  if (!at || left <= 0) return '';
-  const when = /(^|:)week$/.test(w.key) ? dayTime(at) : tr('ai.in_time', { cd: timeLeft(at) });
-  return '<span class="ai-refill" data-reset="' + at + '">' + h(bare ? when.charAt(0).toUpperCase() + when.slice(1) : w.key === 'week' ? tr('ai.refills', { when }) :
-    tr('ai.refills_w', { window: windowLabel(w.key).toLowerCase(), when })) + '</span>';
+// Every quota of one account, the short one first: name, how much is used, when it starts again. The mark on the bar is the time
+// already gone in that window, so a bar ahead of its mark is being used faster than it lasts.
+const SPAN = { '5h': 300 * 60000, week: 7 * 864e5 };
+const spanOf = w => SPAN[String(w.key).split(':').pop()] || 1e12;
+export const windowsOf = u => u.windows.filter(w => w.value != null).sort((x, y) => spanOf(x) - spanOf(y) || x.key.length - y.key.length);
+function meter(w, old, big) {
+  const at = Number(w.resetsAt), left = at - now(), span = spanOf(w), open = at && left > 0, gone = open && left <= span && span < 1e12 ? span - left : null;
+  const v = core.vn(at), when = open && left < 864e5 && (span < 864e5 || v.d === core.vn(now()).d) ? tr('ai.resets_at', { time: d2(v.h) + ':' + d2(v.mi) }) : open ? tr('ai.resets_day', { when: dayTime(at) }) :
+    at ? tr('ai.reset_passed') : percent(w) ? '' : tr('ai.not_started');
+  const m = gone === null ? 0 : Math.floor(gone / 60000), so = gone === null ? '' : span > 864e5 ? tr('ai.gone_days', { n: Math.min(7, Math.floor(gone / 864e5) + 1) }) :
+    tr('ai.gone_hours', { h: Math.floor(m / 60), m: m % 60 });
+  return '<div class="qm"' + (open ? ' data-reset="' + at + '"' : '') + ' data-st="' + (old ? 'old' : w.state) + '"><b class="qm-n">' + h(windowLabel(w.key)) + '</b><div class="qm-b"' + (so ? ' title="' + h(so) + '"' : '') + '>' +
+    usageBar(old ? { value: w.value } : w) + (so && !old ? '<s style="left:' + (gone / span * 100).toFixed(1) + '%"></s>' : '') + '</div><b class="num">' + percent(w) + '%</b>' +
+    '<small>' + h(when) + (big && so && !old ? '<span>' + h(so) + '</span>' : '') + '</small></div>';
 }
-export const percent = w => Number(Math.max(0, 100 - Number(w.value)).toFixed(2));
+export const usedLine = u => windowsOf(u).map(w => windowLabel(w.key) + ' ' + percent(w) + '%').join(' \u00b7 ');
+export const meters = (u, old, big) => '<div class="mts' + (big ? ' big' : '') + '">' + windowsOf(u).map(w => meter(w, old || w.stale || w.expected, big)).join('') + '</div>';
 // What a card can honestly say: a number that is current, a number that is old, or no number at all.
 // One window may be past its reset while another still holds: the one that holds is shown, as an old number.
 export const known = r => r.tight?.value != null ? r.tight : r.u.windows.find(w => w.value != null);
@@ -130,20 +133,20 @@ export function oldAction(rows) {
 export const followsLogin = rows => rows.some(r => automatic(r) && !S.usage.sources.some(s => s.accountId === r.a.id)) ? '<p class="rw-note">' + h(tr('ai.follows')) + '</p>' : '';
 export const accountLogo = a => a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
 export const isOld = r => ['old', 'unknown', 'blank'].includes(kind(r));
-// One account on Today answers one question: how much is left and when it fills up, or when it works again.
+// One account on Today: its name, what to do with it, then both of its quotas.
 function quotaRow(r) {
-  const k = kind(r), w = r.tight, a = r.a;
+  const k = kind(r), a = r.a;
   const back = k === 'limit' && Math.max(0, ...r.u.windows.filter(x => x.state === 'limit').map(x => x.resetsAt || 0));
-  const say = k === 'limit' ? (back > now() ? h(tr('ai.back_at', { when: dayTime(back) })) : h(tr('chat.no_quota'))) : (k === 'low' ? h(tr('ai.almost')) + '. ' : '') + refill(w);
+  const say = k === 'limit' ? h(back > now() ? tr('ai.back_at', { when: dayTime(back) }) : tr('chat.no_quota')) : '';
   return '<div class="aq-r" data-st="' + k + '" data-open="accounts:' + h(a.id) + '">' + accountLogo(a) +
-    '<div class="aq-m"><div class="aq-t"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b>' + (w?.value == null ? '' : '<b class="num">' + percent(w) + '%</b>') + '</div>' +
-    (w?.value == null ? '' : usageBar(w)) + '<div class="aq-f"><small>' + say + '</small>' + accountActs(r) + '</div></div></div>';
+    '<div class="aq-m"><div class="aq-t"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b>' + accountActs(r) + '</div>' +
+    meters(r.u) + (say ? '<small class="aq-say">' + say + '</small>' : '') + '</div></div>';
 }
 // An old number is one thin grey line, so it never looks like one you can act on.
 function oldRow(r) {
   const w = known(r);
   return '<div class="rw slim" data-st="old" data-open="accounts:' + h(r.a.id) + '">' + accountLogo(r.a) + '<div class="tw"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b></div>' +
-    (w ? '<span class="rw-w">' + h(ago(w.observedAt)) + '</span><b class="num">' + percent(w) + '%</b>' : '<span class="rw-w">' + h(tr('ai.no_number')) + '</span>') + '</div>';
+    (w ? '<b class="num" title="' + h(ago(w.observedAt)) + '">' + h(usedLine(r.u)) + '</b>' : '<span class="rw-w">' + h(tr('ai.no_number')) + '</span>') + '</div>';
 }
 const ROW_ORDER = ['ready', 'low', 'limit', 'old', 'unknown', 'blank'];
 export const byUse = (x, y) => ROW_ORDER.indexOf(kind(x)) - ROW_ORDER.indexOf(kind(y));

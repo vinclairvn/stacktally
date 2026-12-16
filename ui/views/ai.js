@@ -4,8 +4,8 @@ import { decideSeg, statusChip, whenCell } from '../lib/chips.js';
 import { blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
 import { t as tr } from '../lib/i18n.js';
 import { logoOf } from '../lib/logos.js';
-import { accountActs, accountLogo, ago, byUse, chatBlocked, chatSource, dayTime, followsLogin, isOld, kind, known, oldAction, percent, refill, resetTime, tokensToday, usageBar, usageRows, windowLabel } from '../lib/rail.js';
-import { cap, fmtDate, now, reportCurrency } from '../lib/format.js';
+import { accountActs, accountLogo, ago, byUse, chatBlocked, chatSource, followsLogin, isOld, kind, known, meters, oldAction, percent, resetTime, tokensToday, usageRows, windowLabel } from '../lib/rail.js';
+import { fmtDate, reportCurrency } from '../lib/format.js';
 import { get, planMonthly, repCell, totalText } from '../lib/records.js';
 import { spendBlock } from '../lib/spend.js';
 import { tbl, tbState, toolbar } from '../lib/table.js';
@@ -16,10 +16,9 @@ export function recommendation(rows) {
   const pick = rows.filter(r => r.state === 'ready' || r.state === 'low')
     .sort((x, y) => (x.state === y.state ? x.u.pct - y.u.pct : x.state === 'ready' ? -1 : 1))[0];
   if (pick) {
-    const left = Number((100 - Number(pick.tight.value)).toFixed(2));
     const label = windowLabel(pick.tight.key);
     return { pick, title: tr('ai.use', { name: pick.name }),
-      detail: [pick.plan, tr('ai.left', { pct: left, window: pick.tight.key === 'week' ? label.toLowerCase() : label })].filter(Boolean).join(', ') };
+      detail: [pick.plan, tr('ai.used_of', { pct: percent(pick.tight), window: pick.tight.key === 'week' ? label.toLowerCase() : label })].filter(Boolean).join(', ') };
   }
   // If two windows block an account, both must reset before it comes back.
   let first;
@@ -39,12 +38,12 @@ function whyNoChat(r, k) {
   const why = S.usage && r.a.platform === 'chatgpt' && (k === 'ready' || k === 'low') && chatBlocked(r);
   return why ? '<small>' + h(why) + '</small>' : '';
 }
-// The page's one answer: the account to use now, how much it has, one button.
+// The page's one answer: the account to use now, both of its quotas, one button.
 function answer(r, title) {
-  const w = r.tight, chat = chatSource(r.a.id) && !chatBlocked(r);
+  const chat = chatSource(r.a.id) && !chatBlocked(r);
   return '<section class="blk s3 hero ai-hero" data-name="' + h(tr('ai.now')) + '" aria-label="' + h(title) + '"><div class="ai-now" data-open="accounts:' + h(r.a.id) + '">' + accountLogo(r.a) +
-    '<div class="who">' + statusChip(r.state === 'low' ? 'amber' : 'green', h(tr('ai.now'))) + '<a class="nm" href="#/ai" data-open="accounts:' + h(r.a.id) + '">' + h(r.name) + '</a>' + (refill(w) || (r.plan ? '<small>' + h(r.plan) + '</small>' : '')) + '</div>' +
-    '<div class="lvl"><b class="num">' + percent(w) + '%</b>' + usageBar(w) + '</div>' +
+    '<div class="who">' + statusChip(r.state === 'low' ? 'amber' : 'green', h(tr('ai.now'))) + '<a class="nm" href="#/ai" data-open="accounts:' + h(r.a.id) + '">' + h(r.name) + '</a>' + (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div>' +
+    '<div class="lvl">' + meters(r.u, false, true) + '</div>' +
     (chat ? '<button class="btn pri" data-act="chat" data-v="' + h(r.a.id) + '">' + h(tr('chat.open')) + '</button>' : '') + '</div></section>';
 }
 // An image or voice service nobody ever recorded has no quota to show: it is listed for its price only.
@@ -60,20 +59,12 @@ export function aiRows(rows, subs) {
   const rank = { new: 0, old: 1, none: 2 };
   return list.sort((x, y) => rank[x.group] - rank[y.group] || (x.r && y.r ? byUse(x.r, y.r) : 0));
 }
-function leftCell(x) {
+// Both quotas, then where the numbers came from, with the age of the oldest one shown.
+function usedCell(x) {
   const r = x.group === 'none' ? null : x.r; if (!r) return '<span class="muted">—</span>';
-  const k = kind(r), w = k === 'limit' ? r.u.windows.filter(v => v.state === 'limit').sort((p, q) => (q.resetsAt || 0) - (p.resetsAt || 0))[0] || r.tight : k === 'old' ? known(r) : r.tight;
-  if (k === 'blank' || w?.value == null) return '<span class="muted">' + h(tr('ai.no_number')) + '</span>' + tokensToday(r.a.id);
-  const more = r.u.windows.filter(v => v !== w && v.value != null && !v.expected).map(v => '<small>' + h(tr('ai.also', { window: windowLabel(v.key), pct: percent(v) })) + '</small>').join('');
-  return '<b class="num">' + percent(w) + '%</b>' + usageBar(k === 'old' ? { value: w.value } : w) + more + tokensToday(r.a.id) + whyNoChat(r, k);
-}
-// When it fills up; for an old number, how old it is. The second line names where the number came from, with the age of the oldest one shown.
-function refillCell(x) {
-  const r = x.group === 'none' ? null : x.r; if (!r?.u.obs) return '<span class="muted">—</span>';
-  const k = kind(r), seen = r.u.windows.filter(v => v.value != null && (!v.expected || k === 'old')).sort((p, q) => p.observedAt - q.observedAt)[0] || r.u;
-  const label = tr(!seen.source || seen.source === 'manual' ? 'ai.typed' : 'ai.read_by', { tool: toolName(seen.source), ago: ago(seen.observedAt) });
-  const at = k === 'limit' ? Math.max(0, ...r.u.windows.filter(v => v.state === 'limit').map(v => v.resetsAt || 0)) : isOld(r) ? 0 : r.tight?.resetsAt;
-  return (at > now() && k !== 'limit' && !/(^|:)week$/.test(r.tight.key) ? refill(r.tight, true) : at > now() ? '<span data-reset="' + at + '">' + h(cap(dayTime(at))) + '</span>' : '') + '<small>' + h((at > now() && !/(^|:)week$/.test(r.tight?.key) ? windowLabel(r.tight.key) + ' · ' : '') + label) + '</small>';
+  const k = kind(r); if (k === 'blank' || !known(r)) return '<span class="muted">' + h(tr('ai.no_number')) + '</span>' + tokensToday(r.a.id);
+  const seen = r.u.windows.filter(v => v.value != null).sort((p, q) => p.observedAt - q.observedAt)[0];
+  return meters(r.u, k === 'old') + '<small>' + h(tr(!seen.source || seen.source === 'manual' ? 'ai.typed' : 'ai.read_by', { tool: toolName(seen.source), ago: ago(seen.observedAt) })) + '</small>' + tokensToday(r.a.id) + whyNoChat(r, k);
 }
 function accountList(list) {
   const month = new Map(), conv = new Map();
@@ -93,8 +84,7 @@ function accountList(list) {
     cols: [
       { k: 'name', h: 'col.account', cls: 'first', sort: x => who(x).toLowerCase(), cell: x => '<div class="row" style="gap:12px;flex-wrap:nowrap">' + (x.r ? accountLogo(x.r.a) : logoOf('subscriptions', x.sub)) + '<div style="min-width:0;flex:1"><div class="who-l"><span class="nm" title="' + h(who(x)) + '">' + h(who(x)) + '</span>' +
         (x.sub && x.sub.status !== 'active' ? '<span class="chip ' + (x.sub.status === 'canceling' ? 'amber' : '') + '">' + h(L.sub[x.sub.status] || x.sub.status) + '</span>' : '') + '</div>' + (plan(x).length ? '<small title="' + h(plan(x).join(' · ')) + '">' + h(plan(x).join(' · ')) + '</small>' : '') + '</div></div>' },
-      { k: 'left', h: 'ai.col_left', cls: 'left', sort: x => x.group !== 'none' && x.r && known(x.r) ? percent(known(x.r)) : null, cell: leftCell },
-      { k: 'refill', h: 'ai.col_refill', cls: 'when', sort: x => x.r?.tight?.resetsAt || null, cell: refillCell },
+      { k: 'used', h: 'ai.col_used', cls: 'used', sort: x => x.group !== 'none' && x.r && known(x.r) ? percent(known(x.r)) : null, cell: usedCell },
       { k: 'next', h: 'col.renewal', cls: 'when', sort: x => x.sub ? core.parseT(x.sub.nextRenewalAt) || core.parseT(x.sub.cancelsAt) : null, cell: x => { const at = x.sub && (core.parseT(x.sub.status === 'canceling' ? x.sub.cancelsAt || x.sub.nextRenewalAt : x.sub.nextRenewalAt)); return !at || x.sub.status === 'canceled' ? '<span class="muted">—</span>' : x.sub.status === 'canceling' ? '<b class="num">' + fmtDate(at) + '</b><small>' + h(tr('cancel.ends_on')) + '</small>' : whenCell(at); } },
       { k: 'rep', h: 'subs.col_month', cls: 'r rep', sort: x => x.sub ? core.monthlyCost(S.db, x.sub).amount || null : null, cell: x => { const m = month.get(x); return !m || m.entry === undefined ? '<span class="muted">—</span>' : repCell(m.missingFx ? { missingFx: true } : conv.get(x)); } },
       { k: 'act', h: 'ai.col_act', cls: 'act', cell: x => acts.get(x) }].filter(col => col.k !== 'act' || [...acts.values()].some(Boolean)),

@@ -3,7 +3,7 @@ import { api, apiRequest, loadFromServer } from './lib/api.js';
 import { h, ic, openDialog } from './lib/dom.js';
 import { t } from './lib/i18n.js';
 import { provTile } from './lib/logos.js';
-import { accountName, chatBlocked, chatMessage as message, chatSource, usageRows } from './lib/rail.js';
+import { accountName, chatBlocked, chatMessage as message, chatSource, usageRows, usedLine } from './lib/rail.js';
 import { get } from './lib/records.js';
 import { S } from './state.js';
 
@@ -199,7 +199,7 @@ function paint(c) {
   if (atEnd || c.turns.at(-1)?.answer === '') log.scrollTop = log.scrollHeight;
   part('note').innerHTML = noteHtml(c);
   const row = usageRows(true).find(r => r.a.id === c.accountId), w = row?.tight;
-  part('quota').textContent = w?.value == null || w.expected ? t('chat.no_number') : t(row.u.stale ? 'chat.quota_old' : 'chat.quota', { pct: Number(Math.max(0, 100 - w.value).toFixed(1)) });
+  part('quota').textContent = w?.value == null || w.expected ? t('chat.no_number') : t(row.u.stale ? 'chat.quota_old' : 'chat.quota', { used: usedLine(row.u) });
   // Said once per change, not once per word.
   const end = c.turns.at(-1)?.end, status = c.busy ? t('chat.thinking') : end?.status === 'completed' ? t('chat.done') : '';
   if (part('status').textContent !== status) part('status').textContent = status;

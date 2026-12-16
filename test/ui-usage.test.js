@@ -65,7 +65,7 @@ test('loading status updates the displayed number without a database revision', 
   const turns = { acct_work: { today: { turns: 1, unknown: 1, tokens: { total: 0 } } } };
   stub(() => reply({ tools: [], sources: [], live, turns }));
   await loadUsage();
-  assert.match(vAI(), /56%<\/b>/);
+  assert.match(vAI(), /44%<\/b>/);
   assert.deepEqual(S.usage.turns, turns);
 });
 
@@ -91,9 +91,9 @@ test('headline picks a current ready account by the tightest window, then low, w
   assert.equal(choose().title, 'Use home now');
   S.db.usageObs[0].windows[1].value = 33;
   assert.equal(choose().title, 'Use work now');
-  assert.match(choose().detail, /67% of the 5-hour/);
+  assert.match(choose().detail, /33% of the 5-hour window used/);
   const rail = railBlocks().find(b => b.id === 'aiquota').html;
-  assert.match(rail, /data-st="ready"[\s\S]*?work<\/b><b class="num">67%[\s\S]*?5-hour/);
+  assert.match(rail, /data-st="ready"[\s\S]*?work<\/b>[\s\S]*?5-hour[\s\S]*?33%[\s\S]*?Weekly[\s\S]*?20%/);
   S.db.usageObs[0].windows[1].value = 83;
   S.db.usageObs[1].windows[0].value = 81;
   assert.equal(choose().title, 'Use home now');
@@ -102,7 +102,7 @@ test('all blocked: wait for both limits, then choose the earliest account', () =
   read('work', [win('5h', 100, 1), win('week', 100, 5)]);
   read('home', [win('week', 100, 2)]);
   assert.match(choose().title, /home comes back first at/);
-  assert.match(vAI(), /bar red"><i style="width:0%.*5-hour: 0% left/);
+  assert.match(vAI(), /5-hour.*bar red"><i style="width:100%.*Weekly.*bar red"><i style="width:100%/);
 });
 test('nothing recorded, old and expired readings never recommend a ready account', () => {
   assert.match(choose().title, /No usage recorded/);
@@ -117,20 +117,20 @@ test('nothing recorded, old and expired readings never recommend a ready account
 });
 // the rows of the one list on the AI page, without its group heads
 const listed = () => vAI().split('<tr ').slice(1).filter(x => x.includes('data-open='));
-test('the AI page: one answer, then one list; an old number is grey, a service without a quota is listed for its price, every figure is what is left', () => {
+test('the AI page: one answer, then one list; an old number is grey, a service without a quota is listed for its price, every figure is what is used, the 5-hour quota first', () => {
   read('work', [win('week', 22, 48)], 30);
   read('home', [win('week', 40, 48), win('5h', 10)]);
   assert.equal((vAI().match(/class="ai-now"/g) || []).length, 1);
-  assert.match(vAI(), /aria-label="Use home now".*Use now.*Refills .*<b class="num">60%<\/b>.*width:60%/);
+  assert.match(vAI(), /aria-label="Use home now".*Use now.*5-hour.*width:10%.*<b class="num">10%<\/b>.*Resets at .*Weekly.*width:40%.*<b class="num">40%<\/b>.*Resets .*Day 6 of 7/);
   assert.equal(listed().length, 2);
-  assert.match(listed()[0], /acct_home.*<b class="num">60%<\/b>.*5-hour: 90% left/);
-  assert.match(listed()[1], /acct_work.*st-old.*<b class="num">78%<\/b><div class="bar ">/);
+  assert.match(listed()[0], /acct_home.*5-hour.*<b class="num">10%<\/b>.*Weekly.*<b class="num">40%<\/b>/);
+  assert.match(listed()[1], /acct_work.*st-old.*class="bar "><i style="width:22%.*<b class="num">22%<\/b>/);
   S.db.accounts.push({ id: 'acct_voice', providerId: 'prov_openai', handle: 'voice' });
   assert.equal(listed().length, 3);
   assert.match(vAI(), /No quota.*acct_voice/);
   assert.doesNotMatch(vAI(), /data-v="acct_voice"/);
   S.db.usageObs[0].windows[0].resetsAt = time(-1);
-  assert.match(listed()[1], /st-old.*78%.*class="bar "/);
+  assert.match(listed()[1], /st-old.*class="bar ".*22%.*Past its reset/);
 });
 test('Claude Code linked once: no Claude login is asked to type its number, and the page says why', () => {
   Object.assign(S.db.accounts[0], { platform: 'claude' });
@@ -145,7 +145,9 @@ test('a countdown is shown, the oldest number on a card sets its age, and accoun
   assert.match(vAI(), /20 h ago|20h ago|20 hours ago/);
   S.db.usageObs.length = 0; S._ix = null;
   read('home', [win('5h', 10)]);
-  assert.match(vAI(), /5-hour limit refills in \d/);
+  assert.match(vAI(), /Resets at \d\d:\d\d/);
+  S.db.usageObs[0].windows = [{ ...win('5h', 0), resetsAt: null }];
+  assert.match(vAI(), /0%.*Not used in this window/);
   S.db.emails.push({ id: 'em_two', address: 'work@second.example' });
   for (const a of S.db.accounts) a.handle = null;
   S.db.accounts[1].loginEmailId = 'em_two'; S._ix = null;
@@ -403,8 +405,8 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
   await page.submit();
   await act('refresh');
   assert.equal(S.usage.sources[0].code, 'new');
-  // The fake five-hour window reset in 1970, so the number is an old one; the weekly 10% that is left is not "at the limit".
-  assert.match(vAI(), /Old numbers.*acct_codex.*10%.*95% left.*100% left/);
+  // The fake five-hour window reset in 1970, so the number is an old one; the weekly 90% that is used is not "at the limit".
+  assert.match(vAI(), /Old numbers.*acct_codex.*5-hour.*Past its reset.*Weekly.*90%/);
   assert.doesNotMatch(vAI(), /At the limit/);
   assert.doesNotMatch(vAI(), /Could not check/);
 
@@ -443,7 +445,7 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
     assert.equal(S.usageError, null);
   }
   await push(31, 0);
-  assert.match(vAI(), /acct_first.*69%/);
+  assert.match(vAI(), /acct_first.*31%/);
   await push(47, 3600);
   assert.equal(S.usage.unsure.length, 0);
   assert.equal(S.db.usageObs.filter(o => o.accountId === 'acct_first').at(-1).windows[0].value, 47);

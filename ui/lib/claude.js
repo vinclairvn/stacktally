@@ -2,7 +2,7 @@ import { copyBtn, extBtn, h, ic } from './dom.js';
 import { countdown, d2, fmtD, fmtDT, fmtDate, now, wdName } from './format.js';
 import { t, tn } from './i18n.js';
 import { logoImg } from './logos.js';
-import { usageBar, windowLabel } from './rail.js';
+import { meters } from './rail.js';
 import { L, S } from '../state.js';
 
 var CL_TONE = { ready: 'green', low: 'amber', limited: 'red' }; // the card's status chip: the same chip as everywhere else
@@ -12,12 +12,11 @@ export function claudeCard(x, pick) {
   var st = { ...u, state: u.detail }, pct = st.pct != null && isFinite(Number(st.pct)) ? Number(st.pct) : null, plan = x.sub ? (x.sub.tier || x.sub.plan) : null;
   if (st.estimated) pct = st.windows.find(w => w.expected && w.observedAt === st.observedAt)?.value ?? null;
   var name = x.email ? x.email.address : (x.a.handle || x.a.id);
-  const window = st.windows.find(w => w.observedAt === st.observedAt && w.value === pct);
   const status = st.state === 'likely_reset' || st.stale ? t('ai.old') : L.cl[st.state];
   if (st.stale) st = { ...st, state: 'no_data' };
   var bar = pct == null ? '<div class="bar"><i style="width:0"></i></div><div class="pct"><span>' + (st.state === 'likely_reset' ? t('cl.past_reset', { date: fmtDT(st.lastResetAt) }) : t('cl.no_pct')) + '</span></div>' :
-    usageBar(window) + '<div class="pct"><span>' + h(windowLabel(window?.key)) + '</span><span class="num">' + h(t('aiq.left', { pct: Number(Math.max(0, 100 - pct).toFixed(2)) })) + '</span></div>';
-  var reset = st.resetAt ? '<div class="reset"><small>' + t(st.state === 'limited' || st.state === 'low' ? 'cl.reopens_in' : 'cl.resets_in') + '</small><span class="cd num" data-until="' + (isFinite(Number(st.resetAt)) ? Number(st.resetAt) : 0) + '">' + countdown(st.resetAt) + '</span><small>' + wdName(core.vn(st.resetAt).wd) + ' ' + fmtDate(st.resetAt, false) + ' ' + d2(core.vn(st.resetAt).h) + ':' + d2(core.vn(st.resetAt).mi) + (st.estimated ? ' (' + t('cl.estimated') + ')' : '') + '</small></div>' : '<div class="reset"><small>' + t('cl.no_reset') + '</small></div>';
+    meters(st);
+  var reset = st.windows.some(w => w.resetsAt > now()) ? '' : st.resetAt ? '<div class="reset"><small>' + t(st.state === 'limited' || st.state === 'low' ? 'cl.reopens_in' : 'cl.resets_in') + '</small><span class="cd num" data-until="' + (isFinite(Number(st.resetAt)) ? Number(st.resetAt) : 0) + '">' + countdown(st.resetAt) + '</span><small>' + wdName(core.vn(st.resetAt).wd) + ' ' + fmtDate(st.resetAt, false) + ' ' + d2(core.vn(st.resetAt).h) + ':' + d2(core.vn(st.resetAt).mi) + (st.estimated ? ' (' + t('cl.estimated') + ')' : '') + '</small></div>' : '<div class="reset"><small>' + t('cl.no_reset') + '</small></div>';
   var lr = st.obs && (st.obs.limitResets || []).filter(function (y) { return !y.expiresAt || core.parseT(y.expiresAt) > now(); });
   if (lr && lr.length) reset += '<div><span class="chip teal" title="' + h(t('cl.resets_title')) + '">' + h(tn('cl.resets_n', lr.length, { kind: lr[0].kind, date: fmtD(lr[0].expiresAt) })) + '</span></div>';
   var obs = st.obs ? fmtD(st.obs.observedAt) + (st.obs._meta && st.obs._meta.status !== 'verified' ? ' · ' + t('cl.not_verified') : '') : t('ai.missing');
