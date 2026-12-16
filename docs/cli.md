@@ -25,12 +25,23 @@ A workspace from before the rename holds `data/acc.json`. The first command that
 | Command | Effect |
 |---|---|
 | `usage link codex <account-id> [--candidate .codex-work] [--yes]` | Check the Codex version. Use the default Codex home or choose a folder by name. Your Codex contacts OpenAI with your login and may update its own files. The command shows the login and quota it found and asks before it saves the link. `--yes` links without asking; without a terminal or with `--json` it is required, else the command stops with `need_confirm`. |
-| `usage link claude-code <account-id>` | Check the Claude Code version and create a link that waits for a status line reading. |
+| `usage link claude-code <account-id> [--candidate .claude-work]` | Check the Claude Code version and link its usual login, or the login in a folder of its own (see below). |
 | `usage statusline preview --source <id>` | Show the preview ID and proposed change to the Claude Code status line. A missing command appears as `null` in JSON. |
 | `usage statusline install --source <id> --preview <preview-id> --yes` | Wrap your command or add a silent status line. Stacktally keeps a private copy of any existing settings file beside it. |
 | `usage statusline remove --source <id> --preview <preview-id> --yes` | Restore the original command or remove the entry Stacktally added. Do this before unlinking Claude Code or moving Stacktally. |
 | `usage refresh [--source <id>]` | Collect now, including any waiting Claude reading. |
 | `usage unlink <id>` | Stop collecting and remove the link. Existing readings remain. |
+
+### Several Claude accounts
+
+Claude Code keeps one login per folder. Give each further account its own folder named `.claude-<name>` in your user folder, and sign in there once:
+
+```
+PowerShell:  $env:CLAUDE_CONFIG_DIR = "$HOME\.claude-work"; claude auth login
+macOS/Linux: CLAUDE_CONFIG_DIR=~/.claude-work claude auth login
+```
+
+The sign-in happens in Claude Code and on Anthropic's page. Stacktally never sees the password or the token. Your usual login stays as it is. Then press Connect another on the AI accounts page. From there one Refresh reads every linked account.
 
 Without `--yes`, status line changes are previews. Use the source ID from `usage link` or `usage`. Each preview replaces the previous one for that link and works once within five minutes. Preview again before removal. The preview shows the old command, and the new line contains a reversible copy. Keep both private. If the link is gone, remove the stacktally entry by hand in Claude Code settings or restore your previous command. Stacktally can create `settings.json` in an existing `.claude` folder. If you had no status line, the link collects quotas silently. Removing it leaves any other settings intact and an otherwise new file contains `{}`. Invalid settings or a change during confirmation stops the edit. Claude Code reloads the file when it changes.
 

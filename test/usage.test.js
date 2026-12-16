@@ -192,6 +192,38 @@ test('Claude Code is asked for the current quota, stopped as soon as it is saved
   assert.equal(times().length, 3, 'a person does not wait');
 });
 
+test('a Claude account in a folder of its own is linked and read there, beside the usual login', async t => {
+  const { dir, options, db } = workspace(t), extra = path.join(options.home, '.claude-work');
+  applyAndWrite(dir, accounts.slice(0, 2).flatMap(id => [{ op: 'upsert', c: 'emails', id: 'em' + id.slice(4), set: { address: id + '@example.invalid' } },
+    { op: 'upsert', c: 'accounts', id, set: { loginEmailId: 'em' + id.slice(4) } }]), 'test', 1);
+  for (const name of ['.claude-work', '.claude-other-tool']) fs.mkdirSync(path.join(options.home, name));
+  fs.writeFileSync(path.join(extra, '.claude.json'), '{}');
+  // Like Claude Code: who answers, and which file gets the number, follows CLAUDE_CONFIG_DIR.
+  options.tools['claude-code'] = { file: process.execPath, args: ['-e', `
+    const fs = require('fs'), a = process.argv.slice(1), own = process.env.CLAUDE_CONFIG_DIR, who = own ? 'acct_b' : 'acct_a', email = who + '@example.invalid';
+    if (a.includes('--version')) console.log('2.1.337');
+    else if (a[0] === 'auth') console.log(JSON.stringify({ loggedIn: true, orgId: who, email, subscriptionType: 'max' }));
+    else fs.writeFileSync((own || ${JSON.stringify(options.home)}) + '/.claude.json', JSON.stringify({ oauthAccount: { accountUuid: who, emailAddress: email },
+      cachedUsageUtilization: { fetchedAtMs: Date.now(), accountUuid: who, utilization: { five_hour: { utilization: own ? 7 : 3, resets_at: null }, seven_day: { utilization: own ? 70 : 30, resets_at: new Date(Date.now() + 864e5).toISOString() } } } }));`, '--'] };
+  const svc = usageService(dir, options); t.after(() => svc.close());
+  const claude = async () => (await svc.status()).tools[1].candidates;
+  const [usual, own, ...rest] = await claude();
+  assert.deepEqual([usual.name, own.name, rest.length], ['.claude', '.claude-work', 0], 'a folder Claude Code never used is not offered');
+  await assert.rejects(svc.preview('codex', own.id), { code: 'invalid_candidate' });
+  const a = svc.link((await svc.preview('claude-code')).previewId, 'acct_a', db().meta.revision);
+  assert.deepEqual((await claude()).map(c => c.linked), [true, false]);
+  const preview = await svc.preview('claude-code', own.id);
+  assert.equal(preview.display.email, 'acct_b@example.invalid');
+  const b = svc.link(preview.previewId, 'acct_b', db().meta.revision);
+  assert.deepEqual((await claude()).map(c => c.linked), [true, true]);
+  assert.deepEqual((await svc.refresh()).map(r => [r.source, r.accountId]), [[a.source, 'acct_a'], [b.source, 'acct_b']]);
+  const used = id => Object.fromEntries(core.usageStatus(db(), id, Date.now()).windows.map(w => [w.key, w.value]));
+  assert.deepEqual([used('acct_a'), used('acct_b')], [{ week: 30, '5h': 3 }, { week: 70, '5h': 7 }]);
+  const links = (await svc.status()).sources;
+  assert.deepEqual(links.map(s => 'statusLineInstalled' in s), [true, false], 'only the usual folder has a status line to set up');
+  assert.equal(JSON.stringify(await svc.status()).includes(JSON.stringify(extra).slice(1, -1)), false, 'the page never sees the whole path');
+});
+
 function workspace(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-usage-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));

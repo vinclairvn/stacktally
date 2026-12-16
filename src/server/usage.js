@@ -64,7 +64,10 @@ export function usageService(dir, options = {}) {
     claudeFile = path.join(options.home ? home : process.env.CLAUDE_CONFIG_DIR || home, '.claude.json'), now = Date.now, tools = {}, write = applyAndWrite } = options;
   const state = paths(dir).state, file = path.join(state, 'usage.json');
   const stop = new AbortController();
-  let renewal = null; // the last time Claude Code was asked for a new number
+  const renewals = new Map(); // .claude.json of a login -> the last time Claude Code was asked for a new number
+  // Claude Code signs in to one account per folder. The usual folder is stored as no home: its .claude.json sits beside it, not inside.
+  const claudeHome = path.resolve(options.home ? path.join(home, '.claude') : process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'));
+  const claudeOwn = folder => folder && folder !== claudeHome ? folder : undefined;
   const homes = new Map(), previews = new Map(), running = new Map(), pending = new Map();
   let timer;
   const opts = adapter => ({
@@ -79,15 +82,22 @@ export function usageService(dir, options = {}) {
       return entries;
     });
   }
-  function candidates() {
-    const folders = new Set([path.resolve(codexHome)]);
+  function folders(adapter) {
+    const found = new Set([path.resolve(adapter === codex.id ? codexHome : claudeHome)]);
     for (const d of fs.readdirSync(home, { withFileTypes: true })) {
-      if (d.isDirectory() && /^\.codex(?:-.+)?$/.test(d.name)) folders.add(path.join(home, d.name));
+      const folder = path.join(home, d.name);
+      if (!d.isDirectory()) continue;
+      // Other tools also name their folders .claude-something: only one that Claude Code has used counts.
+      if (adapter === codex.id ? /^\.codex(?:-.+)?$/.test(d.name) : /^\.claude-.+$/.test(d.name) && fs.existsSync(path.join(folder, '.claude.json'))) found.add(folder);
     }
-    for (const [id, folder] of homes) if (!folders.has(folder)) homes.delete(id);
-    return [...folders].map(folder => {
-      let id = [...homes].find(([, value]) => value === folder)?.[0];
-      if (!id) { id = randomUUID(); homes.set(id, folder); }
+    return found;
+  }
+  function candidates(adapter = codex.id) {
+    const found = folders(adapter);
+    for (const [id, item] of homes) if (item.adapter === adapter && !found.has(item.folder)) homes.delete(id);
+    return [...found].map(folder => {
+      let id = [...homes].find(([, item]) => item.adapter === adapter && item.folder === folder)?.[0];
+      if (!id) { id = randomUUID(); homes.set(id, { adapter, folder }); }
       return { id, name: path.basename(folder) };
     });
   }
@@ -96,15 +106,17 @@ export function usageService(dir, options = {}) {
     const tools = adapters.map(a => {
       const { mode, network } = a.capabilities;
       return { adapter: a.id, installed: !!opts(a.id).tool, mode, network,
-        writes: t(a === codex ? 'usageCodexWrites' : 'usageClaudeWrites'), candidates: a === codex ? candidates() : [] };
+        writes: t(a === codex ? 'usageCodexWrites' : 'usageClaudeWrites'), candidates: candidates(a.id) };
     });
     const { db } = readDb(dir), entries = local();
-    const used = new Set(sources(db).filter(s => entries[s.id]?.binding === binding(s)).map(s => entries[s.id].home));
-    for (const c of tools[0].candidates) c.linked = used.has(homes.get(c.id));
+    for (const { adapter, candidates } of tools) {
+      const used = new Set(sources(db).filter(s => s.adapter === adapter && entries[s.id]?.binding === binding(s)).map(s => entries[s.id].home ?? claudeHome));
+      for (const c of candidates) c.linked = used.has(homes.get(c.id).folder);
+    }
     const links = sources(db).map(source => {
       const { id, adapter, accountId, on } = source;
       const entry = entries[id]?.binding === binding(source) ? entries[id] : null;
-      const line = adapter === claudeCode.id ? { statusLineInstalled: installed(entry) } : {};
+      const line = adapter === claudeCode.id && !entry?.home ? { statusLineInstalled: installed(entry) } : {};
       return { id, adapter, accountId, on, ...line, checkedAt: entry?.last?.at ?? null,
         code: entry ? entry.last?.code ?? null : 'unlinked' };
     });
@@ -120,15 +132,17 @@ export function usageService(dir, options = {}) {
   }
   async function preview(adapter, candidate) {
     let folder;
-    if (adapter === codex.id) {
-      folder = homes.get(candidate);
-      if (!folder || !candidates().some(c => c.id === candidate)) fail('invalid_candidate');
-    } else if (adapter !== claudeCode.id || candidate != null) fail('invalid_candidate');
+    if (!adapters.some(a => a.id === adapter)) fail('invalid_candidate');
+    if (adapter === codex.id || candidate != null) {
+      if (!candidates(adapter).some(c => c.id === candidate)) fail('invalid_candidate');
+      folder = homes.get(candidate).folder;
+      if (adapter === claudeCode.id) folder = claudeOwn(folder);
+    }
     const options = opts(adapter);
     const check = await (adapter === codex.id ? codex : claudeCode).detect(options);
     if (!check.installed) return { code: 'not_installed' };
     if (!check.supported) return { code: 'unsupported_version' };
-    const result = adapter === codex.id ? await codex.collect({ ...options, home: folder }) : await claudeCode.login(options);
+    const result = adapter === codex.id ? await codex.collect({ ...options, home: folder }) : await claudeCode.login({ ...options, configDir: folder });
     const previewId = result.ok ? randomUUID() : null;
     if (previewId) {
       const expiry = setTimeout(() => previews.delete(previewId), 300000).unref();
@@ -239,7 +253,7 @@ export function usageService(dir, options = {}) {
     });
     return { source: id, ...result };
   }
-  // One status line serves every Claude login on this computer. The login's email says which account is in use now.
+  // One link serves every Claude login its folder ever holds. The login's email says which account is in use now.
   function accountOf(source, email) {
     const { db } = readDb(dir), linked = db.accounts.find(a => a.id === source.accountId), address = email.trim().toLowerCase();
     const found = db.accounts.filter(a => a.status !== 'closed' && a.providerId === linked?.providerId &&
@@ -247,30 +261,31 @@ export function usageService(dir, options = {}) {
     return found.length === 1 ? found[0].id : undefined;
   }
   // Claude Code itself keeps a number for a minute. After a try that brought nothing, the timer waits an hour; a person does not.
-  async function renewClaude(scheduled) {
-    const own = claudeCode.cached(claudeFile), age = now() - Date.parse(own.reading?.observedAt);
+  async function renewClaude(file, configDir, scheduled) {
+    const own = claudeCode.cached(file), age = now() - Date.parse(own.reading?.observedAt), last = renewals.get(file);
     if (age >= 0 && age < minute) return;
-    if (scheduled && renewal && !renewal.ok && now() - renewal.at < 4 * interval) return;
-    const at = now(), ok = await claudeCode.renew({ file: claudeFile, ...opts(claudeCode.id) });
-    renewal = { at, ok };
+    if (scheduled && last && !last.ok && now() - last.at < 4 * interval) return;
+    const at = now(), ok = await claudeCode.renew({ file, configDir, ...opts(claudeCode.id) });
+    renewals.set(file, { at, ok });
   }
   async function collect(source, entry, scheduled) {
     const { id, adapter, identity } = source;
     if (entry?.binding !== binding(source) || (adapter === codex.id && !path.isAbsolute(entry.home || ''))) return { source: id, code: 'unlinked' };
+    const configDir = adapter === claudeCode.id ? entry.home ?? undefined : undefined, savedFile = configDir ? path.join(configDir, '.claude.json') : claudeFile;
     let result, sample, loginAccountId, saved, unverifiedInbox = false;
     try {
-      if (adapter === claudeCode.id) await renewClaude(scheduled);
+      if (adapter === claudeCode.id) await renewClaude(savedFile, configDir, scheduled);
       sample = adapter === codex.id ? await codex.collect({ ...opts(adapter), home: entry.home, expectedIdentity: identity })
         : inboxReading(state, id);
       if (stop.signal.aborted) return { source: id, code: 'cancelled' };
       if (!active(readDb(dir).db, id)) return { source: id, code: 'unknown_account' };
       if (adapter === claudeCode.id) {
         // The number Claude Code saved names its own account, so it needs no second check.
-        const own = claudeCode.cached(claudeFile), target = own.ok && accountOf(source, own.email);
+        const own = claudeCode.cached(savedFile), target = own.ok && accountOf(source, own.email);
         if (target) saved = reconcile(source, own.reading, target, undefined, true);
       }
       if (adapter === claudeCode.id && (sample.reading || !saved)) {
-        const login = await claudeCode.login(opts(adapter));
+        const login = await claudeCode.login({ ...opts(adapter), configDir });
         const own = login.ok && !!identity && login.identity === identity;
         loginAccountId = own || !login.ok ? undefined : accountOf(source, login.display.email);
         const verified = own || loginAccountId !== undefined;
@@ -369,7 +384,8 @@ export function usageService(dir, options = {}) {
     delete entry.removing;
   }
   function statusline({ action, confirm, source: id, previewId, expect }) {
-    const source = sources(readDb(dir).db).find(s => s.adapter === claudeCode.id);
+    // Only the usual folder has a status line of ours; an account with its own folder is read from that folder.
+    const entries = local(), source = sources(readDb(dir).db).find(s => s.adapter === claudeCode.id && !entries[s.id]?.home);
     if (!source) fail('no_local_link');
     if (source.id !== id || !idPattern.test(id)) fail('invalid_source');
     const options = { configFile, command: () => wrapperCommand(dir, id) };

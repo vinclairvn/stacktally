@@ -66,8 +66,8 @@ export function connections() {
   return sectionHead('monitor', t('ai.connections'), null, '', '', null, 'g-ai') + S.usage.tools.map((tool, i) => {
     const sources = S.usage.sources.filter(s => s.adapter === tool.adapter);
     const code = tool.installed === false ? 'not_installed' : null;
-    // One computer can hold several Codex logins, each in its own folder: the button stays while one of them is not linked.
-    const another = !code && tool.adapter === 'codex' && tool.candidates?.some(c => !c.linked);
+    // One computer can hold several logins, each in its own folder: the button stays while one of them is not linked.
+    const another = !code && tool.candidates?.some(c => !c.linked);
     const action = sources.map(sourceControls).join('') + (sources.length && !another ? '' : code ? h(failure(tool.adapter, code)) :
       '<button class="btn sm" id="connect-' + i + '" data-act="usage-connect" data-v="' + h(tool.adapter) + '">' + h(t(sources.length ? 'ai.connect_more' : 'ai.connect')) + '</button>');
     const logo = tool.adapter === 'codex' ? 'openai' : tool.adapter === 'claude-code' ? 'claude' : String(tool.adapter);
@@ -304,7 +304,13 @@ function connect(trigger, tool) {
       }
       const result = await usagePost('link', { previewId: preview.previewId, accountId, baseRev: S.baseRev }, adapter);
       await syncUsage();
-      if (claude) {
+      if (claude && S.usage?.sources.find(s => s.id === result.source)?.statusLineInstalled === undefined) {
+        // An account with its own folder: nothing to set up there, its number is fetched at once.
+        const { results } = await usagePost('refresh', { source: result.source }, adapter);
+        await syncUsage(results);
+        const u = core.usageStatus(S.db, accountId, Date.now(), S.usage?.live);
+        step(dialog, stepTitle(adapter, 3), '<p>' + h(t('ai.connected')) + '</p><p>' + (summary(u.windows) || h(t('ai.wait'))) + '</p>', 'ai.done');
+      } else if (claude) {
         // The link is committed even if the settings preview fails or the user closes step 3.
         try { await lineDialog(trigger, result.source, false, dialog); }
         catch (e) { dialog.close(); S.usageError = e.message; }

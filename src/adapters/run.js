@@ -36,13 +36,14 @@ export function resolveTool(name, search = process.env.PATH) {
   return null;
 }
 
-function environment(home) {
+function environment(home, configDir) {
   const env = { PATH: directories(process.env.PATH).join(path.delimiter) };
   for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'SystemRoot', 'TEMP', 'TMP',
     'TMPDIR', 'LANG', 'LC_ALL', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR']) {
     if (process.env[key]) env[key] = process.env[key];
   }
   if (home) env.CODEX_HOME = home;
+  if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
   return env;
 }
 
@@ -58,14 +59,14 @@ async function terminate(child, options) {
   try { await execute(system('taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], options); } catch { child.kill(); }
 }
 
-export async function startProgram(tool, args, { home, passthrough, signal } = {}) {
+export async function startProgram(tool, args, { home, configDir, passthrough, signal } = {}) {
   if (!tool) return { ok: false, code: 'not_installed' };
   if (!path.isAbsolute(tool.file)) return { ok: false, code: 'unavailable' };
   let cwd;
   try {
     if (!passthrough) cwd = await mkdtemp(path.join(tmpdir(), 'stacktally-run-'));
     if (signal?.aborted) throw new Error();
-    const options = passthrough ? { windowsHide: true } : { cwd, env: environment(home), windowsHide: true };
+    const options = passthrough ? { windowsHide: true } : { cwd, env: environment(home, configDir), windowsHide: true };
     const child = spawn(tool.file, [...tool.args, ...args], {
       ...options, detached: !windows, stdio: ['pipe', 'pipe', 'ignore'],
     });
@@ -92,8 +93,8 @@ export async function startProgram(tool, args, { home, passthrough, signal } = {
   }
 }
 
-export async function run(tool, args = [], { input = '', home, timeout = 15000, protocol, passthrough, signal } = {}) {
-  const program = await startProgram(tool, args, { home, passthrough, signal });
+export async function run(tool, args = [], { input = '', home, configDir, timeout = 15000, protocol, passthrough, signal } = {}) {
+  const program = await startProgram(tool, args, { home, configDir, passthrough, signal });
   if (!program.ok) return program;
   const { child } = program;
   try {

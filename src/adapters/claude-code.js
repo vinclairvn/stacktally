@@ -69,13 +69,13 @@ export function cached(file) {
 // It is a built-in command: no message goes to a model and no quota is used. Claude Code saves the new number in about a second and
 // then reads its own session logs for long; nobody needs that part, so the program is stopped once the number is there.
 const usageScreen = ['-p', '/usage', '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence', '--tools', ''];
-export async function renew({ file, tool, signal, timeout }) {
+export async function renew({ file, tool, signal, timeout, configDir }) {
   // Before 2.1.337 the words could have been sent to a model as a question.
   if (!(await detect({ tool, signal })).supported) return false;
   const time = () => Date.parse(cached(file).reading?.observedAt) || 0;
   const before = time(), stop = new AbortController();
   const watch = setInterval(() => { if (time() > before) stop.abort(); }, 200);
-  try { await run(tool, usageScreen, { signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, timeout }); }
+  try { await run(tool, usageScreen, { signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, timeout, configDir }); }
   finally { clearInterval(watch); }
   return time() > before;
 }
@@ -114,8 +114,8 @@ function output(result, input, onReading) {
   return { stdout: result.stdout, exitCode: result.exitCode };
 }
 
-export async function login({ tool, signal }) {
-  const result = await run(tool, ['auth', 'status', '--json'], { signal });
+export async function login({ tool, signal, configDir }) {
+  const result = await run(tool, ['auth', 'status', '--json'], { signal, configDir });
   if (!result.ok) return result;
   try {
     const { loggedIn, email, orgId, subscriptionType } = JSON.parse(result.stdout);

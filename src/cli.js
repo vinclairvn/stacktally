@@ -439,13 +439,14 @@ async function usage(dir, [action, arg, account], flags, t, say) {
       const adapter = flags.adapter || arg, accountId = flags.account || account;
       if (!db.accounts.some(a => a.id === accountId && a.status !== 'closed')) throw new Error('invalid_account');
       let candidate;
-      if (adapter === 'codex') {
+      if (adapter === 'codex' || flags.candidate) {
         const { tools } = await call('status');
         const tool = tools.find(a => a.adapter === adapter);
-        candidate = (flags.candidate ? tool.candidates.find(c => [c.name, c.id].includes(flags.candidate)) : tool.candidates[0])?.id;
+        candidate = (flags.candidate ? tool?.candidates.find(c => [c.name, c.id].includes(flags.candidate)) : tool.candidates[0])?.id;
         if (!candidate) throw new Error('invalid_candidate');
-        console.error(t('usageCodexWrites'));
-      } else if (adapter === 'claude-code') console.error(t('usageClaudeWrites'));
+      }
+      if (adapter === 'codex') console.error(t('usageCodexWrites'));
+      else if (adapter === 'claude-code') console.error(t('usageClaudeWrites'));
       const preview = await call('preview', { adapter, candidate });
       if (!preview.previewId) throw new Error(preview.code);
       if (adapter === 'codex' && !flags.yes) {
