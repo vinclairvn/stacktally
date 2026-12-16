@@ -124,15 +124,18 @@ export function automatic(r) {
   const on = (S.usage?.sources || []).filter(s => s.on && s.code !== 'unlinked');
   return on.some(s => s.accountId === r.a.id) || (r.a.platform === 'claude' && !!r.email && on.some(s => s.adapter === 'claude-code'));
 }
-// Old numbers share one button at the head of their group: check again where a link can, type only where no link exists.
+// The programs that can sign a person in, and whose page they open.
+export const SIGN_IN = { 'claude-code': { platform: 'claude', site: 'Claude', logo: 'claude' }, codex: { platform: 'chatgpt', site: 'ChatGPT', logo: 'openai' } };
+// An account without a link of its own whose program is here: one sign-in and its number comes by itself from then on.
+const needsSignin = r => !!r.email && !S.usage?.sources.some(s => s.accountId === r.a.id) &&
+  !!S.usage?.tools.some(x => x.installed !== false && SIGN_IN[x.adapter]?.platform === r.a.platform);
+// Old numbers share one button at the head of their group: sign in where that is possible, check again where a link can, type only where neither is.
 export function oldAction(rows) {
+  if (rows.some(needsSignin)) return '<button class="btn sm" data-act="usage-signin"' + (S.usageBusy ? ' disabled' : '') + '>' + ic('ext') + h(tr('ai.signin')) + '</button>';
   const typed = rows.filter(r => !automatic(r)), linked = (S.usage?.sources || []).filter(s => s.on && s.code !== 'unlinked' && rows.some(r => r.a.id === s.accountId));
   if (typed.length) return '<button class="btn sm" data-act="new-obs"' + (typed.length === 1 ? ' data-v="' + h(typed[0].a.id) + '"' : '') + '>' + h(tr('ai.enter')) + '</button>';
-  if (rows.some(needsSignin)) return '<button class="btn sm" data-act="usage-signin"' + (S.usageBusy ? ' disabled' : '') + '>' + h(tr('ai.signin')) + '</button>';
   return linked.length ? '<button class="btn sm" data-act="usage-refresh"' + (linked.length === 1 ? ' data-source="' + h(linked[0].id) + '"' : '') + (S.usageBusy ? ' disabled' : '') + '>' + h(tr('ai.refresh_one')) + '</button>' : '';
 }
-// A Claude login that nobody has signed in to in a folder of its own: its number comes only while it is the usual login.
-const needsSignin = r => automatic(r) && !S.usage.sources.some(s => s.accountId === r.a.id);
 export const followsLogin = rows => rows.some(needsSignin) ? '<p class="rw-note">' + h(tr('ai.follows')) + '</p>' : '';
 export const accountLogo = a => a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
 export const isOld = r => ['old', 'unknown', 'blank'].includes(kind(r));

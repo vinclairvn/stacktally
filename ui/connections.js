@@ -4,7 +4,7 @@ import { statusChip } from './lib/chips.js';
 import { h, ic, openDialog, sectionHead } from './lib/dom.js';
 import { has, t } from './lib/i18n.js';
 import { logoImg } from './lib/logos.js';
-import { accountName, ago, windowLabel } from './lib/rail.js';
+import { SIGN_IN, accountLogo, accountName, ago, usedLine, windowLabel } from './lib/rail.js';
 import { get, label } from './lib/records.js';
 import { render } from './render.js';
 import { S } from './state.js';
@@ -63,14 +63,13 @@ function sourceControls(s) {
     (todo ? '<p class="ai-note' + (bad ? ' ai-error' : '') + '">' + todo + '</p>' : '') + '</div>';
 }
 export function connections() {
-  return sectionHead('monitor', t('ai.connections'), null, '', '', null, 'g-ai') + S.usage.tools.map((tool, i) => {
+  return sectionHead('monitor', t('ai.connections'), null, '', S.usage.tools.some(x => x.installed !== false && SIGN_IN[x.adapter]) ? '<button class="btn sm" id="signin" data-act="usage-signin">' + ic('plus') + h(t('ai.signin')) + '</button>' : '', null, 'g-ai') + S.usage.tools.map((tool, i) => {
     const sources = S.usage.sources.filter(s => s.adapter === tool.adapter);
     const code = tool.installed === false ? 'not_installed' : null;
     // One computer can hold several logins, each in its own folder: the button stays while one of them is not linked.
     const another = !code && tool.candidates?.some(c => !c.linked);
     const action = sources.map(sourceControls).join('') + (sources.length && !another ? '' : code ? h(failure(tool.adapter, code)) :
-      '<button class="btn sm" id="connect-' + i + '" data-act="usage-connect" data-v="' + h(tool.adapter) + '">' + h(t(sources.length ? 'ai.connect_more' : 'ai.connect')) + '</button>') +
-      (!code && sources.length && tool.adapter === 'claude-code' ? '<button class="btn sm" id="signin" data-act="usage-signin">' + h(t('ai.signin')) + '</button>' : '');
+      '<button class="btn sm" id="connect-' + i + '" data-act="usage-connect" data-v="' + h(tool.adapter) + '">' + h(t(sources.length ? 'ai.connect_more' : 'ai.connect')) + '</button>');
     const logo = tool.adapter === 'codex' ? 'openai' : tool.adapter === 'claude-code' ? 'claude' : String(tool.adapter);
     return '<div class="ai-tool"><b>' + logoImg(logo) + h(toolName(tool.adapter)) + (tool.adapter === 'claude-code' ? '<small>' + h(t('chat.no_claude')) + '</small>' : '') + '</b><div>' + action + '</div></div>';
   }).join('');
@@ -177,15 +176,20 @@ export function accountOptions(adapter, display) {
     '<option value="+"'+ (!matches.length ? ' selected' : '') + '>' + h(t('ai.new')) + '</option>';
 }
 // Only the name the user types is stored. Preview identity and plan never enter the ops.
-function addAccount(adapter, handle) {
+function addAccount(adapter, handle, address) {
   const [platform, name] = providerOf(adapter), ops = uiEvidence();
   let providerId = S.db.providers.find(p => p.name.toLowerCase() === name.toLowerCase())?.id;
   if (!providerId) {
     providerId = newId('providers', { name });
     ops.push({ op: 'upsert', c: 'providers', id: providerId, set: { name, kind: 'ai' }, ev: 'ev_ui_manual' });
   }
+  let loginEmailId = address && S.db.emails.find(e => e.address?.toLowerCase() === address.toLowerCase())?.id;
+  if (address && !loginEmailId) {
+    loginEmailId = newId('emails', { address });
+    ops.push({ op: 'upsert', c: 'emails', id: loginEmailId, set: { address }, ev: 'ev_ui_manual' });
+  }
   const id = newId('accounts', { handle });
-  ops.push({ op: 'upsert', c: 'accounts', id, set: { handle, platform, providerId, status: 'active' }, ev: 'ev_ui_manual' });
+  ops.push({ op: 'upsert', c: 'accounts', id, set: { handle, platform, providerId, status: 'active', ...(loginEmailId && { loginEmailId }) }, ev: 'ev_ui_manual' });
   if (!commit(ops, null, { quiet: true })) throw new Error(t('ai.bad_name'));
   return id;
 }
@@ -217,7 +221,7 @@ function step(dialog, title, body, action, submit) {
     '</h2><button class="x" data-dismiss aria-label="' + h(t('shell.close')) +
     '">×</button></div><form class="form">' + body + '<p class="ai-error" role="alert"></p><div class="modal-f">' +
     (submit ? '<button type="button" class="btn" data-dismiss>' + h(t('ed.cancel')) + '</button>' : '') +
-    '<button class="btn' + (action === 'ai.signin_stop' ? '' : ' pri') + '">' + h(t(action)) + '</button></div></form>';
+    '<button class="btn pri">' + h(t(action)) + '</button></div></form>';
   const form = dialog.querySelector('form');
   form.onsubmit = async e => {
     e.preventDefault();
@@ -289,9 +293,8 @@ async function lineDialog(trigger, source, remove = false, existing) {
 
 function connect(trigger, tool) {
   const dialog = openDialog(trigger, 'ai-dialog'), adapter = tool.adapter, claude = adapter === 'claude-code';
-  step(dialog, stepTitle(adapter, 1), consent(tool), 'ai.connect', fields => choose(fields.home?.value ?? freeHomes(tool)[0]?.id ?? null));
-  return { dialog, choose };
-  async function choose(candidate, known) {
+  step(dialog, stepTitle(adapter, 1), consent(tool), 'ai.connect', async fields => {
+    const candidate = fields.home?.value ?? freeHomes(tool)[0]?.id ?? null;
     const preview = await usagePost('preview', { adapter, candidate }, adapter);
     if (!preview.previewId) throw new Error(failure(adapter, 'malformed'));
     const { account, nickname } = step(dialog, stepTitle(adapter, 2), previewBody(adapter, preview), 'ai.connect', async () => {
@@ -327,43 +330,102 @@ function connect(trigger, tool) {
       nickname.parentElement.hidden = !nickname.required;
     };
     account.onchange();
-    // The person has just signed in to this very account: no second question.
-    if (known && account.value && account.value !== '+') { S.usageBusy = dialog.busy = false; dialog.querySelector('form').requestSubmit(); }
-  }
+  });
 }
 
-// Claude accounts that have an address and no link of their own yet
-const unlinkedClaude = () => S.db.accounts.filter(a => a.platform === 'claude' && a.status !== 'closed' && !S.usage.sources.some(s => s.accountId === a.id))
-  .map(a => ({ a, email: get('emails', a.loginEmailId)?.address })).filter(x => x.email);
-export function signinBody(list, said = '') {
-  return (said ? '<p class="ai-error">' + h(said) + '</p>' : '') + '<p>' + h(t('ai.signin_how')) + '</p><label>' + h(t('ai.signin_which')) + (list.length ?
-    '<select name="email">' + list.map(x => '<option value="' + h(x.email) + '">' + h(accountName(x.a) === x.email ? x.email : accountName(x.a) + ' \u00b7 ' + x.email) + '</option>').join('') + '<option value="">' + h(t('ai.signin_else')) + '</option></select>' : '') +
-    '</label><label' + (list.length ? ' hidden' : '') + '>' + h(t('ai.signin_email')) + '<input type="email" name="other" autocomplete="off"' + (list.length ? '' : ' required') + '></label><p>' + h(t('ai.signin_safe')) + '</p>';
+// Every AI account whose quota can be read, and what is left to do with each: nothing, or one sign-in.
+export function signinRows() {
+  return S.db.accounts.filter(a => a.status !== 'closed').flatMap(a => {
+    const adapter = Object.keys(SIGN_IN).find(k => SIGN_IN[k].platform === a.platform), tool = S.usage.tools.find(x => x.adapter === adapter);
+    const source = S.usage.sources.find(s => s.accountId === a.id), email = get('emails', a.loginEmailId)?.address;
+    if (!tool || (!email && !source)) return [];
+    const state = source && source.code !== 'logged_out' ? !source.on ? 'paused' : failed(source.code) ? 'bad' : 'ok' : tool.installed === false ? 'none' : email ? 'go' : 'bad';
+    return [{ a, adapter, email, state }];
+  }).sort((x, y) => (x.state === 'go') - (y.state === 'go'));
 }
-// Sign in to one more Claude account without leaving the app: Claude Code opens Anthropic's page, this dialog waits for it.
+// wait: the account being signed in to (its id, or '' for one that is not in the list). said: what went wrong, under that same row. fresh: linked just now.
+export function signinBody(rows, { wait, said, at, fresh, other } = {}) {
+  const busy = wait !== undefined, track = adapter => '<ol class="sg-t" role="status">' + [['ok', 'ai.sg_opened'], ['now', 'ai.sg_there'], ['', 'ai.sg_number']].map(([k, key]) =>
+    '<li class="' + k + '"><i>' + (k === 'ok' ? ic('check') : '') + '</i>' + h(t(key, { site: SIGN_IN[adapter].site })) + '</li>').join('') + '</ol>';
+  const chip = { ok: ['green', 'ai.connected'], paused: ['', 'ai.paused'], bad: ['red', 'ai.attention'], none: ['', 'ai.sg_missing'] };
+  const error = id => said && at === id ? '<p class="ai-error" role="alert">' + h(said) + '</p>' : '';
+  return '<div class="sg">' + rows.map(({ a, adapter, email, state }) => {
+    const on = wait === a.id, c = chip[state], used = fresh === a.id && usedLine(core.usageStatus(S.db, a.id, Date.now(), S.usage?.live));
+    return '<div class="sg-r' + (on ? ' on' : '') + '">' + accountLogo(a) + '<div class="tw"><b>' + h(accountName(a)) + '</b><small title="' + h(email || '') + '">' + h(used || email || SIGN_IN[adapter].site) + '</small></div>' +
+      (on ? '' : state === 'go' ? '<button type="button" class="btn sm" data-go="' + h(a.id) + '"' + (busy ? ' disabled' : '') + '>' + ic('ext') + h(t('ai.sg_go')) + '</button>' :
+        statusChip(c[0], h(t(c[1], { tool: toolName(adapter) })))) + (on ? track(adapter) : error(a.id)) + '</div>';
+  }).join('') + (wait === '' ? '<div class="sg-r on">' + logoImg(SIGN_IN[other.adapter].logo) + '<div class="tw"><b>' + h(other.email) + '</b><small>' + h(SIGN_IN[other.adapter].site) + '</small></div>' + track(other.adapter) + '</div>' :
+    '<details class="sg-o"' + (at === '' ? ' open' : '') + '><summary>' + ic('plus') + h(t('ai.sg_other')) + '</summary><label>' + h(t('ai.sg_email')) + '<input type="email" name="email" autocomplete="off" value="' + h(at === '' ? other?.email || '' : '') + '"></label><div class="row">' +
+    Object.keys(SIGN_IN).filter(k => S.usage.tools.some(x => x.adapter === k && x.installed !== false)).map(k => '<button type="button" class="btn sm" data-other="' + k + '"' + (busy ? ' disabled' : '') + '>' + logoImg(SIGN_IN[k].logo) + h(SIGN_IN[k].site) + '</button>').join('') + '</div>' + error('') + '</details>') + '</div>' +
+    (busy ? '<p class="sg-w">' + h(t('ai.sg_check')) + '</p><div class="modal-f"><button type="button" class="btn" data-stop>' + h(t('ai.sg_stop')) + '</button></div>' :
+      '<details class="sg-l"><summary>' + ic('lock') + h(t('ai.sg_safe')) + '</summary><p>' + h(t('ai.sg_how')) + '</p>' + S.usage.tools.filter(x => SIGN_IN[x.adapter]).map(x => '<p>' + h(x.writes) + '</p>').join('') + '</details>');
+}
+// Sign in to accounts one after another without leaving the app: the provider's own program opens its page, this window waits for it.
 function signIn(trigger) {
-  const { dialog, choose } = connect(trigger, S.usage.tools.find(x => x.adapter === 'claude-code'));
-  let waiting = null;
-  dialog.addEventListener('close', () => { if (waiting) usagePost('signin', { cancel: waiting }).catch(() => {}); });
-  const ask = said => {
-    const list = unlinkedClaude(), fields = step(dialog, t('ai.signin'), signinBody(list, said), 'ai.signin_go', async ({ email, other }) => {
-      const address = email?.value || other.value.trim();
-      waiting = (await usagePost('signin', { email: address }, 'claude-code')).id;
-      step(dialog, t('ai.signin_wait'), '<p role="status">' + h(t('ai.signin_there', { email: address })) + '</p>', 'ai.signin_stop');
-      wait(waiting);
-    });
-    if (fields.email) fields.email.onchange = () => { fields.other.parentElement.hidden = !!fields.email.value; fields.other.required = !fields.email.value; };
+  const dialog = openDialog(trigger, 'ai-dialog');
+  let view = {}, id = null, row = null;
+  const show = next => {
+    view = next;
+    const keep = dialog.querySelector('.sg')?.scrollTop;
+    dialog.innerHTML = '<div class="drawer-h"><h2 id="local-title" tabindex="-1">' + h(t('ai.sg_title')) + '</h2><button class="x" data-dismiss aria-label="' + h(t('shell.close')) + '">×</button></div><div class="form">' + signinBody(signinRows(), view) + '</div>';
+    if (!dialog.open) dialog.showModal();
+    const on = dialog.querySelector('.sg-r.on');
+    if (keep) dialog.querySelector('.sg').scrollTop = keep;
+    on?.scrollIntoView?.({ block: 'nearest' });
+    (dialog.querySelector('[data-stop]') || dialog.querySelector('h2'))?.focus();
   };
-  async function wait(id) {
-    while (dialog.open && waiting === id) {
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      const now = (await api('/api/usage').catch(() => null))?.signin;
-      if (!now || now.state === 'waiting' && now.id === id || !dialog.open) continue;
-      waiting = null;
-      if (now.id !== id || now.state !== 'done') return ask(now.state === 'other' ? t('ai.signin_other', { got: now.got, email: now.email }) : t('ai.signin_failed'));
-      try { await loadUsage(); await choose(now.candidate, true); }
-      catch (e) { ask(e.message); }
+  const cancel = () => { if (id) usagePost('signin', { cancel: id }).catch(() => {}); id = null; };
+  dialog.addEventListener('close', cancel);
+  dialog.addEventListener('click', e => {
+    const go = e.target.closest?.('[data-go]'), other = e.target.closest?.('[data-other]');
+    if (e.target.closest?.('[data-stop]')) { cancel(); show({}); }
+    else if (go) start(signinRows().find(r => r.a.id === go.dataset.go));
+    else if (other) start({ adapter: other.dataset.other, email: dialog.querySelector('[name=email]').value.trim() });
+  });
+  async function start(r) {
+    if (id || view.wait !== undefined) return;
+    row = r;
+    const at = r.a?.id ?? '', other = r.a ? undefined : r;
+    show({ wait: at, other });
+    try {
+      const started = (await usagePost('signin', { adapter: r.adapter, email: r.email }, r.adapter)).id;
+      if (!dialog.open || view.wait !== at) return usagePost('signin', { cancel: started }).catch(() => {});
+      id = started;
+      while (id === started && dialog.open) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        const now = (await api('/api/usage').catch(() => null))?.signin;
+        if (!now || id !== started || (now.id === started && now.state === 'waiting')) continue;
+        id = null;
+        if (now.id !== started || now.state !== 'done') throw new Error(now.state === 'other' ? t('ai.sg_wrong', { got: now.got, email: now.email }) : t('ai.sg_failed'));
+        show({ fresh: await finish(row, now.candidate) });
+      }
+    } catch (e) {
+      id = null;
+      if (dialog.open) show({ said: e.message, at, other });
     }
   }
-  ask();
+  async function finish({ a, adapter, email }, candidate) {
+    S.usageBusy = true;
+    try {
+      if (!await flushEdits()) throw new Error(t('bk.pending'));
+      await loadUsage();
+      const known = S.usage.tools.find(x => x.adapter === adapter).candidates.find(c => c.id === candidate);
+      let accountId = a?.id ?? S.db.accounts.find(x => x.status !== 'closed' && x.platform === SIGN_IN[adapter].platform && get('emails', x.loginEmailId)?.address?.toLowerCase() === email.toLowerCase())?.id;
+      if (!accountId) {
+        accountId = addAccount(adapter, email.replace(/@.*/, ''), email);
+        if (!await flushEdits()) throw new Error(t('bk.pending'));
+      }
+      let source;
+      if (!known?.linked) {
+        const { previewId, code } = await usagePost('preview', { adapter, candidate }, adapter);
+        if (!previewId) throw new Error(failure(adapter, code || 'malformed'));
+        ({ source } = await usagePost('link', { previewId, accountId, baseRev: S.baseRev }, adapter));
+        await loadFromServer(true);
+      }
+      const { results } = await usagePost('refresh', source ? { source } : {}, adapter);
+      await syncUsage(results);
+      return accountId;
+    } finally { S.usageBusy = false; render(); }
+  }
+  show({});
 }

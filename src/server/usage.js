@@ -129,45 +129,59 @@ export function usageService(dir, options = {}) {
       unsure.push({ id, adapter, windows, accountIds: item.accountIds });
     }
     const live = liveReadings(db, entries);
-    return { tools, sources: links, unsure, live, signin: signin && { id: signin.id, state: signin.state, email: signin.email, candidate: signin.candidate, got: signin.got }, turns: turnTotals(dir, now()) };
+    return { tools, sources: links, unsure, live, signin: signin && { id: signin.id, state: signin.state, adapter: signin.adapter, email: signin.email, candidate: signin.candidate, got: signin.got }, turns: turnTotals(dir, now()) };
   }
-  // A further Claude account gets a folder of its own, so the usual login stays as it is.
-  function folderFor(email) {
+  // A further account gets a folder of its own, so the usual login stays as it is.
+  function folderFor(adapter, email) {
     const clean = s => s.toLowerCase().replace(/[^a-z0-9._-]/g, '-'), [name, domain] = email.split('@');
     for (const tail of [clean(name), clean(name + '-' + domain), randomUUID()]) {
-      const folder = path.join(home, '.claude-' + tail), file = path.join(folder, '.claude.json');
+      const folder = path.join(home, (adapter === codex.id ? '.codex-' : '.claude-') + tail);
       if (!fs.existsSync(folder)) return folder;
-      let owner;
-      try { owner = JSON.parse(fs.readFileSync(file, 'utf8')).oauthAccount?.emailAddress; } catch { continue; } // another tool's folder
-      if (!owner || owner.toLowerCase() === email.toLowerCase()) return folder;
     }
   }
-  async function startSignin({ email, cancel }) {
+  const sameMail = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  async function startSignin({ adapter, email, cancel }) {
     if (cancel !== undefined) { if (signin?.id === cancel) signin.stop.abort(); return {}; }
+    const kind = adapters.find(a => a.id === adapter);
+    if (!kind) fail('invalid_candidate');
     if (typeof email !== 'string' || email.length > 254 || !/^[^\s@"'<>-][^\s@"'<>]*@[^\s@"'<>]+\.[^\s@"'<>]+$/.test(email)) fail('invalid_email');
-    const options = opts(claudeCode.id), check = await claudeCode.detect(options);
+    const { tool } = opts(adapter), check = await kind.detect({ tool, signal: stop.signal });
     if (!check.installed) fail('not_installed');
     if (!check.supported) fail('unsupported_version');
     signin?.stop.abort();
     await signin?.done;
-    const folder = folderFor(email), fresh = !fs.existsSync(folder), item = { id: randomUUID(), state: 'waiting', email, stop: new AbortController() };
-    if (fresh) fs.mkdirSync(folder, { mode: 0o700 });
+    const item = { id: randomUUID(), state: 'waiting', adapter, email, stop: new AbortController() };
     signin = item;
     const signal = AbortSignal.any([stop.signal, item.stop.signal, AbortSignal.timeout(signinTime)]);
-    item.done = (async () => {
-      const ok = await claudeCode.signIn({ tool: options.tool, configDir: folder, email, signal });
-      const login = ok ? await claudeCode.login({ ...options, configDir: folder }) : null;
-      if (login?.ok && login.display.email.toLowerCase() === email.toLowerCase()) {
-        item.candidate = candidates(claudeCode.id).find(c => homes.get(c.id).folder === folder)?.id;
-        item.state = item.candidate ? 'done' : 'failed';
-        return;
+    const candidateOf = folder => candidates(adapter).find(c => homes.get(c.id).folder === folder)?.id;
+    const own = folder => adapter === claudeCode.id ? claudeOwn(folder) : folder; // the usual Claude folder is used without naming it
+    const usual = adapter === claudeCode.id ? claudeHome : path.resolve(codexHome);
+    const attempt = async () => {
+      // Signed in on this computer already, only not linked: nothing to open.
+      const { db } = readDb(dir), entries = local(), linked = sources(db).filter(s => s.adapter === adapter && entries[s.id]?.binding === binding(s));
+      const used = new Set(linked.map(s => entries[s.id].home ?? usual));
+      for (const c of candidates(adapter)) {
+        const folder = homes.get(c.id).folder;
+        if (!used.has(folder) && sameMail(await kind.who({ tool, folder: own(folder), signal }), email)) { item.candidate = c.id; return 'done'; }
+        if (signal.aborted) return 'failed';
       }
-      // The browser was signed in to somebody else: that login is undone, so the folder never holds an account nobody chose.
-      if (login?.ok) { await claudeCode.signOut({ tool: options.tool, configDir: folder }); item.got = login.display.email; }
-      item.state = item.got ? 'other' : 'failed';
-    })().catch(() => { item.state = 'failed'; }).finally(() => {
-      if (fresh && item.state !== 'done') fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
-    }).catch(() => { /* an empty folder left behind is used next time */ });
+      // A link whose login has ended gets it back in the same folder.
+      const ended = linked.find(s => entries[s.id].last?.code === 'logged_out' &&
+        sameMail(db.emails.find(e => e.id === db.accounts.find(a => a.id === s.accountId)?.loginEmailId)?.address, email));
+      const folder = ended ? entries[ended.id].home ?? usual : folderFor(adapter, email), fresh = !fs.existsSync(folder);
+      if (fresh) fs.mkdirSync(folder, { mode: 0o700 });
+      let state = 'failed';
+      try {
+        const got = await kind.signIn({ tool, folder: own(folder), email, signal }) ? await kind.who({ tool, folder: own(folder), signal }) : null;
+        if (sameMail(got, email)) { item.candidate = candidateOf(folder); if (item.candidate) state = 'done'; }
+        // The browser was signed in to somebody else: that login is undone, so the folder never holds an account nobody chose.
+        else if (got) { await kind.signOut({ tool, folder: own(folder) }); item.got = got; state = 'other'; }
+      } finally {
+        if (fresh && state !== 'done') try { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 }); } catch { /* an unused folder may stay behind */ }
+      }
+      return state;
+    };
+    item.done = attempt().catch(() => 'failed').then(state => { item.state = state; });
     return { id: item.id };
   }
   async function preview(adapter, candidate) {

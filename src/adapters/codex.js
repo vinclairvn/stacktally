@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import { detect as probe, resolveTool, run } from './run.js';
+import { detect as probe, resolveTool, run, runSignIn } from './run.js';
 
 export const id = 'codex';
 export const capabilities = {
@@ -91,4 +91,7 @@ export async function collect({ home, expectedIdentity, tool = resolveTool(id), 
   return run(tool, ['app-server'], { home: home && resolve(home), timeout, protocol, signal });
 }
 
-export default { id, capabilities, detect, collect };
+export const signIn = ({ tool, folder, signal }) => runSignIn(tool, ['login'], { home: folder, signal });
+export const signOut = ({ tool, folder }) => run(tool, ['logout'], { home: folder });
+export const who = async ({ tool, folder, signal }) => (await collect({ tool, home: folder, signal })).display?.email ?? null;
+export default { id, capabilities, detect, collect, signIn, signOut, who };

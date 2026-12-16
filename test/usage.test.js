@@ -231,21 +231,22 @@ test('signing in to one more Claude account: a folder of its own, the right pers
     if (a.includes('--version')) console.log('2.1.337');
     else if (a[1] === 'login') { if (a[2] !== '--claudeai' || a[3] !== '--email') process.exit(2); setTimeout(() => fs.writeFileSync(file, JSON.stringify({ oauthAccount: { accountUuid: 'u', emailAddress: ${JSON.stringify(who)} } })), ${wait}); }
     else if (a[1] === 'logout') fs.writeFileSync(own + '/../signed-out', '');
+    else if (!fs.existsSync(file)) console.log(JSON.stringify({ loggedIn: false }));
     else console.log(JSON.stringify({ loggedIn: true, orgId: 'o', email: JSON.parse(fs.readFileSync(file)).oauthAccount.emailAddress, subscriptionType: 'max' }));`, '--'] }; };
   const svc = usageService(dir, options); t.after(() => svc.close());
   const run = async email => {
-    const { id } = await svc.request('signin', { email });
+    const { id } = await svc.request('signin', { adapter: 'claude-code', email });
     for (;;) { const { signin } = await svc.status(); assert.equal(signin.id, id); if (signin.state !== 'waiting') return signin; await new Promise(r => setTimeout(r, 50)); }
   };
   const settled = async () => { for (let i = 0; made().length && i < 60; i++) await new Promise(r => setTimeout(r, 50)); return made(); };
-  for (const email of ['', 'no-at', '--help@example.invalid', 'a b@example.invalid', 'a"&calc@example.invalid', null]) await assert.rejects(svc.request('signin', { email }), { code: 'invalid_email' });
+  for (const email of ['', 'no-at', '--help@example.invalid', 'a b@example.invalid', 'a"&calc@example.invalid', null]) await assert.rejects(svc.request('signin', { adapter: 'claude-code', email }), { code: 'invalid_email' });
   as('someone@example.invalid');
   const other = await run('work@example.invalid');
   assert.deepEqual([other.state, other.got, other.candidate], ['other', 'someone@example.invalid', undefined]);
   assert.ok(fs.existsSync(path.join(options.home, 'signed-out')));
   assert.deepEqual(await settled(), []);
   as('work@example.invalid', 60000);
-  const { id } = await svc.request('signin', { email: 'work@example.invalid' });
+  const { id } = await svc.request('signin', { adapter: 'claude-code', email: 'work@example.invalid' });
   assert.equal((await svc.status()).signin.state, 'waiting');
   await svc.request('signin', { cancel: id });
   assert.deepEqual(await settled(), []);
@@ -257,6 +258,13 @@ test('signing in to one more Claude account: a folder of its own, the right pers
   as('work@second.example');
   assert.equal((await run('work@second.example')).state, 'done');
   assert.deepEqual(made(), ['.claude-work', '.claude-work-second.example'], 'two logins with one short name do not share a folder');
+  // Codex: already signed in somewhere on this computer, so no page opens and no folder is made.
+  const before = fs.readdirSync(options.home), login = (await svc.preview('codex', svc.candidates()[0].id)).display.email;
+  const { id: again } = await svc.request('signin', { adapter: 'codex', email: login.toUpperCase() });
+  let found; do { await new Promise(r => setTimeout(r, 50)); found = (await svc.status()).signin; } while (found.state === 'waiting');
+  assert.deepEqual([found.id, found.state, found.candidate], [again, 'done', svc.candidates()[0].id]);
+  assert.deepEqual(fs.readdirSync(options.home), before);
+  await assert.rejects(svc.request('signin', { adapter: 'manual', email: login }), { code: 'invalid_candidate' });
 });
 
 function workspace(t) {

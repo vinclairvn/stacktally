@@ -161,6 +161,23 @@ export async function run(tool, args = [], { input = '', home, configDir, timeou
   }
 }
 
+// The provider's own program signs the person in: it opens the provider's page in their browser, waits for the answer and keeps the token
+// in its own folder. Stacktally starts and stops it, and reads nothing it prints.
+export async function runSignIn(tool, args, { home, configDir, signal }) {
+  const program = await startProgram(tool, args, { home, configDir, signal });
+  if (!program.ok) return false;
+  const { child, close } = program;
+  child.stdout.resume();
+  const code = await new Promise(resolve => {
+    child.once('exit', resolve);
+    child.once('error', () => resolve(null));
+    signal.addEventListener('abort', () => resolve(null), { once: true });
+    if (signal.aborted || child.exitCode !== null) resolve(child.exitCode);
+  });
+  await close().catch(() => {});
+  return code === 0;
+}
+
 // Git's launcher sets EXEPATH to its bin directory. Never search PATH for
 // bash.exe: Windows also ships a WSL launcher under that name.
 export function gitBash(env = process.env) {

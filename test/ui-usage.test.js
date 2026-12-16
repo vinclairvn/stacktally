@@ -24,7 +24,7 @@ globalThis.localStorage = { getItem: () => null, setItem: noop };
 const { S } = await import('../ui/state.js');
 const { recommendation, vAI } = await import('../ui/views/ai.js');
 const { usageRows, railBlocks } = await import('../ui/lib/rail.js');
-const { consent, previewBody, lineBody, usagePost, usageAction, loadUsage, freshUsage, accountOptions, failed, errorKey } = await import('../ui/connections.js');
+const { consent, previewBody, lineBody, usagePost, usageAction, loadUsage, freshUsage, accountOptions, failed, errorKey, signinRows, signinBody } = await import('../ui/connections.js');
 const { poll, save, loadFromServer, api } = await import('../ui/lib/api.js');
 const { stopApp, shell, runMenu } = await import('../ui/shell.js');
 const { setLang } = await import('../ui/lib/i18n.js');
@@ -132,12 +132,33 @@ test('the AI page: one answer, then one list; an old number is grey, a service w
   S.db.usageObs[0].windows[0].resetsAt = time(-1);
   assert.match(listed()[1], /st-old.*class="bar ".*22%.*Past its reset/);
 });
+test('the sign-in window lists every account once, opens the row in progress and says what went wrong under it', () => {
+  S.db.accounts.push({ id: 'acct_c', platform: 'claude', handle: 'claude <one>', loginEmailId: 'em_c', providerId: 'prov_openai' }, { id: 'acct_off', platform: 'claude', handle: 'off', loginEmailId: 'em_work', status: 'closed' });
+  S.db.emails.push({ id: 'em_c', address: 'c@example.com' }); S._ix = null;
+  S.usage.tools.push({ adapter: 'claude-code', installed: true, writes: 'w', candidates: [] });
+  S.usage.sources = [{ id: 's', adapter: 'codex', accountId: 'acct_home', on: true, code: 'new' }];
+  const rows = signinRows();
+  assert.deepEqual(rows.map(r => [r.a.id, r.adapter, r.state]), [['acct_home', 'codex', 'ok'], ['acct_work', 'codex', 'go'], ['acct_c', 'claude-code', 'go']]);
+  const html = signinBody(rows);
+  assert.match(html, /home.*Connected.*data-go="acct_work".*claude &lt;one&gt;.*data-go="acct_c".*data-other="claude-code".*data-other="codex"/);
+  assert.doesNotMatch(html, /data-stop|sg-t/);
+  const busy = signinBody(rows, { wait: 'acct_c' });
+  assert.match(busy, /sg-r on.*c@example.com.*Claude page opened.*class="now".*data-stop/);
+  assert.equal(busy.match(/data-(go|other)="[^"]+" disabled/g).length, 3);
+  assert.match(signinBody(rows, { said: 'Wrong <x>', at: 'acct_work' }), /work@example.com.*role="alert">Wrong &lt;x&gt;.*c@example.com/);
+  S.usage.sources[0].code = 'logged_out'; S.db.accounts[1].loginEmailId = 'em_c'; S._ix = null;
+  assert.equal(signinRows().find(r => r.a.id === 'acct_home').state, 'go', 'a login that has ended is signed in again');
+  S.usage.tools[1].installed = false;
+  assert.match(signinBody(signinRows()), /Claude Code is not installed/);
+});
 test('Claude Code linked once: no Claude login is asked to type its number, and the page says why', () => {
   Object.assign(S.db.accounts[0], { platform: 'claude' });
   assert.match(vAI(), /Enter number/);
   S.usage.sources = [{ id: 'src_c', adapter: 'claude-code', accountId: 'acct_other', on: true, code: 'new' }, { id: 'src_x', adapter: 'codex', accountId: 'acct_home', on: true, code: 'new' }];
   assert.doesNotMatch(vAI(), /Enter number/);
-  assert.match(vAI(), /data-act="usage-signin".*Sign in to each Claude account once/);
+  S.usage.tools.push({ adapter: 'claude-code', installed: true, candidates: [] });
+  S.db.accounts[0].loginEmailId = 'em_work';
+  assert.match(vAI(), /data-act="usage-signin".*Sign in to each account once/);
 });
 test('a countdown is shown, the oldest number on a card sets its age, and accounts with one short name can be told apart', () => {
   S.db.usageObs.push({ id: 'uo_a', accountId: 'acct_home', observedAt: time(-20), windows: [win('week', 80, 48)], source: 'codex' });
@@ -183,6 +204,7 @@ test('no text key is written twice in a language file', () => {
 });
 test('escape account HTML, include other models and one question per reading, keep typed Update tied to the account', () => {
   S.db.accounts[1].handle = '<img onerror="bad">';
+  delete S.db.accounts[0].loginEmailId; // without an address there is nobody to sign in, so the number is typed
   read('home', [win('model:m60', 8)], 0.5); // well inside the 60 minutes after which it is old
   S.usage.unsure.push({ id: 'r1', adapter: 'codex', accountIds: ['acct_work', 'acct_home'], windows: [win('5h', 34)] });
   const html = vAI();
