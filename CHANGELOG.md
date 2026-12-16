@@ -38,6 +38,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - A bill added from a file or pasted text asks whether it is paid. An unpaid one is kept as an invoice and does not count as money spent, and the same invoice number is not recorded twice.
 - A reached AI limit stays reached until its reset, even when the reading is old.
 - On a phone the first-run setup no longer hides its steps behind the page.
+- The chat calls an account by the name the pages show. A number after the name ("#2") is left for two accounts of one name at the same provider. A plan you have cancelled is given to the chat with the day it ends, not a charge.
 - On Windows the page stacktally opens is connected at once. Before, Explorer dropped the pairing code from the link and the page said "Not connected". That page now explains in plain words how to get a connected one.
 
 ## [0.3.0] - 2026-12-14

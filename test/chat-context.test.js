@@ -47,3 +47,23 @@ test('the money line uses the same numbers as the month forecast', () => {
   const text = core.chatContext(db, NOW, 'en', translator('en'));
   assert.match(text, new RegExp('expected in total ' + f.total.toFixed(2).replace('.', '\\.') + ' USD'));
 });
+
+test('accounts of one name are numbered only when they are at the same provider', () => {
+  const db = workspace(), text = () => core.chatContext(db, NOW, 'en', translator('en'));
+  db.emails.push({ id: 'em_2', address: 'secret.person@other.example' });
+  db.accounts.push({ id: 'acct_2', providerId: 'prov_cf', platform: 'cloudflare', loginEmailId: 'em_1' });
+  assert.match(text(), /- secret\.person · ChatGPT Pro \| /);
+  assert.doesNotMatch(text(), /#\d/);
+  db.accounts.push({ id: 'acct_3', providerId: 'prov_openai', platform: 'chatgpt', loginEmailId: 'em_2' });
+  db.usageObs.push({ ...db.usageObs[0], id: 'uo_3', accountId: 'acct_3' });
+  assert.match(text(), /- secret\.person #1 · ChatGPT Pro \| /);
+  assert.match(text(), /- secret\.person #2 \| OpenAI/);
+});
+
+test('a plan that is being cancelled is said to end, not to be charged', () => {
+  const db = workspace();
+  db.subscriptions[0].status = 'canceling';
+  const line = core.chatContext(db, NOW, 'en', translator('en')).split('\n').find(l => / \| canceling \| /.test(l));
+  assert.match(line, /plan ends 2026-12-20/);
+  assert.doesNotMatch(line, /next /);
+});

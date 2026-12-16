@@ -1198,13 +1198,13 @@ var core = (function () {
       return l4 && label.indexOf(l4) < 0 ? (label + ' •' + l4).trim() : label;
     }
     function provider(id) { return clean(ix.providers[id] && ix.providers[id].name); }
-    // The name the app shows: the login before the @, else the handle; two the same get a number.
+    // The name the app shows: the login before the @, else the handle; two the same at one provider get a number.
     function base(a) {
       var em = ix.emails[a.loginEmailId], local = em ? String(em.address || '').split('@')[0] : '';
       return clean(local || a.handle || a.displayName) || '?';
     }
     function who(a, all) {
-      var same = all.filter(function (o) { return base(o) === base(a); });
+      var same = all.filter(function (o) { return o.providerId === a.providerId && base(o) === base(a); });
       return same.length > 1 ? base(a) + ' #' + (same.indexOf(a) + 1) : base(a);
     }
     function plan(s) { var w = planWho(db, s, ix); return w.account ? [who(w.account, db.accounts), clean(w.plan)].filter(Boolean).join(' · ') : clean(w.name); }
@@ -1223,7 +1223,7 @@ var core = (function () {
       .map(function (s) {
         var m = s.price || s.expectedRenewal;
         return [plan(s), provider(s.providerId), money(m) + (m && s.cycle ? ' / ' + s.cycle : ''), s.status === 'active' ? '' : s.status,
-          s.nextRenewalAt ? text('ctxNext', { date: day(parseT(s.nextRenewalAt)) }) : '', card(s.paymentMethodId)];
+          s.status === 'canceling' ? text('ctxKind_cancels') + ' ' + day(parseT(s.cancelsAt) || parseT(s.nextRenewalAt)) : s.nextRenewalAt ? text('ctxNext', { date: day(parseT(s.nextRenewalAt)) }) : '', card(s.paymentMethodId)];
       }));
     list('ctxDomains', db.domains.filter(function (d) { return ['closed', 'expired'].indexOf(d.status) < 0; }).map(function (d) {
       var sites = db.websites.filter(function (w) { return w.domainId === d.id && w.status !== 'closed'; }).map(function (w) { return clean(w.name); });
