@@ -368,8 +368,8 @@ var core = (function () {
     // the narrow symbol: "$" and not "US$" in Vietnamese; a runtime that does not know the option gets the default
     try { return (nfCache[key] = new Intl.NumberFormat(loc, Object.assign({ currencyDisplay: 'narrowSymbol' }, o))); } catch (e) { return (nfCache[key] = new Intl.NumberFormat(loc, o)); }
   }
-  // A currency code Intl rejects (not 3 letters): "<amount> <CODE>" instead of a thrown RangeError.
-  function unknownCurrencyText(n, cur, loc, digits) {
+  // Keep the currency code explicit, including codes Intl cannot format as currency.
+  function currencyCodeText(n, cur, loc, digits) {
     return numberFormat(loc, null, true, digits, digits).format(roundDecimal(n, digits)) + ' ' + String(cur);
   }
   function formatMoney(n, cur, o) {
@@ -378,9 +378,9 @@ var core = (function () {
     var loc = o.locale || 'en-US', digits = currencyDigits(cur), a = Math.abs(n), u = o.units || UNITS_EN;
     var min = o.min != null ? o.min : (digits === 0 ? 1e6 : 1e4);
     var div = !o.compact || a < min ? 1 : a >= 1e9 ? 1e9 : a >= 1e6 ? 1e6 : 1e3;
-    if (div === 1) { var f = o.bare ? 0 : digits; try { return numberFormat(loc, cur, o.bare, f, f).format(roundDecimal(n, f)); } catch (e) { return unknownCurrencyText(n, cur, loc, digits); } }
+    if (div === 1) { var f = o.bare ? 0 : digits; try { return numberFormat(loc, cur, o.bare, f, f).format(roundDecimal(n, f)); } catch (e) { return currencyCodeText(n, cur, loc, digits); } }
     var places = div === 1e9 ? 2 : 1;
-    var parts; try { parts = numberFormat(loc, cur, o.bare, 0, places).formatToParts(roundDecimal(n / div, places)); } catch (e) { return unknownCurrencyText(n, cur, loc, digits); }
+    var parts; try { parts = numberFormat(loc, cur, o.bare, 0, places).formatToParts(roundDecimal(n / div, places)); } catch (e) { return currencyCodeText(n, cur, loc, digits); }
     var at = -1;
     parts.forEach(function (p, i) { if (p.type === 'integer' || p.type === 'group' || p.type === 'decimal' || p.type === 'fraction') at = i; });
     return parts.map(function (p, i) { return p.value + (i === at ? (div === 1e9 ? u.b : div === 1e6 ? u.m : u.k) : ''); }).join('');
@@ -964,6 +964,7 @@ var core = (function () {
   // Money actually paid: bank transactions, plus provider invoices marked paid that no transaction covers yet
   // (counted with fromInvoice=true so the UI can say "no statement line yet").
   var KIND_CAT = { ai: 'ai', registrar: 'domain', hosting: 'hosting', saas: 'saas', email: 'email', social: 'social' };
+  function invoiceNumber(r) { return String(r.number ?? r.invoiceNo ?? r.invoiceNumber ?? '').trim(); }
   // Each item also carries what the ledger filters on: provider, category, scope, domain, website, projects.
   // paymentMethodId falls back to the plan's card (pmFromPlan=true) so card totals include invoices without a bank line.
   function paidItems(db) {
@@ -983,20 +984,61 @@ var core = (function () {
       return p;
     }
     function hasCharge(t) {
-      return t?.type === 'charge' || (t?.type === 'refund' && ix.transactions[t.refundOf]?.type === 'charge');
+      return t?.type === 'charge' || (t?.type === 'refund' && t.refundOf && ix.transactions[t.refundOf]?.type === 'charge');
     }
+    function issuer(r) {
+      return r.providerId || ix.subscriptions[r.subscriptionId]?.providerId || ix.domains[r.domainId]?.registrarId;
+    }
+    var keys = new Map(), byNumber = new Map(), byTxn = new Map();
+    db.invoices.forEach(function (iv) {
+      var number = invoiceNumber(iv);
+      var key = number && issuer(iv) ? JSON.stringify([issuer(iv), number]) : iv;
+      keys.set(iv, key);
+      var linked = iv.transactionId && ix.transactions[iv.transactionId];
+      if (hasCharge(linked)) covered.add(key);
+      if (linked?.type === 'refund') refunds.add(key);
+      if (number && issuer(iv)) {
+        if (!byNumber.has(number)) byNumber.set(number, new Map());
+        byNumber.get(number).set(key, iv);
+      }
+      if (iv.transactionId) byTxn.set(iv.transactionId, iv);
+    });
+    function numberedInvoice(t) {
+      var candidates = byNumber.get(String(t.invoiceNo ?? t.invoiceNumber ?? t.bankRef ?? '').trim());
+      if (!candidates || t.type !== 'charge') return;
+      var merchant = String(t.merchant || '').trim().toLowerCase();
+      var matches = Array.from(candidates.values()).filter(function (iv) {
+        if (issuer(t)) return issuer(t) === issuer(iv);
+        var name = ix.providers[issuer(iv)]?.name;
+        return merchant && name && merchant === name.trim().toLowerCase();
+      });
+      if (matches.length === 1) return matches[0];
+    }
+    var txnInvoice = new Map();
     db.transactions.forEach(function (t) {
-      if (t.invoiceId && hasCharge(t)) covered.add(t.invoiceId);
-      if (t.invoiceId && t.type === 'refund') refunds.add(t.invoiceId);
+      var iv = (t.invoiceId && ix.invoices[t.invoiceId]) || byTxn.get(t.id) || numberedInvoice(t);
+      if (iv) {
+        txnInvoice.set(t, iv);
+        if (hasCharge(t)) covered.add(keys.get(iv));
+        if (t.type === 'refund') {
+          refunds.add(keys.get(iv));
+          if (hasCharge(t) && !byTxn.has(t.refundOf)) byTxn.set(t.refundOf, iv);
+        }
+      }
+    });
+    db.transactions.forEach(function (t) {
+      var charge = t.type === 'refund' && t.refundOf && ix.transactions[t.refundOf];
+      var iv = txnInvoice.get(t) || byTxn.get(t.id) || (charge && (txnInvoice.get(charge) || byTxn.get(charge.id)));
       var v = txnAmountTo(db, t, cur);
-      out.push(enrich({ at: txnTime(t), amount: v.amount == null ? null : (t.type === 'refund' ? -v.amount : v.amount), estimated: v.estimated, subscriptionId: t.subscriptionId || null, scope: t.scope || null, paymentMethodId: t.paymentMethodId || null, src: t, fromInvoice: false, recon: t.recon || null },
-        t.providerId, t.domainId, t.original, t.merchant));
+      out.push(enrich({ at: txnTime(t), amount: v.amount == null ? null : (t.type === 'refund' ? -v.amount : v.amount), estimated: v.estimated, subscriptionId: t.subscriptionId || charge?.subscriptionId || iv?.subscriptionId || null, scope: t.scope || null, paymentMethodId: t.paymentMethodId || null, src: t, fromInvoice: false, recon: t.recon || null },
+        issuer(t) || (charge && issuer(charge)) || iv?.providerId, t.domainId || charge?.domainId || iv?.domainId, t.original, t.merchant));
     });
     db.invoices.forEach(function (iv) {
-      var linked = iv.transactionId && ix.transactions[iv.transactionId];
-      if (covered.has(iv.id) || hasCharge(linked)) return;
+      var key = keys.get(iv);
+      if (covered.has(key)) return;
       // A refunded invoice supplies the original payment only when a refund is in the ledger.
-      if (iv.status !== 'paid' && !(iv.status === 'refunded' && (refunds.has(iv.id) || linked?.type === 'refund'))) return;
+      if (iv.status !== 'paid' && !(iv.status === 'refunded' && refunds.has(key))) return;
+      covered.add(key);
       var at = parseT(iv.date), v = convert(db, iv.total, at, cur), s = iv.subscriptionId && ix.subscriptions[iv.subscriptionId];
       out.push(enrich({ at: at, amount: v.amount, estimated: v.estimated, subscriptionId: iv.subscriptionId || null, scope: null, paymentMethodId: iv.paymentMethodId || null, src: iv, fromInvoice: true, recon: null },
         iv.providerId, iv.domainId, iv.total, (s && s.name ? s.name : '') + (iv.plan && (!s || iv.plan !== s.name) ? (s ? ' · ' : '') + iv.plan : '')));
@@ -1006,6 +1048,79 @@ var core = (function () {
   // paid items in [from, to), newest first
   function ledger(db, fromMs, toMs) {
     return paidItems(db).filter(function (p) { return p.at != null && (fromMs == null || p.at >= fromMs) && (toMs == null || p.at < toMs); }).sort(function (a, b) { return b.at - a.at; });
+  }
+  function currentMonth(nowMs) {
+    var local = vn(nowMs);
+    return monthRange(local.y, local.m);
+  }
+  function aiSpend(db, fromMs, toMs) {
+    var items = paidItems(db), providers = index(db).providers;
+    var suspects = new Set(duplicateSuspects(db, items).flat());
+    var totals = new Map(), groups = new Map(), invoiceOnly = 0, review = 0;
+    var report = { currency: reportCurrencyOf(db), amount: 0, estimated: false, unknown: 0 };
+    for (var p of items) {
+      if (p.category !== 'ai' || p.at == null || p.at < fromMs || p.at >= toMs) continue;
+      if (p.fromInvoice) invoiceOnly++;
+      if (suspects.has(p.src.id)) review++;
+      if (p.amount == null) report.unknown++;
+      else {
+        report.amount += p.amount;
+        report.estimated ||= p.estimated;
+      }
+      var m = p.original;
+      if (m?.amount == null && p.src.chargedVND != null) m = { currency: 'VND', amount: p.src.chargedVND };
+      if (!m) continue;
+      var currency = m.currency || report.currency, key = JSON.stringify([p.providerId, currency]);
+      if (!totals.has(currency)) totals.set(currency, { currency, paid: 0, refunded: 0, net: 0, count: 0 });
+      if (!groups.has(key)) groups.set(key, { providerId: p.providerId, name: providers[p.providerId]?.name || '', currency, net: 0, count: 0 });
+      var total = totals.get(currency), group = groups.get(key);
+      total.count++;
+      group.count++;
+      if (m.amount == null) continue;
+      var value = roundTo(m.amount, currency), refund = !p.fromInvoice && p.src.type === 'refund';
+      total[refund ? 'refunded' : 'paid'] += value;
+      group.net += refund ? -value : value;
+    }
+    for (var row of totals.values()) {
+      row.paid = roundTo(row.paid, row.currency);
+      row.refunded = roundTo(row.refunded, row.currency);
+      row.net = roundTo(row.paid - row.refunded, row.currency);
+    }
+    for (var row of groups.values()) row.net = roundTo(row.net, row.currency);
+    report.amount = roundTo(report.amount, report.currency);
+    return { from: fromMs, to: toMs, totals: Array.from(totals.values()), byProvider: Array.from(groups.values()), report, invoiceOnly, review };
+  }
+  // `text(key, params)` gives the sentence in the reader's language: the user reviews exactly what is sent.
+  function aiSpendText(summary, lang, text) {
+    var locale = lang === 'vi' ? 'vi-VN' : 'en-US';
+    function amount(n, currency) {
+      return currencyCodeText(n, currency, locale, currencyDigits(currency));
+    }
+    function name(value) {
+      var cleaned = String(value || '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')
+        .replace(/\S*@\S*|https?:\/\/\S+|\b(?:prov|proj|em|acct|pm|sub|txn|inv|dom|web|host|uo|ev|au)_[\w-]+\b|(?:\d[ -]?){4,}/gi, ' ')
+        .replace(/\s+/g, ' ').trim();
+      return JSON.stringify(Array.from(cleaned).slice(0, 60).join(''));
+    }
+    function day(ms) { var d = vn(ms); return lang === 'vi' ? d.d + '/' + d.m + '/' + d.y : d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0'); }
+    var lines = [text('aiPeriod', { from: day(summary.from), to: day(summary.to - 1) })];
+    if (!summary.totals.length) lines.push(text('aiNothing'));
+    for (var t of summary.totals) lines.push(text(t.refunded ? 'aiPaidBack' : 'aiPaid', { paid: amount(t.paid, t.currency), back: amount(t.refunded, t.currency), net: amount(t.net, t.currency), n: t.count }));
+    var shown = new Map(), others = new Map();
+    for (var p of summary.byProvider) {
+      if (shown.has(p.providerId) || shown.size < 20) {
+        if (!shown.has(p.providerId)) shown.set(p.providerId, { name: name(p.name), net: [] });
+        shown.get(p.providerId).net.push(amount(p.net, p.currency));
+      } else others.set(p.currency, (others.get(p.currency) || 0) + p.net);
+    }
+    for (var row of shown.values()) lines.push('- ' + row.name + ': ' + row.net.join(' + '));
+    for (var [currency, net] of others) lines.push('- ' + text('aiOthers') + ': ' + amount(net, currency));
+    var r = summary.report;
+    if (summary.totals.some(x => x.currency !== r.currency)) lines.push(text(r.estimated ? 'aiAbout' : 'aiReport', { amount: amount(r.amount, r.currency) }));
+    if (summary.invoiceOnly) lines.push(text('aiInvoiceOnly', { n: summary.invoiceOnly }));
+    if (r.unknown) lines.push(text('aiUnknown', { n: r.unknown }));
+    if (summary.review) lines.push(text('aiReview', { n: summary.review }));
+    return lines.join('\n');
   }
   function includePaid(total, item) {
     if (item.amount == null) {
@@ -1383,13 +1498,35 @@ var core = (function () {
       return Object.keys(op.set || {}).concat(op.unset || []).every(function (k) { return same(a[k], b[k]); });
     });
   }
-  function duplicateSuspects(db) {
+  function duplicateSuspects(db, items = paidItems(db)) {
     var out = [], tx = db.transactions.filter(function (t) { return t.type === 'charge'; });
+    // Records that name two different domains or plans are two purchases, however alike the amounts are.
+    function apart(a, b) { return ['domainId', 'subscriptionId'].some(k => a[k] && b[k] && a[k] !== b[k]); }
     for (var i = 0; i < tx.length; i++) for (var j = i + 1; j < tx.length; j++) {
       var a = tx[i], b = tx[j];
-      if (a.paymentMethodId && a.paymentMethodId === b.paymentMethodId && a.chargedVND != null && a.chargedVND === b.chargedVND &&
-          norm(a.merchant) === norm(b.merchant) && Math.abs(txnTime(a) - txnTime(b)) <= DAY) out.push([a.id, b.id]);
+      if (apart(a, b)) continue;
+      var sameCard = a.paymentMethodId && a.paymentMethodId === b.paymentMethodId;
+      var bankAmount = sameCard && a.chargedVND != null && a.chargedVND === b.chargedVND;
+      var original = (!a.providerId || !b.providerId || a.providerId === b.providerId) &&
+        (!a.paymentMethodId || !b.paymentMethodId || sameCard) && norm(a.merchant) &&
+        a.original?.amount != null && a.original.amount === b.original?.amount && a.original.currency === b.original.currency;
+      if ((bankAmount || original) && norm(a.merchant) === norm(b.merchant) && txnTime(a) != null && txnTime(b) != null &&
+          Math.abs(txnTime(a) - txnTime(b)) <= DAY) out.push([a.id, b.id]);
     }
+    var candidates = items.filter(p => p.src.type === 'charge'), providers = index(db).providers;
+    items.filter(p => p.fromInvoice).forEach(function (iv) {
+      candidates.forEach(function (p) {
+        if (apart(p.src, iv.src) || p.at == null || iv.at == null || Math.abs(iv.at - p.at) > DAY || iv.original?.amount == null ||
+            iv.original.amount !== p.original?.amount || iv.original.currency !== p.original.currency) return;
+        if (iv.providerId && p.providerId && iv.providerId !== p.providerId) return;
+        if (p.fromInvoice && invoiceNumber(p.src) && invoiceNumber(iv.src) && invoiceNumber(p.src) !== invoiceNumber(iv.src)) return;
+        var merchant = norm(p.src.merchant);
+        if ((iv.providerId && iv.providerId === p.providerId) ||
+            (iv.paymentMethodId && iv.paymentMethodId === p.paymentMethodId) ||
+            (merchant && merchant === norm(providers[iv.providerId]?.name))) out.push([p.src.id, iv.src.id]);
+      });
+      candidates.push(iv);
+    });
     return out;
   }
 
@@ -2313,6 +2450,7 @@ var core = (function () {
     exampleReminder: exampleReminder, exportJson: exportJson, SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets, maskCardNumbers: maskCardNumbers,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
+    aiSpend, aiSpendText, currentMonth,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, canUndo: canUndo, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
     detectImportFormat: detectImportFormat, wallosToOps: wallosToOps, wallosBatches: wallosBatches, mergeOps: mergeOps,

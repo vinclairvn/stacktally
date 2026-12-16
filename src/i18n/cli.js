@@ -6,6 +6,16 @@
 import { core } from '../core/index.js';
 
 const en = {
+  aiPeriod: 'Paid for AI services from {from} to {to}:',
+  aiNothing: 'No payment is recorded in this period.',
+  aiPaid: 'Total {net} in {n} payment(s).',
+  aiPaidBack: 'Total {net}: {paid} paid, {back} refunded.',
+  aiOthers: 'other providers',
+  aiReport: 'All currencies together: {amount}.',
+  aiAbout: 'All currencies together: about {amount}, converted with a saved exchange rate.',
+  aiInvoiceOnly: 'Known from an invoice only, with no bank line yet: {n} payment(s).',
+  aiUnknown: 'Left out because the amount or the exchange rate is missing: {n} payment(s).',
+  aiReview: 'May be counted twice, the user has not checked yet: {n} payment(s).',
   help: `stacktally — Know what renews.
 
 Usage: stacktally [command] [--data <folder>] [--json]
@@ -414,6 +424,16 @@ Language: settings.lang in the data file, else STACKTALLY_LANG (en or vi), else 
 };
 
 const vi = {
+  aiPeriod: 'Tiền đã trả cho dịch vụ AI từ {from} đến {to}:',
+  aiNothing: 'Chưa ghi khoản trả nào trong thời gian này.',
+  aiPaid: 'Tổng {net}, gồm {n} khoản.',
+  aiPaidBack: 'Tổng {net}: đã trả {paid}, được hoàn lại {back}.',
+  aiOthers: 'nhà cung cấp khác',
+  aiReport: 'Cộng mọi loại tiền: {amount}.',
+  aiAbout: 'Cộng mọi loại tiền: khoảng {amount}, đổi theo tỷ giá đã lưu.',
+  aiInvoiceOnly: 'Mới có hóa đơn, chưa thấy ngân hàng trừ tiền: {n} khoản.',
+  aiUnknown: 'Chưa cộng vào vì thiếu số tiền hoặc tỷ giá: {n} khoản.',
+  aiReview: 'Có thể bị tính hai lần, người dùng chưa kiểm: {n} khoản.',
   help: `stacktally — Know what renews.
 
 Dùng:  stacktally [lệnh] [--data <thư mục>] [--json]
