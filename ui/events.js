@@ -6,7 +6,9 @@ import { csvAct, csvField } from './csvimport.js';
 import { editorOp, NEW_PROV, clearError, issueErrors, missingFields, missingProviderNames, newId, newProviders, readForm, showErrors } from './editor.js';
 import { calAct, calKey } from './lib/calendar.js';
 import { commit, decideOps, exportFile, icsFile, resolveConflicts, save, uiEvidence, undoable } from './lib/api.js';
-import { copyText, toast } from './lib/dom.js';
+import { keepLast4 } from './lib/cardface.js';
+import { networkLogo } from './lib/logos.js';
+import { ask, copyText, toast } from './lib/dom.js';
 import { fmtDate, now, reportCurrency, slug } from './lib/format.js';
 import { getLang, t, tn } from './lib/i18n.js';
 import { get, label, nextDateOf } from './lib/records.js';
@@ -75,7 +77,7 @@ $app.addEventListener('click', function (e) {
     S.modal = { c: 'subscriptions', preset: { name, providerId: have ? have.id : NEW_PROV, newProvName: name, newProvKind: x.cat === 'ai' ? 'ai' : 'other', category: x.cat, scope: 'personal', status: 'active', cycle: x.cycle, priceVaries: x.varies || null, groupId: a.dataset.g || null } }; render();
   }
   else if (act === 'new-obs') { S.modal = { c: 'usageObs', preset: { accountId: v || null, observedAt: core.isoVN(now()), resetWeekday: null } }; var last = v && core.latestObs(S.db, v); if (last) { S.modal.preset.resetWeekday = last.resetWeekday; S.modal.preset.resetTime = last.resetTime; } render(); }
-  else if (act === 'del') { var r = get(S.drawer.c, S.drawer.id); if (confirm(t('ev.confirm_delete', { name: label(S.drawer.c, r) }))) { commit([{ op: 'delete', c: S.drawer.c, id: S.drawer.id, note: t('ev.note_delete') }], t('ev.deleted')); S.drawer = null; render(); } }
+  else if (act === 'del') { var r = get(S.drawer.c, S.drawer.id); const dc = S.drawer.c, di = S.drawer.id; ask({ title: t('ev.confirm_delete', { name: label(dc, r) }), note: t('ev.delete_note'), yes: t('tb.delete'), danger: true }, () => { commit([{ op: 'delete', c: dc, id: di, note: t('ev.note_delete') }], t('ev.deleted')); S.drawer = null; render(); }); }
   else if (act === 'verify-all') { var vops = uiEvidence(); a.dataset.refs.split(',').forEach(function (ref) { var p2 = ref.split(':'), r3 = get(p2[0], p2.slice(1).join(':')), f3 = {}; Object.keys((r3 && r3._meta && r3._meta.fields) || {}).forEach(function (f) { if (r3._meta.fields[f].status !== 'verified') f3[f] = 'verified'; }); vops.push({ op: 'upsert', c: p2[0], id: p2.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: f3, ev: 'ev_ui_manual', note: t('ev.note_all_ok') }); }); commit(vops, tn('ev.marked', vops.length - (vops[0].c === 'evidence' ? 1 : 0))); }
   else if (act === 'verify') { var pr = a.dataset.ref.split(':'); var vr = get(pr[0], pr.slice(1).join(':')), vfs = {}; Object.keys((vr && vr._meta && vr._meta.fields) || {}).forEach(function (f) { if (vr._meta.fields[f].status !== 'verified') vfs[f] = 'verified'; });
     commit(uiEvidence().concat([{ op: 'upsert', c: pr[0], id: pr.slice(1).join(':'), set: {}, status: 'verified', fieldStatus: vfs, ev: 'ev_ui_manual', note: t('ev.note_ok') }]), t('ev.marked_one')); }
@@ -86,7 +88,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'showcanc') { S.showCanc = S.showCanc || {}; S.showCanc[v] = !S.showCanc[v]; render(); }
   else if (act === 'paid') { e.stopPropagation(); markPaid(a.dataset.s); }
   else if (act === 'match') { e.stopPropagation(); var tx = get('transactions', a.dataset.t), sb = get('subscriptions', a.dataset.s), mo = core.matchOps(S.db, tx.id, sb.id, { ev: 'ev_ui_manual', note: t('ev.note_match') }), adv = mo.advance ? fmtDate(mo.advance.to) : '';
-    if (confirm(mo.advance ? t('paid.confirm_match_adv', { txn: label('transactions', tx), plan: sb.name, date: adv }) : t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }))) undoable(mo.ops, mo.advance ? t('paid.matched_adv', { name: sb.name, date: adv }) : t('ev.matched')); }
+    ask({ title: mo.advance ? t('paid.confirm_match_adv', { txn: label('transactions', tx), plan: sb.name, date: adv }) : t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }), yes: t('ask.confirm') }, () => undoable(mo.ops, mo.advance ? t('paid.matched_adv', { name: sb.name, date: adv }) : t('ev.matched'))); }
   else if (act === 'sort') { var ts = tbState(a.dataset.t); if (ts.sort === a.dataset.k) { if (ts.dir > 0) ts.dir = -1; else { ts.sort = null; ts.dir = 1; } } else { ts.sort = a.dataset.k; ts.dir = 1; } tbSave(); render(); }
   else if (act === 'chip') { var tc = tbState(a.dataset.t); tc.chips[a.dataset.k] = !tc.chips[a.dataset.k]; tbSave(); render(); }
   else if (act === 'tbclear') { var tz = tbState(a.dataset.t); tz.chips = {}; (a.dataset.also || '').split(',').filter(Boolean).forEach(function (f) { tz[f] = ''; }); tbSave(); render(); }
@@ -97,11 +99,11 @@ $app.addEventListener('click', function (e) {
   else if (act === 'bulk') {
     var key = a.dataset.t, ids = pickedIds(key), cc = collOf(key), op = a.dataset.op; if (!ids.length) return;
     if (op === 'verify') { var bo = uiEvidence(); ids.forEach(function (id) { var r = get(cc, id), f = {}; Object.keys((r && r._meta && r._meta.fields) || {}).forEach(function (k) { if (r._meta.fields[k].status !== 'verified') f[k] = 'verified'; }); bo.push({ op: 'upsert', c: cc, id: id, set: {}, status: 'verified', fieldStatus: f, ev: 'ev_ui_manual', note: t('ev.note_ok_bulk') }); }); if (commit(bo, tn('ev.marked', ids.length))) { S.picked[key] = {}; render(); } }
-    else if (op === 'delete') { if (confirm(tn('ev.confirm_delete_n', ids.length))) { if (commit(ids.map(function (id) { return { op: 'delete', c: cc, id: id, note: t('ev.note_delete_bulk') }; }), tn('ev.deleted_n', ids.length))) { S.picked[key] = {}; render(); } } }
+    else if (op === 'delete') ask({ title: tn('ev.confirm_delete_n', ids.length), note: t('ev.delete_note'), yes: t('tb.delete'), danger: true }, () => { if (commit(ids.map(function (id) { return { op: 'delete', c: cc, id: id, note: t('ev.note_delete_bulk') }; }), tn('ev.deleted_n', ids.length))) { S.picked[key] = {}; render(); } });
     else if (op === 'keep' || op === 'drop') { var dops = uiEvidence(), nd = 0; ids.forEach(function (id) { var r = get(cc, id), tn = nextDateOf(cc, r); if (tn != null) { dops.push(decideOps(cc, id, op, core.dayKey(tn))); nd++; } }); if (nd && commit(dops, tn(op === 'keep' ? 'ev.kept_n' : 'ev.dropped_n', nd))) { S.picked[key] = {}; render(); } }
   }
   else if (act === 'decide') { e.stopPropagation(); var pd = a.dataset.ref.split(':'); commit(uiEvidence().concat([decideOps(pd[0], pd.slice(1).join(':'), v, a.dataset.for)]), t(v === 'keep' ? 'ev.dec_keep' : v === 'drop' ? 'ev.dec_drop' : 'ev.dec_none')); }
-  else if (act === 'turned-off') { e.stopPropagation(); var po = a.dataset.ref.split(':'), ro = get(po[0], po.slice(1).join(':')); if (confirm(t('ev.confirm_off', { name: ro.name }))) { var so = po[0] === 'domains' ? { autoRenew: false } : { autoRenew: false, status: 'canceling', cancelsAt: ro.nextRenewalAt || null }; commit(uiEvidence().concat([{ op: 'upsert', c: po[0], id: ro.id, set: so, ev: 'ev_ui_manual', fieldStatus: { autoRenew: 'verified' }, note: t('ev.note_off') }]), t('ev.off_done')); } }
+  else if (act === 'turned-off') { e.stopPropagation(); var po = a.dataset.ref.split(':'), ro = get(po[0], po.slice(1).join(':')); ask({ title: t('ev.confirm_off', { name: ro.name }), yes: t('ask.confirm') }, () => { var so = po[0] === 'domains' ? { autoRenew: false } : { autoRenew: false, status: 'canceling', cancelsAt: ro.nextRenewalAt || null }; commit(uiEvidence().concat([{ op: 'upsert', c: po[0], id: ro.id, set: so, ev: 'ev_ui_manual', fieldStatus: { autoRenew: 'verified' }, note: t('ev.note_off') }]), t('ev.off_done')); }); }
   else if (act === 'rise-seen') { e.stopPropagation(); var ps = a.dataset.ref.split(':'), rr = core.priceRiseSeenOps(S.db, ps[0], ps.slice(1).join(':'), { nowMs: now(), ev: 'ev_ui_manual', note: t('watch.note_seen') }); if (rr.ok) undoable(rr.ops, t('watch.seen_done', { name: rr.rise.rec.name })); }
   else if (act === 'notsub') { e.stopPropagation(); var sx = core.recurringSuspects(S.db, now()).filter(function (x) { return x.key === v; })[0], no = core.notSubscriptionOps(S.db, v, { note: t('watch.note_notsub') }); if (no.length) undoable(no, t('watch.notsub_done', { name: sx ? sx.merchant : v })); }
   else if (act === 'suspect-add') { e.stopPropagation(); var sa = core.recurringSuspects(S.db, now()).filter(function (x) { return x.key === v; })[0]; if (sa) { S.modal = { c: 'subscriptions', preset: { name: sa.merchant, providerId: sa.providerId || NEW_PROV, newProvName: sa.merchant, status: 'active', cycle: sa.cycle, price: sa.money || { amount: sa.amount, currency: reportCurrency() }, paymentMethodId: sa.paymentMethodId, nextRenewalAt: core.dayKey(sa.next) } }; render(); } }
@@ -115,9 +117,9 @@ $app.addEventListener('click', function (e) {
   else if (act === 'chart-toggle') { localStorage.setItem('stacktally:chart', lsGet('stacktally:chart') === '0' ? '1' : '0'); render(); }
   else if (act === 'lfall') { S.lfAll[v] = !S.lfAll[v]; render(); }
   else if (act === 'proj-from-web') {
-    var ws = S.db.websites.filter(function (w) { return !w.projectId; }); if (!ws.length || !confirm(tn('ev.confirm_proj', ws.length))) return;
-    var pops = uiEvidence(); ws.forEach(function (w) { var pid = 'proj_' + slug(w.name); if (!get('projects', pid)) pops.push({ op: 'upsert', c: 'projects', id: pid, set: { name: w.name, kind: 'website', status: ['active', 'building', 'paused', 'closed'].indexOf(w.status) >= 0 ? w.status : 'active', scope: 'business' }, ev: 'ev_ui_manual', status: 'verified', note: t('ev.note_proj') }); pops.push({ op: 'upsert', c: 'websites', id: w.id, set: { projectId: pid }, ev: 'ev_ui_manual', note: t('ev.note_attach') }); if (w.domainId && !(get('domains', w.domainId) || {}).projectId) pops.push({ op: 'upsert', c: 'domains', id: w.domainId, set: { projectId: pid }, ev: 'ev_ui_manual', note: t('ev.note_attach_web') }); });
-    commit(pops, tn('ev.proj_made', ws.length));
+    var ws = S.db.websites.filter(function (w) { return !w.projectId; }); if (!ws.length) return;
+    ask({ title: tn('ev.confirm_proj', ws.length), yes: t('ask.confirm') }, () => { var pops = uiEvidence(); ws.forEach(function (w) { var pid = 'proj_' + slug(w.name); if (!get('projects', pid)) pops.push({ op: 'upsert', c: 'projects', id: pid, set: { name: w.name, kind: 'website', status: ['active', 'building', 'paused', 'closed'].indexOf(w.status) >= 0 ? w.status : 'active', scope: 'business' }, ev: 'ev_ui_manual', status: 'verified', note: t('ev.note_proj') }); pops.push({ op: 'upsert', c: 'websites', id: w.id, set: { projectId: pid }, ev: 'ev_ui_manual', note: t('ev.note_attach') }); if (w.domainId && !(get('domains', w.domainId) || {}).projectId) pops.push({ op: 'upsert', c: 'domains', id: w.domainId, set: { projectId: pid }, ev: 'ev_ui_manual', note: t('ev.note_attach_web') }); });
+    commit(pops, tn('ev.proj_made', ws.length)); });
   }
   else if (act === 'notif') { Notification.requestPermission().then(render); }
   else if (act === 'fx-add') { fxOpen(); render(); var fr = document.getElementById('fx-rate'); if (fr) fr.focus(); }
@@ -146,6 +148,7 @@ $app.addEventListener('submit', function (e) {
 });
 $app.addEventListener('input', function (e) {
   clearError(e.target);
+  if (e.target.dataset.last4 != null) keepLast4(e.target);
   if (csvField(e)) return;
   if (setupField(e)) return;
   if (fxField(e)) return;
@@ -161,6 +164,7 @@ $app.addEventListener('change', function (e) {
   if (setupField(e)) return;
   if (fxField(e)) return;
   var el = e.target;
+  if (el.name === 'network') { const face = el.form?.querySelector('[data-net]'); if (face) face.innerHTML = networkLogo(el.value); return; }
   if (el.dataset.newprov) { var nb = el.form && el.form.querySelector('[data-newprov-box="' + el.name + '"]'); if (nb) nb.style.display = el.value === NEW_PROV ? 'grid' : 'none'; return; }
   if (el.dataset.trialsel) { var tbx = el.form && el.form.querySelector('[data-trial-box]'); if (tbx) tbx.style.display = el.value === 'trial' ? '' : 'none'; return; }
   if (el.dataset.lsel) { var lf0 = lfState(); lf0[el.dataset.lsel] = el.value; localStorage.setItem('stacktally:lf', JSON.stringify(lf0)); S.picked.ledger = {}; render(); }

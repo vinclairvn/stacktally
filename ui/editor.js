@@ -1,5 +1,6 @@
 import { FIELDS, fieldOf, flabel, groupsOf, restOf } from './drawer.js';
 import { errText } from './lib/i18n.js';
+import { cardFace } from './lib/cardface.js';
 import { h, sectionHead } from './lib/dom.js';
 import { L, coll1, lcodes, t } from './lib/i18n.js';
 import { reportCurrency, slug } from './lib/format.js';
@@ -81,7 +82,10 @@ export function editor() {
   if (m.kind === 'conflict') return conflictModal(m);
   if (m.kind === 'csv') return ''; // the CSV import dialog is drawn by ui/csvimport.js
   var c = m.c, r = m.id ? get(c, m.id) : (m.preset || {});
-  var secs = groupsOf(c).map(function (g) { var fs = g[3].map(function (k) { return fieldOf(c, k); }).filter(function (f) { return f && !(f[1] === 'cgroup' && !tracking().custom.length) && fieldShown(c, f[0], r); }); return fs.length ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + '<div class="fg">' + fs.map(function (f) { return inputOf(c, f, r); }).join('') + '</div></div>' : ''; }).join('');
+  // a payment card is filled in on a picture of the card; the fields that are not printed on one follow below
+  var face = c === 'paymentMethods', onFace = face ? ['label', 'network', 'last4', 'expMonth', 'expYear'] : [];
+  var secs = face ? '<div class="pc-edit">' + cardFace(r, function (k) { return 'name="' + k + '"' + (isReq(c, k) ? ' aria-required="true"' : ''); }) + inputOf(c, fieldOf(c, 'network'), r) + '</div>' : '';
+  secs += groupsOf(c).map(function (g) { var fs = g[3].filter(function (k) { return onFace.indexOf(k) < 0; }).map(function (k) { return fieldOf(c, k); }).filter(function (f) { return f && !(f[1] === 'cgroup' && !tracking().custom.length) && fieldShown(c, f[0], r); }); return fs.length ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + '<div class="fg">' + fs.map(function (f) { return inputOf(c, f, r); }).join('') + '</div></div>' : ''; }).join('');
   var rest = restOf(c).filter(function (f) { return fieldShown(c, f[0], r); });
   if (rest.length) secs += '<details class="dsec"><summary>' + sectionHead('settings', t('dr.advanced'), null, '', null, null, 'data') + '</summary><div class="fg">' + rest.map(function (f) { return inputOf(c, f, r); }).join('') + '</div></details>';
   return '<div class="scrim modal-scrim" data-act="mclose"></div><form class="modal" id="edform"><div class="drawer-h"><h2>' + h(t(m.id ? 'ed.edit' : 'ed.add', { what: coll1(c) })) + '</h2><button type="button" class="x" data-act="mclose" aria-label="' + h(t('shell.close')) + '">×</button></div><div class="form">' + secs + '</div>' + (c === 'subscriptions' ? '<datalist id="tpl-names">' + templateNames(function (x) { return x.name || t(x.nameKey); }).map(function (n) { return '<option value="' + h(n) + '"></option>'; }).join('') + '</datalist>' : '') + '<div class="modal-f"><span class="muted" style="font-size:13px">' + (reqList(c).some(function (k) { return fieldOf(c, k); }) ? '<span class="req" aria-hidden="true">*</span> ' + t('ed.req_note') + ' ' : '') + t('ed.note') + '</span><span class="sp"></span><button type="button" class="btn ghost" data-act="mclose">' + t('ed.cancel') + '</button><button class="btn pri">' + t('shell.save') + '</button></div></form>';
@@ -95,7 +99,7 @@ export function readForm(form, c, old, partial = false) {
     else if (ty === 'money') { var a = fd.get(k + '.amount'); v = a === '' || a == null ? null : { amount: Number(a), currency: fd.get(k + '.currency') }; }
     else if (ty === 'bool') { v = fd.get(k); v = v === '' ? null : v === '1'; }
     else if (ty === 'check') { v = fd.get(k) === '1' ? true : null; }
-    else if (ty === 'number') { v = fd.get(k); v = v === '' ? null : Number(v); }
+    else if (ty === 'number') { v = fd.get(k); v = v === '' ? null : Number(v); if (k === 'expYear' && v && v < 100) v += 2000; }
     else if (ty === 'list') { v = String(fd.get(k) || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
     else if (ty === 'datetime') { v = fd.get(k); v = v ? v + ':00' + core.tzStr() : null; }
     else if (ty === 'enum' && c === 'usageObs' && k === 'resetWeekday') { v = fd.get(k); v = v === '' ? null : Number(v); }

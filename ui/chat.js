@@ -1,34 +1,17 @@
 import { loadUsage } from './connections.js';
 import { api, apiRequest, loadFromServer } from './lib/api.js';
 import { h, ic, openDialog } from './lib/dom.js';
-import { has, t } from './lib/i18n.js';
+import { t } from './lib/i18n.js';
 import { provTile } from './lib/logos.js';
-import { accountName, usageRows } from './lib/rail.js';
+import { accountName, chatBlocked, chatMessage as message, chatSource, usageRows } from './lib/rail.js';
 import { get } from './lib/records.js';
 import { S } from './state.js';
 
 // ---------- chat panel: one conversation per linked account, kept by the server; this tab holds its key ----------
+export { chatBlocked, chatSource };
 const KEY = 'stacktally:chats';
 const chats = new Map(); // source id -> conversation
 let panel = null; // the open dialog and the conversation it shows
-
-const CHAT_TOOLS = ['codex'];
-export function chatSource(accountId) {
-  return S.usage?.sources.find(s => s.accountId === accountId && s.on && CHAT_TOOLS.includes(s.adapter)) || null;
-}
-// Why Chat is not offered on this account: shown on the card, so nobody has to guess.
-export function chatBlocked(row) {
-  const source = S.usage?.sources.find(s => s.accountId === row.a.id);
-  if (source?.adapter === 'claude-code') return t('chat.no_claude');
-  if (!source || source.code === 'unlinked') return t('chat.no_link');
-  if (!source.on) return t('chat.no_paused');
-  if (['identity_changed', 'logged_out', 'not_subscription', 'not_installed', 'unsupported_version'].includes(source.code)) return message(source.code);
-  return row.u.state === 'limit' && !row.u.stale ? t('chat.no_quota') : '';
-}
-function message(code) {
-  const own = 'chat.error.' + code, shared = 'ai.error.' + code;
-  return t(has(own) ? own : has(shared) ? shared : 'chat.error.unavailable', { tool: 'Codex' });
-}
 
 function remember() {
   const kept = {};

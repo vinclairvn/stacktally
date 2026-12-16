@@ -2,24 +2,14 @@ import { arrange } from '../arrange.js';
 import { connections, questions, toolName } from '../connections.js';
 import { statusChip } from '../lib/chips.js';
 import { arrangeButton, blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
-import { d2, fmtDate, now, wdName } from '../lib/format.js';
 import { t as tr } from '../lib/i18n.js';
 import { logoImg, provTile } from '../lib/logos.js';
-import { ago, usageBar, usageRows, windowLabel } from '../lib/rail.js';
+import { accountActs, ago, kind, known, percent, refill, resetTime, tokensToday, usageBar, usageRows, windowLabel } from '../lib/rail.js';
 import { get } from '../lib/records.js';
 import { toolbar } from '../lib/table.js';
 import { S } from '../state.js';
 import { subsTable } from './subs.js';
 
-function resetTime(ms) {
-  const v = core.vn(ms);
-  return fmtDate(ms, false) + ' ' + d2(v.h) + ':' + d2(v.mi);
-}
-// Hours and minutes: the page is read at a glance, so nothing on it ticks.
-function timeLeft(ms) {
-  const m = Math.max(1, Math.ceil((ms - now()) / 60000));
-  return m < 60 ? tr('ai.in_m', { m }) : tr('ai.in_hm', { h: Math.floor(m / 60), m: m % 60 });
-}
 export function recommendation(rows) {
   const pick = rows.filter(r => r.state === 'ready' || r.state === 'low')
     .sort((x, y) => (x.state === y.state ? x.u.pct - y.u.pct : x.state === 'ready' ? -1 : 1))[0];
@@ -42,24 +32,6 @@ export function recommendation(rows) {
   return { title: tr(!readings.length ? 'ai.empty' : readings.every(r => r.u.stale || r.tight?.expected) ? 'ai.all_old' : 'ai.none') };
 }
 
-// The page speaks of what is left, never of what is used: one number per card.
-function refill(w) {
-  const at = Number(w?.resetsAt), left = at - now();
-  if (!at || left <= 0) return '';
-  const v = core.vn(at), week = /(^|:)week$/.test(w.key), sameDay = v.wd === core.vn(now()).wd && left > 864e5; // a week from today needs its date
-  const when = !week ? tr('ai.in_time', { cd: timeLeft(at) }) : sameDay || left > 7 * 864e5 ? resetTime(at) :
-    tr('ai.day', { day: wdName(v.wd).replace(/^Th\u1ee9/, 'th\u1ee9'), time: d2(v.h) + ':' + d2(v.mi) });
-  return '<span class="ai-refill" data-reset="' + at + '">' + h(w.key === 'week' ? tr('ai.refills', { when }) :
-    tr('ai.refills_w', { window: windowLabel(w.key).toLowerCase(), when })) + '</span>';
-}
-const percent = w => Number(Math.max(0, 100 - Number(w.value)).toFixed(2));
-// What a card can honestly say: a number that is current, a number that is old, or no number at all.
-// One window may be past its reset while another still holds: the one that holds is shown, as an old number.
-const known = r => r.tight?.value != null ? r.tight : r.u.windows.find(w => w.value != null);
-function kind(r) {
-  const past = !!r.tight?.expected || r.u.stale;
-  return !r.u.obs || (past && !known(r)) ? 'blank' : past ? 'old' : r.state;
-}
 const CARD_ORDER = ['ready', 'low', 'old', 'limit', 'unknown', 'blank'];
 function accountCard(r, pick, title, full) {
   const { a, u } = r, lead = r === pick, k = kind(r), blank = k === 'blank';
@@ -73,11 +45,11 @@ function accountCard(r, pick, title, full) {
     '<small>' + h(tr('ai.also', { window: windowLabel(x.key), pct: percent(x) })) + '</small>').join('');
   const level = blank ? '<button class="btn" data-act="new-obs" data-v="' + h(a.id) + '">' + ic('pen') + h(tr('ai.enter')) + '</button>' :
     '<div class="ai-level">' + (w?.value == null ? '' : '<div class="ai-left">' + h(tr('ai.remains')) + ' <b class="num">' + percent(w) + '%</b></div>' + usageBar(w)) +
-      refill(w) + others + '</div>';
+      refill(w) + others + tokensToday(a.id) + '</div>';
   // The oldest number on the card sets its age, and the source named beside that age is the one that gave this number.
   const oldest = [w, ...more].filter(Boolean).sort((x, y) => x.observedAt - y.observedAt)[0] || u;
   const label = tr(!oldest.source || oldest.source === 'manual' ? 'ai.typed' : 'ai.read_by', { tool: toolName(oldest.source), ago: ago(oldest.observedAt) });
-  const foot = blank ? '' : '<div class="foot"><small class="muted" title="' + h(label) + '">' + h(label) + '</small><button class="ib" data-act="new-obs" data-v="' + h(a.id) +
+  const foot = blank ? '' : '<div class="foot"><small class="muted" title="' + h(label) + '">' + h(label) + '</small>' + accountActs(r, 'new-obs') + '<button class="ib" data-act="new-obs" data-v="' + h(a.id) +
     '" title="' + h(tr('ai.enter')) + '" aria-label="' + h(tr('ai.enter')) + '">' + ic('pen') + '</button></div>';
   return '<article class="cl ai-card' + (lead ? ' lead' + (full ? ' full' : '') : '') + '" data-st="' + (k === 'limit' ? 'limited' : k) + '" aria-label="' + h(lead ? title : r.name) + '" data-open="accounts:' + h(a.id) + '">' +
     '<div class="top-row">' + chip + '</div><div class="who">' + logo + '<div><a class="em" href="#/ai" data-open="accounts:' + h(a.id) + '" title="' + h(r.name) + '">' + h(r.name) + '</a>' +

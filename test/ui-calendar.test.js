@@ -57,16 +57,16 @@ test('date groups: the group totals add up to the total of the block (the overdu
   }
 });
 
-test('Today lists the charges under date subheads with a count and a total; each group is in the HTML once', () => {
+test('Today lists the charges by week: the name and the count once, in the margin; the total and each week in the strip', () => {
   load(mk(GROUPED)); S.upDays = 30;
   const html = at(() => vToday());
-  const heads = [...html.matchAll(/<tr class="dg dg-(\w+)">.*?<span class="dg-n">([^<]+)<\/span><span class="dg-v num">([^<]*)<\/span>/g)].map((m) => [m[1], m[2], m[3]]);
-  assert.deepEqual(heads.map((h) => h[0]), ['overdue', 'week', 'next_week', 'month']);
-  assert.deepEqual(heads.map((h) => h[1]), ['1 charge', '2 charges', '2 charges', '1 charge']);
-  assert.deepEqual(heads.map((h) => h[2]), ['$5.00', '$30.00', '$120.00', '$160.00']);
-  assert.match(html, /Total for the next 30 days<\/b>.*?\$310\.00/s, '30 + 120 + 160');
-  assert.match(html, />This week</); assert.match(html, />Later this month</);
-  setLang('vi'); assert.match(at(() => vToday()), /Tuần này[\s\S]*Tuần sau[\s\S]*Cuối tháng này/); setLang('en');
+  const heads = [...html.matchAll(/<th scope="rowgroup" rowspan="(\d+)">([^<]+)<small>([^<]+)<\/small>/g)].map((m) => [m[2], m[1], m[3]]);
+  assert.deepEqual(heads, [['Overdue', '1', '1 charge'], ['This week', '2', '2 charges'], ['Next week', '2', '2 charges'], ['Later this month', '1', '1 charge']]);
+  const strip = /<div class="upt">.*?<\/div><\/div>/s.exec(html)[0];
+  assert.deepEqual([...strip.matchAll(/<b class="[^"]*num">([^<]+)<\/b>/g)].map((m) => m[1]), ['$630.00', '$30.00', '$120.00', '$480.00'], 'the overdue charge is not in the total; what comes after next week is one sum (160 + 320)');
+  assert.match(strip, /Overdue/i, 'and the strip says so');
+  assert.equal((html.match(/data-act="paid"/g) || []).length, 1, 'only the overdue charge asks to be marked as paid');
+  setLang('vi'); assert.match(at(() => vToday()), /Tuần này[\s\S]*Tuần sau[\s\S]*Cuối tháng/); setLang('en');
 });
 
 // ---------- the month grid ----------

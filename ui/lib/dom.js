@@ -83,6 +83,14 @@ export function openDialog(trigger, cls) {
   });
   return dialog;
 }
+// One question in the app's own dialog. A delete is red and names what goes; the safe button comes first and has the focus.
+export function ask({ title, note, yes, danger }, done) {
+  const dialog = openDialog(document.activeElement || document.body, 'ask-box');
+  dialog.innerHTML = '<form class="form"><h2 id="local-title">' + h(title) + '</h2>' + (note ? '<p>' + h(note) + '</p>' : '') +
+    '<div class="modal-f"><button type="button" class="btn" data-dismiss autofocus>' + h(t(danger ? 'ask.keep' : 'ed.cancel')) + '</button><button class="btn ' + (danger ? 'danger sure' : 'pri') + '">' + h(yes) + '</button></div></form>';
+  dialog.querySelector('form').onsubmit = e => { e.preventDefault(); dialog.close(); done(); };
+  dialog.showModal();
+}
 // Section header: icon tile + title + count pill (colour = meaning) + hairline + action. One anatomy on every page.
 var SC = { wallet: 'money', trend: 'money', ledger: 'money', subs: 'money', ai: 'g-ai', txns: 'money', cal: 'up', list: 'todo', alert: 'todo', search: 'todo', domains: 'g-domains', globe: 'g-domains', accounts: 'acct', cards: 'acct', projects: 'acct', refresh: 'claude', gauge: 'g-ai', check: 'save', doc: 'data', settings: 'data', folder: 'data', download: 'data', sun: 'data' };
 export function sectionHead(icon, title, count, tone, right, id, sc) {
@@ -94,7 +102,7 @@ export function shLink(href, text) { return '<a class="sh-a" href="' + h(href) +
 // ---------- layout helpers: one 3-column grid; every block spans 1, 2 or 3 columns ----------
 export function g3(inner, cls) { return '<div class="g3 ' + (cls || '') + '">' + inner + '</div>'; }
 export function blk(span, inner, cls, attrs) { return '<section class="blk s' + span + ' ' + (cls || '') + '"' + (attrs || '') + '>' + inner + '</section>'; }
-// Every page head carries the "Arrange page" button; in arrange mode a sticky bar sits above the head: Reset, "Done" (the page's only amber primary) and "Add block" (see ui/arrange.js).
+// Every page head carries the "Arrange page" button; in arrange mode a sticky bar sits above the head: Reset, "Done" (the page's only primary) and "Add block" (see ui/arrange.js).
 export function arrangeButton() {
   return S.db && S.arrange !== S.view ? '<button class="btn" data-act="arrange">' + ic('arrange') + t('arr.button') + '</button>' : '';
 }

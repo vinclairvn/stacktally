@@ -62,7 +62,7 @@ const choose = () => recommendation(usageRows(true));
 test('loading status updates the displayed number without a database revision', async () => {
   read('work', [win('week', 40)]);
   const live = [{ accountId: 'acct_work', observedAt: time(0), source: 'codex', windows: [win('week', 44)], allowed: true }];
-  const turns = { acct_work: { today: { turns: 1, unknown: 1 } } };
+  const turns = { acct_work: { today: { turns: 1, unknown: 1, tokens: { total: 0 } } } };
   stub(() => reply({ tools: [], sources: [], live, turns }));
   await loadUsage();
   assert.match(vAI(), /56%<\/b>/);
@@ -77,9 +77,7 @@ test('headline picks a current ready account by the tightest window, then low, w
   assert.equal(choose().title, 'Use work now');
   assert.match(choose().detail, /67% of the 5-hour/);
   const rail = railBlocks().find(b => b.id === 'aiquota').html;
-  assert.match(rail, /67% left/);
-  assert.match(rail, /5-hour/);
-  assert.match(rail, /Ready to use/);
+  assert.match(rail, /data-st="ready"[\s\S]*?work<\/b><b class="num">67%[\s\S]*?5-hour/);
   S.db.usageObs[0].windows[1].value = 83;
   S.db.usageObs[1].windows[0].value = 81;
   assert.equal(choose().title, 'Use home now');

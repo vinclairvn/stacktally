@@ -1,4 +1,5 @@
 import { commit } from './lib/api.js';
+import { cardFace } from './lib/cardface.js';
 import { h, ic } from './lib/dom.js';
 import { approx, fmtD, fmtDate, fmtGuide, fmtMoney, now, tplPrice, whenText } from './lib/format.js';
 import { L, getLang, locale, t, tn } from './lib/i18n.js';
@@ -134,25 +135,23 @@ function cards() {
   var d = S.setup, f = d.card;
   var list = d.cards.length ? d.cards.map(function (c) {
     var ex = c.expMonth && c.expYear ? ' · ' + t('fb.card_expires', { date: (c.expMonth < 10 ? '0' : '') + c.expMonth + '/' + c.expYear }) : '';
-    return '<div class="wz-card">' + ic('cards') + '<span>' + h(c.label + ex) + '</span><button type="button" class="ib" data-act="wz-rmcard" data-v="' + h(c.id) + '" data-fid="rc:' + h(c.id) + '" aria-label="' + h(t('wz.remove', { name: c.label })) + '" title="' + h(t('wz.remove', { name: c.label })) + '">×</button></div>';
-  }).join('') + (d.rows.length && d.cards.length === 1 ? '' : '') : '<p class="wz-none">' + h(t('wz.cards_none')) + '</p>';
+    return '<div class="wz-card" role="listitem">' + ic('cards') + '<span>' + h(c.label + ex) + '</span><button type="button" class="ib" data-act="wz-rmcard" data-v="' + h(c.id) + '" data-fid="rc:' + h(c.id) + '" aria-label="' + h(t('wz.remove', { name: c.label })) + '" title="' + h(t('wz.remove', { name: c.label })) + '">×</button></div>';
+  }).join('') : '';
   var nets = NETWORKS.map(function (n) { return '<button type="button" data-act="wz-net" data-v="' + n + '" data-fid="net:' + n + '" class="net' + (f.network === n ? ' on' : '') + '" aria-pressed="' + (f.network === n) + '">' + networkLogo(n) + '<span>' + h(L.net[n]) + '</span></button>'; }).join('');
   var assign = '';
-  if (d.cards.length && d.rows.length) assign = '<div class="wz-box"><h3>' + ic('subs') + h(t('wz.assign')) + '</h3>' + d.rows.filter(function (r) { return String(r.name || '').trim(); }).map(function (r) {
+  if (d.cards.length && d.rows.length) assign = '<div class="wz-part"><h3>' + ic('subs') + h(t('wz.assign')) + '</h3>' + d.rows.filter(function (r) { return String(r.name || '').trim(); }).map(function (r) {
     return '<label class="wz-as"><span>' + h(r.name) + '</span><select data-wz="assign" data-k="' + h(r.key) + '" data-fid="as:' + h(r.key) + '"><option value="">' + h(t('wz.no_card')) + '</option>' + d.cards.map(function (c) { return '<option value="' + h(c.id) + '"' + (r.cardId === c.id ? ' selected' : '') + '>' + h(c.label) + '</option>'; }).join('') + '</select></label>';
   }).join('') + (d.cards.length ? '<button type="button" class="linkbtn" data-act="wz-allcard" data-fid="allcard">' + h(t('wz.use_all', { card: d.cards[d.cards.length - 1].label })) + '</button>' : '') + '</div>';
   var days = REMIND_DAYS.map(function (x) { var on = d.days.indexOf(x) >= 0; return '<button type="button" class="wz-day' + (on ? ' on' : '') + '" data-act="wz-day" data-v="' + x + '" data-fid="day:' + x + '" aria-pressed="' + on + '">' + (on ? ic('check') : '') + h(tn('today.days', x)) + '</button>'; }).join('');
-  return '<h1 id="wz-h" tabindex="-1">' + h(t('wz.c_h')) + '</h1><p class="wz-sub">' + h(t('wz.c_sub')) + '</p><div class="wz-two"><div class="wz-colA">' +
-    '<div class="wz-box"><h3>' + ic('cards') + h(t('wz.cards')) + '</h3>' + list + '</div>' +
-    '<div class="wz-box"><h3>' + ic('plus') + h(t('wz.add_card')) + '</h3><div class="wz-cf">' +
-    '<label for="wz-c-label">' + h(t('wz.label')) + '</label><input id="wz-c-label" class="wide" data-wz="card" data-f="label" data-fid="cl" value="' + h(f.label) + '" maxlength="60" autocomplete="off">' +
-    '<span class="wz-cl" id="wz-c-net">' + h(t('wz.network')) + '</span><div class="netpick wide" role="group" aria-labelledby="wz-c-net">' + nets + '</div>' +
-    '<label for="wz-c-last4">' + h(t('wz.last4')) + '</label><input id="wz-c-last4" data-wz="card" data-f="last4" data-fid="c4" value="' + h(f.last4) + '" inputmode="numeric" autocomplete="off" placeholder="4242">' +
-    '<label for="wz-c-exp">' + h(t('wz.expiry')) + '</label><input id="wz-c-exp" data-wz="card" data-f="exp" data-fid="ce" value="' + h(f.exp) + '" autocomplete="off" placeholder="09/28"></div>' +
-    (d.err ? '<p class="wz-err" role="alert">' + h(d.err) + '</p>' : '') + '<button type="button" class="btn sm" data-act="wz-addcard" data-fid="addcard">' + ic('plus') + h(t('wz.add_card_btn')) + '</button></div>' +
-    '<p class="wz-note">' + ic('lock') + '<span>' + h(t('wz.card_note')) + '</span></p></div>' +
-    '<div class="wz-colB"><div class="wz-box"><h3>' + ic('bell') + h(t('wz.remind')) + '</h3><div class="wz-days" role="group" aria-label="' + h(t('wz.remind')) + '">' + days + '</div><small>' + h(t('wz.remind_d')) + '</small></div>' +
-    assign + '<div class="wz-box"><h3>' + ic('trend') + h(t('wz.budget')) + '</h3><label class="wz-bud"><span>' + h(S.setup.currency) + '</span><input id="wz-budget" type="number" min="0" step="any" data-wz="budget" data-fid="bud" inputmode="decimal" value="' + h(d.budget) + '" placeholder="' + h(t('wz.budget_ph', { amount: fmtMoney({ amount: budgetSample(S.setup.currency), currency: S.setup.currency }, { bare: true }) })) + '" aria-label="' + h(t('wz.budget')) + '" autocomplete="off"></label><small>' + h(t('wz.budget_d')) + '</small></div></div></div>';
+  var part = function (icon, title, sub, body) { return '<div class="wz-part"><h3>' + ic(icon) + h(title) + '</h3>' + (sub ? '<small>' + h(sub) + '</small>' : '') + body + '</div>'; };
+  return '<h1 id="wz-h" tabindex="-1">' + h(t('wz.c_h')) + '</h1><p class="wz-sub">' + h(t('wz.c_sub')) + '</p><div class="wz-sheet"><div class="wz-colA">' +
+    cardFace(f, function (k) { return 'data-wz="card" data-f="' + k + '" data-fid="c:' + k + '"'; }) +
+    '<div class="netpick" role="group" aria-label="' + h(t('wz.network')) + '">' + nets + '</div>' +
+    (d.err ? '<p class="wz-err" role="alert">' + h(d.err) + '</p>' : '') +
+    '<div class="wz-addc"><small>' + h(t('wz.card_note')) + '</small><button type="button" class="btn sm" data-act="wz-addcard" data-fid="addcard">' + ic('plus') + h(t(d.cards.length ? 'wz.add_another' : 'wz.add_card_btn')) + '</button></div>' +
+    (list ? '<div class="wz-cards" role="list" aria-label="' + h(t('wz.cards')) + '">' + list + '</div>' : '') + '</div>' +
+    '<div class="wz-colB">' + part('bell', t('wz.remind'), t('wz.remind_d'), '<div class="wz-days" role="group" aria-label="' + h(t('wz.remind')) + '">' + days + '</div>') + assign +
+    part('trend', t('wz.budget'), t('wz.budget_d'), '<label class="wz-bud"><input id="wz-budget" type="number" min="0" step="any" data-wz="budget" data-fid="bud" inputmode="decimal" value="' + h(d.budget) + '" placeholder="' + h(t('wz.budget_ph', { amount: fmtMoney({ amount: budgetSample(S.setup.currency), currency: S.setup.currency }, { bare: true }) })) + '" aria-label="' + h(t('wz.budget')) + '" autocomplete="off"><span>' + h(S.setup.currency) + '</span></label>') + '</div></div>';
 }
 var BODY = [null, null, basics, tracks, plans, cards];
 function sumText() {
@@ -170,9 +169,9 @@ export function wizard() {
     var cls = n === s ? ' on' : n < s || d.done[n] ? ' done' : ' up', can = n <= d.visited;
     return '<li><button type="button" class="wz-st' + cls + '" data-act="wz-go" data-v="' + n + '" data-fid="st:' + n + '"' + (can ? '' : ' disabled') + (n === s ? ' aria-current="step"' : '') + '><span class="wz-n">' + (cls === ' done' ? ic('check') : n) + '</span>' + ic(STEP_IC[n - 1]) + '<span>' + h(stepName(n)) + '</span></button></li>';
   }).join('') + '</ol>' + ill(STEP_ILL[s - 1]) + '</nav>';
-  var go = '<button type="button" class="btn go" data-act="wz-next" data-fid="next">' + h(t(last ? 'wz.finish' : 'wz.continue')) + ic(last ? 'check' : 'arrow') + '</button>';
+  var go = '<button type="button" class="btn pri" data-act="wz-next" data-fid="next">' + h(t(last ? 'wz.finish' : 'wz.continue')) + ic(last ? 'check' : 'arrow') + '</button>';
   return '<div class="scrim wz-scrim"></div><div class="wiz" role="dialog" aria-modal="true" aria-labelledby="wz-h"><div class="wz-body">' + rail + '<div class="wz-main">' + BODY[s]() + '</div></div>' +
-    '<div class="wz-foot"><div class="wz-sum" id="wz-sum" aria-live="polite">' + sumText() + '</div><div class="wz-prog"><span>' + h(t('wz.step_of', { n: s, total: STEPS })) + '</span><div class="bar" role="progressbar" aria-label="' + h(t('wz.progress')) + '" aria-valuetext="' + h(t('wz.step_of', { n: s, total: STEPS })) + '" aria-valuemin="1" aria-valuemax="' + STEPS + '" aria-valuenow="' + s + '"><i style="width:' + Math.round(s * 100 / STEPS) + '%"></i></div></div>' +
+    '<div class="wz-foot"><button type="button" class="btn" data-act="wz-go" data-v="' + (s - 1) + '" data-fid="back">' + h(t('wz.back')) + '</button><div class="wz-sum" id="wz-sum" aria-live="polite">' + sumText() + '</div><div class="wz-prog"><span>' + h(t('wz.step_of', { n: s, total: STEPS })) + '</span><div class="bar" role="progressbar" aria-label="' + h(t('wz.progress')) + '" aria-valuetext="' + h(t('wz.step_of', { n: s, total: STEPS })) + '" aria-valuemin="1" aria-valuemax="' + STEPS + '" aria-valuenow="' + s + '"><i style="width:' + Math.round(s * 100 / STEPS) + '%"></i></div></div>' +
     '<button type="button" class="linkbtn wz-skip" data-act="wz-skip" data-fid="skip">' + h(t('wz.skip')) + '</button>' + go + '</div></div>';
 }
 // ---------- finishing ----------

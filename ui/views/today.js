@@ -1,9 +1,9 @@
 import { arrange } from '../arrange.js';
 import { calendarBlock } from '../lib/calendar.js';
-import { dueChip, paidBtn, pmChip } from '../lib/chips.js';
+import { paidBtn, pmChip } from '../lib/chips.js';
 import { dateGroups } from '../lib/dategroups.js';
 import { blk, h, ic, kpi, lrow, okLine, pageHead, sectionHead, shLink } from '../lib/dom.js';
-import { approx, fmtDate, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
+import { approx, cap, dayDiff, fmtDate, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, wdName, whenText } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { savedFor } from '../lib/layout.js';
 import { logoOf, provTile } from '../lib/logos.js';
@@ -12,7 +12,6 @@ import { isEmptyWorkspace } from '../lib/setup.js';
 import { budgetName, counts, get, hintText, moneyOf, origCell, repCell, verifyGroups } from '../lib/records.js';
 import { utabs } from '../lib/table.js';
 import { todoGroups } from '../lib/todo.js';
-import { groupChip, groupDot, groupName, groupTone, groupsOn } from '../lib/tracking.js';
 import { L, S } from '../state.js';
 
 // ---------- Today: row 1 = upcoming charges (hero, 2) + AI quota (1); row 2 = 3 money tiles; row 3 = to-do (2) + savings (1) ----------
@@ -29,21 +28,18 @@ export function vToday() {
   var vq = c.vq, tasks = nTodo + (vq.length ? 1 : 0) + (c.unmatched ? 1 : 0);
   var lede = (tasks ? tn('today.lede_tasks', tasks) : tr('today.lede_none')) + ' · ' + (nx ? tr('today.lede_next', { when: whenText(nx.at) }) : tr('today.lede_no_charge', { n: S.upDays }));
   var html = pageHead(tr('nav.today'), h(lede), '<button class="btn pri" id="add-stack" data-act="csv-open">' + ic('plus') + tr('add.open') + '</button>'), blocks = [], chain = railBlocks();
-  // hero: the total coming out in the next 7/14/30 days, the split by card, then the charges under small date subheads (this week, next week, ...), one row per charge
+  // hero: the total coming out in the next 7/14/30 days and its weeks, then one row per charge; the name of the week stands in the left margin
   var tabs = utabs([7, 14, 30].map(function (d) { return { attrs: 'data-act="updays" data-v="' + d + '"', label: tn('today.days', d), on: S.upDays === d }; }), tr('today.upcoming'));
   var hero = sectionHead('cal', tr('today.upcoming'), null, '', tabs);
   var col = core.convertColumn(S.db, future.map(moneyOf), reportCurrency(), null);
-  if (future.length) hero += upcomingStrip(future, col);
-  var rows = over.concat(future), shown = S.upAll ? rows : rows.slice(0, LIMIT), allShown = S.upAll || rows.length <= LIMIT;
-  // The charges after the chosen window (muted, up to 8; ui/lib/rail.js drops the last ones until the hero is as tall as the column beside it) fill the hero's lower part with real data; the total sits at the bottom.
+  var rows = over.concat(future), shown = S.upAll ? rows : rows.slice(0, LIMIT), weeks = dateGroups(rows, t);
+  if (future.length) hero += upcomingStrip(weeks, col, over.length);
+  // The charges after the chosen window (muted, up to 8; ui/lib/rail.js drops the last ones until the hero is as tall as the column beside it) fill the hero's lower part with real data.
   var winEnd = t + S.upDays * core.DAY, later = core.renewals(S.db, t, t + 400 * core.DAY).filter(function (e) { return e.at >= winEnd && e.kind !== 'overdue' && e.kind !== 'cancels' && e.kind !== 'trial_ends' && !(e.money && e.money.amount === 0); }).slice(0, 8);
-  var lcol = core.convertColumn(S.db, later.map(moneyOf), reportCurrency(), null);
-  var COLS = '<colgroup><col><col style="width:92px"><col style="width:118px"><col style="width:102px"><col style="width:96px"><col style="width:100px"></colgroup>';
-  hero += '<div class="upt-body">' + (rows.length ? '<div class="tbl-wrap"><table class="t upt-t">' + COLS + '<thead><tr><th></th><th>' + tr('col.date') + '</th><th></th><th class="r">' + tr('col.price') + '</th><th>' + tr('col.card') + '</th><th></th></tr></thead><tbody>' +
-    dateGroups(rows, t).map(function (g) { var its = g.items.filter(function (e) { return shown.indexOf(e) >= 0; }); return its.length ? groupHead(g) + its.map(function (e) { var fi = future.indexOf(e); return renewalRow(e, fi >= 0 ? col.rows[fi] : null); }).join('') : ''; }).join('') +
-    (allShown ? '' : '<tr class="more"><td colspan="6"><button class="linkbtn" data-act="upall">' + tn('today.see_more', rows.length - LIMIT) + '</button></td></tr>') + '</tbody></table></div>' : okLine(tr('today.none_in', { n: S.upDays }))) +
-    (later.length ? '<div class="upt-later"><div class="upt-cap">' + tr('today.after_days', { d: S.upDays }) + '</div><div class="tbl-wrap"><table class="t upt-t later">' + COLS + '<tbody>' + later.map(function (e, i) { return renewalRow(e, lcol.rows[i], true); }).join('') + '</tbody></table></div></div>' : '') +
-    (future.length ? '<div class="tbl-wrap upt-ft"><table class="t upt-t">' + COLS + '<tfoot><tr><td colspan="2"><b>' + tr('today.col_total', { d: S.upDays }) + '</b>' + (over.length ? '<small>' + tr('today.over_note') + '</small>' : '') + '</td><td class="r" colspan="2"><b class="num">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtRep(col.total.amount) : tr('today.no_price_yet')) + '</b></td><td colspan="2">' + (S.upAll && rows.length > LIMIT ? '<button class="linkbtn" data-act="upall">' + tr('today.collapse') + '</button>' : '') + '</td></tr></tfoot></table></div>' : '') + '</div>';
+  var body = weeks.map(function (g) { return week(tr('dg.' + g.key), tn('dg.n', g.items.length), g.items.filter(function (e) { return shown.indexOf(e) >= 0; }), g.key === 'overdue' ? 'over' : ''); }).join('');
+  if (rows.length > LIMIT) body += '<tbody><tr><td class="more" colspan="5"><button class="linkbtn" data-act="upall">' + (S.upAll ? tr('today.collapse') : tn('today.see_more', rows.length - LIMIT)) + '</button></td></tr></tbody>';
+  if (later.length) body += week(tr('today.after_days', { d: S.upDays }), '', later, 'upt-later', true);
+  hero += (rows.length ? '' : okLine(tr('today.none_in', { n: S.upDays }))) + (body ? '<table class="upt-t"><colgroup><col style="width:104px"><col><col style="width:128px"><col style="width:96px"><col style="width:128px"></colgroup><thead><tr><td></td><th scope="col">' + tr('col.item') + '</th><th scope="col">' + tr('today.col_when') + '</th><th scope="col">' + tr('today.col_from') + '</th><th scope="col" class="r">' + tr('col.amount') + '</th></tr></thead>' + body + '</table>' : '');
   // row 2: three money tiles
   var bs = core.budgetStatus(S.db, p.y, p.m), bud = bs.length ? '<div class="budget">' + bs.map(function (b) { var pc = b.pct || 0; return '<div><div class="bl"><span>' + h(budgetName(b.budget)) + '</span><span class="num">' + (b.partial ? '<small>' + h(partialNote(b)) + '</small> ' : '') + h(approx({ partial: b.partial, unknown: b.unknown }) + fmtShort(b.used)) + ' / ' + (b.limit == null ? '—' : fmtShort(b.limit)) + '</span></div><div class="bar ' + (pc >= 100 ? 'red' : pc >= 80 ? 'amber' : 'green') + '"><i style="width:' + Math.min(100, pc) + '%"></i></div></div>'; }).join('') + '</div>' : '';
   var over100 = bs.some(function (b) { return (b.pct || 0) >= 100; });
@@ -104,40 +100,28 @@ export function vToday() {
   chain.slice(2).forEach(function (d) { if (d !== saveBlock) { d.hidden = true; blocks.push(d); } });
   return html + arrange('today', blocks);
 }
-// The strip under the hero title: the total (the biggest number on the page) and the share of each group (B7: a dot and a bar in the group's hue).
-function upcomingStrip(future, col) {
-  var by = {}, order = [];
-  future.forEach(function (e, i) {
-    var gid = e.sub ? core.groupOfPlan(e.sub) : 'domains', g = by[gid] || (by[gid] = { id: gid, amount: 0, n: 0 }); if (!g.n) order.push(gid);
-    g.n++; g.amount += col.rows[i].amount || 0;
-  });
-  var list = order.map(function (k) { return by[k]; }).sort(function (a, b) { return b.amount - a.amount; }), top = list.slice(0, 3), rest = list.slice(3), total = col.total.amount;
-  if (rest.length) top.push({ id: '*', amount: rest.reduce(function (s, g) { return s + g.amount; }, 0), n: rest.reduce(function (s, g) { return s + g.n; }, 0) });
-  var bars = top.map(function (g) {
-    var name = g.id === '*' ? tr('dg.more_groups') : groupName(g.id), share = total > 0 ? Math.round(g.amount / total * 100) : 0;
-    return '<div class="sp-r"><div class="sp-l"><span class="sp-n" title="' + h(name) + '">' + (g.id === '*' ? '' : groupDot(g.id)) + h(name) + ' <small>(' + g.n + ')</small></span><b class="num">' + h(total > 0 ? fmtShort(g.amount) : '—') + '</b></div>' + (total > 0 ? '<div class="bar gbar ' + (g.id === '*' ? '' : 'g-' + groupTone(g.id)) + '"><i style="width:' + share + '%"></i></div>' : '') + '</div>';
-  }).join('');
-  return '<div class="upt"><div class="upt-tot"><div class="upt-v num' + (col.rows.some(function (r) { return r.amount != null; }) ? '' : ' none') + '" title="' + h(fmtRep(total)) + '">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtShort(total) : tr('today.no_price_yet')) + '</div><div class="upt-s">' + tn('today.charges_in', future.length, { d: S.upDays }) + '</div></div><div class="upt-sp" aria-label="' + h(tr('dg.by_group')) + '">' + bars + '</div></div>';
+// The strip under the hero title: the total (the biggest number on the page), then what each week takes of it.
+function upcomingStrip(weeks, col, nOver) {
+  var sum = function (items) { var c = core.convertColumn(S.db, items.map(moneyOf), reportCurrency(), null); return c.rows.some(function (r) { return r.amount != null; }) ? fmtRep(c.total.amount) : tr('today.no_price_yet'); }; // the mark for a converted figure stands on the total only
+  var list = weeks.filter(function (g) { return g.key !== 'overdue'; }), cells = list.length > 3 ? list.slice(0, 2).concat({ key: 'later', items: list.slice(2).flatMap(function (g) { return g.items; }) }) : list;
+  return '<div class="upt"><div><span>' + h(tr('today.total_in', { d: S.upDays })) + '</span><b class="upt-v num">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtRep(col.total.amount) : tr('today.no_price_yet')) + '</b>' + (nOver ? '<small>' + h(tr('today.over_note')) + '</small>' : '') + '</div>' +
+    (cells.length > 1 ? cells.map(function (g) { return '<div><span>' + h(tr('dg.' + g.key)) + '</span><b class="num">' + h(sum(g.items)) + '</b></div>'; }).join('') : '') + '</div>';
 }
-// the subhead of one date group: its name, how many charges, their total in the report currency (the groups add up to the total at the foot)
-function groupHead(g) {
-  var c = core.convertColumn(S.db, g.items.map(moneyOf), reportCurrency(), null), has = c.rows.some(function (r) { return r.amount != null; });
-  return '<tr class="dg dg-' + g.key + '"><th colspan="6" scope="colgroup"><div class="dg-in"><span class="dg-t">' + h(tr('dg.' + g.key)) + '</span><span class="dg-n">' + tn('dg.n', g.items.length) + '</span><span class="dg-v num">' + (has ? h(approx(c.total) + fmtRep(c.total.amount)) : '') + '</span></div></th></tr>';
+// One week of the list: its name and how many charges it holds in the margin, its rows beside them.
+function week(name, count, items, cls, later) {
+  return items.length ? '<tbody class="' + cls + '">' + items.map(function (e, i) { return renewalRow(e, i ? '' : '<th scope="rowgroup" rowspan="' + items.length + '">' + h(name) + (count ? '<small>' + h(count) + '</small>' : '') + '</th>', later); }).join('') + '</tbody>' : '';
 }
-// the group chip of a charge, shown only when more than one group is on (with one group it says nothing)
-function gchip(e) { return groupsOn().length > 1 ? groupChip(e.sub ? core.groupOfPlan(e.sub) : 'domains') : ''; }
 // a domain-like name may break after a dot, never in the middle of a word
 function nameHtml(name) { return h(name).replace(/(\w)\.(?=\w)/g, '$1.<wbr>'); }
-function renewalRow(e, conv, later) {
-  var s = e.sub, d = e.domain, name = s ? s.name : d.name;
-  var what = e.kind === 'overdue' ? tr('today.r_overdue') : e.kind === 'domain_expires' ? tr('today.r_dom_expires') : e.kind === 'domain_autorenew' ? tr('today.r_dom_auto') : (s.cycle ? tr('today.r_renews_by', { cycle: s.cycle === 'term' ? tn('fmt.every_months', s.termMonths) : L.cycleadj[s.cycle] || s.cycle }) : tr('today.r_cycle_unknown'));
-  var unv = s && s._meta && s._meta.status !== 'verified' ? ' <span class="nowrap">· ' + h(tr('cl.not_verified')) + '</span>' : ''; // the chip stays on one line
-  var cv = conv || (e.money ? core.convertColumn(S.db, [moneyOf(e)], reportCurrency(), null).rows[0] : { noPrice: true });
-  // one price cell: what leaves in the report currency, with the billed amount under it when the currency differs
-  var price = !e.money ? '<span class="muted">' + (s && s.cycle === 'usage' ? L.cycle.usage : '—') + '</span>' : e.money.currency === reportCurrency() ? '<b>' + origCell(e.money, e.varies) + '</b>' :
-    cv.amount == null ? origCell(e.money, e.varies) + '<small class="wrap">' + repCell(cv) + '</small>' : repCell(cv) + '<small>' + origCell(e.money, e.varies) + '</small>';
-  return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '" class="' + (e.kind === 'overdue' ? 'over ' : '') + (later ? 'later' : '') + '"><td class="first"><div class="row" style="gap:10px;flex-wrap:nowrap">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm" title="' + h(name) + '">' + nameHtml(name) + '</span><small class="gsm">' + gchip(e) + '<span>' + h(what) + unv + '</span></small></div></div></td>' +
-    '<td class="nw"><span class="num" style="font-weight:800">' + fmtDate(e.at) + '</span></td><td>' + dueChip(e.at) + '</td><td class="r">' + price + '</td><td>' + pmChip(s ? s.paymentMethodId : d.paymentMethodId, true) + '</td><td class="pay">' + paidBtn(e, later) + '</td></tr>';
+// Four facts, one per column. The amount is what leaves in the report currency; the billed amount is in the title and in the detail panel.
+function renewalRow(e, margin, later) {
+  var s = e.sub, d = e.domain, name = s ? s.name : d.name, left = dayDiff(e.at), far = core.vn(e.at).y !== core.vn(now()).y;
+  var cv = e.money ? core.convertColumn(S.db, [moneyOf(e)], reportCurrency(), null).rows[0] : null;
+  var price = !e.money ? '<span class="muted">' + (s && s.cycle === 'usage' ? L.cycle.usage : h(tr('today.no_price_yet'))) + '</span>' : e.money.currency === reportCurrency() ? origCell(e.money, e.varies) :
+    cv.amount == null ? origCell(e.money, e.varies) + '<small>' + repCell(cv) + '</small>' : '<span title="' + h(fmtMoney(e.money)) + '">' + repCell(cv) + '</span>';
+  return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '">' + margin + '<td class="first"><div class="row">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm" title="' + h(name) + '">' + nameHtml(name) + '</span>' + (e.kind === 'domain_expires' ? '<small>' + h(tr('today.r_dom_expires')) + '</small>' : '') + '</div></div></td>' +
+    '<td class="when"><b class="num">' + h(far ? fmtDate(e.at) : wdName(core.vn(e.at).wd) + ' ' + fmtDate(e.at, false)) + '</b><small class="' + (left < 0 ? 'late' : left <= 3 ? 'soon' : '') + '">' + h(left < 0 ? whenText(e.at) : left < 2 ? cap(whenText(e.at)) : tn('today.left', left)) + '</small></td>' +
+    '<td class="card">' + pmChip(s ? s.paymentMethodId : d.paymentMethodId, true) + '</td><td class="r">' + price + paidBtn(e, later) + '</td></tr>';
 }
 // a hint that was dismissed stays hidden (settings.ui.hintsDismissed, a list of "kind:id")
 export function hintKey(x) { return x.kind + ':' + (x.sub || x.domain).id; }

@@ -2,7 +2,7 @@ import { arrange } from '../arrange.js';
 import { currencyList } from '../editor.js';
 import { render } from '../render.js';
 import { api, commit, csvSnapshot as saveSettingsSnapshot, loadFromServer, save, writeImport } from '../lib/api.js';
-import { blk, h, ic, lrow, okLine, pageHead, sectionHead, toast } from '../lib/dom.js';
+import { ask, blk, h, ic, lrow, okLine, pageHead, sectionHead, toast } from '../lib/dom.js';
 import { dayDiff, fmtD, fmtDT, fmtMoney, fmtRate, now, reportCurrency, slug } from '../lib/format.js';
 import { coll1, errText, getLang, locale, t as tr, tn } from '../lib/i18n.js';
 import { budgetName, riskRows } from '../lib/records.js';
@@ -464,8 +464,9 @@ export function trackAct(act, a) {
     d.custom.push({ id: id, name: name }); d.groups.push(id); S.trk = d;
   }
   else if (act === 'trk-del') {
-    var c = d.custom.find(function (x) { return x.id === v; }); if (!c || !confirm(tr('trk.confirm_remove', { name: c.name }))) return true;
-    d.custom = d.custom.filter(function (x) { return x.id !== v; }); d.groups = d.groups.filter(function (g) { return g !== v; }); S.trk = d;
+    var c = d.custom.find(function (x) { return x.id === v; }); if (!c) return true;
+    ask({ title: tr('trk.confirm_remove', { name: c.name }), note: tr('trk.remove_note'), yes: tr('trk.remove'), danger: true }, () => { d.custom = d.custom.filter(x => x.id !== v); d.groups = d.groups.filter(g => g !== v); S.trk = d; render(); });
+    return true;
   }
   else if (act === 'trk-save') {
     if (!S.trk) return true;

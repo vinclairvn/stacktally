@@ -125,7 +125,7 @@ export async function usageAction(action, button) {
     if (action === 'usage-refresh') {
       if (!S.usage) await loadUsage();
       if (S.usage) {
-        results = (await usagePost('refresh', {})).results;
+        results = (await usagePost('refresh', button.dataset.source ? { source: button.dataset.source } : {})).results;
       }
     } else if (action === 'usage-assign') {
       await usagePost('assign', { unsure: id, accountId: button.dataset.account, baseRev });

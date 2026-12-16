@@ -1,7 +1,7 @@
 import { dueChip, statusChip } from './chips.js';
 import { blk, h, ic, lrow, okLine, sectionHead, shLink } from './dom.js';
-import { countdown, fmtDate, fmtShort, now } from './format.js';
-import { t as tr } from './i18n.js';
+import { d2, fmtDate, fmtShort, now, wdName } from './format.js';
+import { has, locale, t as tr, tn } from './i18n.js';
 import { logoImg, logoOf, pmLogo, provTile } from './logos.js';
 import { cardExp, get } from './records.js';
 import { fitCount } from './layout.js';
@@ -15,7 +15,6 @@ export function ago(ms) {
   var m = Math.max(0, Math.round((now() - ms) / 60000));
   return m < 1 ? tr('aiq.ago_now') : m < 60 ? tr('aiq.ago_m', { n: m }) : m < 48 * 60 ? tr('aiq.ago_h', { n: Math.round(m / 60) }) : tr('aiq.ago_d', { n: Math.round(m / 1440) });
 }
-const ORDER = { ready: 0, low: 1, unknown: 2, limit: 3 };
 const PRODUCT = { claude: 'Claude', chatgpt: 'ChatGPT' };
 
 export function windowLabel(key) {
@@ -58,34 +57,81 @@ export function usageBar(w) {
   const pct = Number(Math.max(0, Math.min(100, 100 - (Number(w?.value) || 0))).toFixed(2));
   return '<div class="bar ' + tone(w?.state) + '"><i style="width:' + pct + '%"></i></div>';
 }
-function quotaRows() {
-  const by = new Map();
-  for (const r of usageRows()) {
-    const a = r.a, key = Object.hasOwn(PRODUCT, a.platform) ? 'platform:' + a.platform : a.providerId;
-    if (!by.has(key)) by.set(key, { prov: get('providers', a.providerId), platform: a.platform, rows: [] });
-    by.get(key).rows.push(r);
-  }
-  for (const g of by.values()) g.rows.sort((x, y) => ORDER[x.state] - ORDER[y.state] || (x.u.resetAt || 0) - (y.u.resetAt || 0));
-  return Array.from(by.values());
+export function resetTime(ms) {
+  const v = core.vn(ms);
+  return fmtDate(ms, false) + ' ' + d2(v.h) + ':' + d2(v.mi);
 }
+// Hours and minutes: the page is read at a glance, so nothing on it ticks.
+function timeLeft(ms) {
+  const m = Math.max(1, Math.ceil((ms - now()) / 60000));
+  return m < 60 ? tr('ai.in_m', { m }) : tr('ai.in_hm', { h: Math.floor(m / 60), m: m % 60 });
+}
+// "thứ Bảy, 09:00"; a week from today, or later, needs its date
+export function dayTime(at) {
+  const v = core.vn(at), left = at - now(), sameDay = v.wd === core.vn(now()).wd && left > 864e5;
+  return sameDay || left > 7 * 864e5 ? resetTime(at) : tr('ai.day', { day: wdName(v.wd).replace(/^Th\u1ee9/, 'th\u1ee9'), time: d2(v.h) + ':' + d2(v.mi) });
+}
+// The page speaks of what is left, never of what is used: one number per card.
+export function refill(w) {
+  const at = Number(w?.resetsAt), left = at - now();
+  if (!at || left <= 0) return '';
+  const when = /(^|:)week$/.test(w.key) ? dayTime(at) : tr('ai.in_time', { cd: timeLeft(at) });
+  return '<span class="ai-refill" data-reset="' + at + '">' + h(w.key === 'week' ? tr('ai.refills', { when }) :
+    tr('ai.refills_w', { window: windowLabel(w.key).toLowerCase(), when })) + '</span>';
+}
+export const percent = w => Number(Math.max(0, 100 - Number(w.value)).toFixed(2));
+// What a card can honestly say: a number that is current, a number that is old, or no number at all.
+// One window may be past its reset while another still holds: the one that holds is shown, as an old number.
+export const known = r => r.tight?.value != null ? r.tight : r.u.windows.find(w => w.value != null);
+export function kind(r) {
+  const past = !!r.tight?.expected || r.u.stale;
+  return !r.u.obs || (past && !known(r)) ? 'blank' : past ? 'old' : r.state;
+}
+const CHAT_TOOLS = ['codex'];
+export function chatSource(accountId) {
+  return S.usage?.sources.find(s => s.accountId === accountId && s.on && CHAT_TOOLS.includes(s.adapter)) || null;
+}
+// Why Chat is not offered on this account: shown on the card, so nobody has to guess.
+export function chatBlocked(row) {
+  const source = S.usage?.sources.find(s => s.accountId === row.a.id);
+  if (source?.adapter === 'claude-code') return tr('chat.no_claude');
+  if (!source || source.code === 'unlinked') return tr('chat.no_link');
+  if (!source.on) return tr('chat.no_paused');
+  if (['identity_changed', 'logged_out', 'not_subscription', 'not_installed', 'unsupported_version'].includes(source.code)) return chatMessage(source.code);
+  return row.u.state === 'limit' && !row.u.stale ? tr('chat.no_quota') : '';
+}
+export function chatMessage(code) {
+  const own = 'chat.error.' + code, shared = 'ai.error.' + code;
+  return tr(has(own) ? own : has(shared) ? shared : 'chat.error.unavailable', { tool: 'Codex' });
+}
+// The one thing to do with an account now: chat with it, or get its number up to date. Nothing when neither is possible.
+export function accountActs(r, skip) {
+  const k = kind(r), source = chatSource(r.a.id) || S.usage?.sources.find(s => s.accountId === r.a.id && s.on && s.code !== 'unlinked');
+  if (k === 'ready' || k === 'low') return chatSource(r.a.id) && !chatBlocked(r) ? '<button class="btn sm quiet" data-act="chat" data-v="' + h(r.a.id) + '">' + h(tr('chat.open')) + '</button>' : '';
+  if (k === 'limit') return '';
+  return source ? '<button class="btn sm quiet" data-act="usage-refresh" data-source="' + h(source.id) + '"' + (S.usageBusy ? ' disabled' : '') + '>' + h(tr('ai.refresh_one')) + '</button>' :
+    skip === 'new-obs' ? '' : '<button class="btn sm quiet" data-act="new-obs" data-v="' + h(r.a.id) + '">' + h(tr('ai.enter')) + '</button>';
+}
+// What the chats here have used today. Separate from the plan's quota: only Codex knows that one.
+export function tokensToday(accountId) {
+  const today = S.usage?.turns?.[accountId]?.today; if (!today?.turns) return '';
+  return '<small>' + h(tr('ai.tokens_today', { n: today.tokens.total.toLocaleString(locale()) }) + (today.unknown ? ' · ' + tn('ai.tokens_unknown', today.unknown) : '')) + '</small>';
+}
+// One account on Today answers one question: how much is left and when it fills up, when it works again, or how old the number is. An old number is grey, never green.
 function quotaRow(r) {
-  const { u, tight } = r, until = Number(tight?.resetsAt);
-  const meta = [tight && h(windowLabel(tight.key)),
-    until > now() ? tr('aiq.resets_in', { cd: '<span class="cd num" data-until="' + until + '">' + h(countdown(until)) + '</span>' }) : '',
-    u.observedAt != null && h(tr('aiq.ago_meta', { ago: ago(u.observedAt) }))].filter(Boolean).join(' · ');
-  return '<div class="aq-r" data-open="accounts:' + h(r.a.id) + '"><div class="aq-who"><b title="' + h(r.name) + '">' + h(r.name) + '</b>' +
-    (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div>' + r.chip +
-    '<div class="aq-l2">' + (tight?.value == null ? '' : usageBar(tight) + '<span class="num aq-pct">' + h(tr('aiq.left', { pct: Number(Math.max(0, 100 - tight.value).toFixed(2)) })) + '</span>') +
-    '<small class="aq-meta">' + meta + '</small></div></div>';
+  const k = kind(r), w = k === 'blank' ? null : k === 'old' ? known(r) : r.tight, a = r.a;
+  const back = k === 'limit' && Math.max(0, ...r.u.windows.filter(x => x.state === 'limit').map(x => x.resetsAt || 0));
+  const say = k === 'limit' ? (back > now() ? h(tr('ai.back_at', { when: dayTime(back) })) : h(tr('chat.no_quota'))) :
+    k === 'old' ? h(tr('ai.number_from', { ago: ago(w.observedAt) })) : k === 'blank' ? '' : (k === 'low' ? h(tr('ai.almost')) + '. ' : '') + refill(w);
+  return '<div class="aq-r" data-st="' + k + '" data-open="accounts:' + h(a.id) + '">' + (a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform)) +
+    '<div class="aq-m"><div class="aq-t"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b>' + (w?.value == null ? '<span>' + h(tr('ai.no_number')) + '</span>' : '<b class="num">' + percent(w) + '%</b>') + '</div>' +
+    (w?.value == null ? '' : usageBar(k === 'old' ? { value: w.value } : w)) + '<div class="aq-f"><small>' + say + '</small>' + accountActs(r) + '</div></div></div>';
 }
+const ROW_ORDER = ['ready', 'low', 'old', 'limit', 'unknown', 'blank'];
 function quotaBlock() {
-  var groups = quotaRows(); if (!groups.length) return null;
-  var n = groups.reduce(function (s, g) { return s + g.rows.length; }, 0), ready = groups.reduce(function (s, g) { return s + g.rows.filter(function (r) { return r.state === 'ready'; }).length; }, 0);
-  var body = groups.map(function (g) {
-    var name = PRODUCT[g.platform] || (g.prov ? g.prov.name.replace(' API Platform', '') : '?');
-    return '<div class="aq-g"><div class="aq-p">' + (g.platform === 'claude' ? logoImg('claude') : provTile(g.prov ? g.prov.id : null, g.platform)) + '<b>' + h(name) + '</b></div>' + g.rows.map(quotaRow).join('') + '</div>';
-  }).join('');
-  return { cls: ready ? '' : 'red', head: sectionHead('gauge', tr('aiq.title'), n, ready ? 'green' : 'red', shLink('#/ai', tr('today.details'))), body: '<div class="aq-body">' + body + '</div>' };
+  const rows = usageRows(); if (!rows.length) return null;
+  rows.sort((x, y) => ROW_ORDER.indexOf(kind(x)) - ROW_ORDER.indexOf(kind(y)) || (x.u.resetAt || 0) - (y.u.resetAt || 0));
+  return { cls: '', head: sectionHead('gauge', tr('aiq.title'), rows.length, '', shLink('#/ai', tr('today.details'))), body: '<div class="aq-body">' + rows.map(quotaRow).join('') + '</div>' };
 }
 function cardsBlock() {
   var pms = S.db.paymentMethods.filter(function (p) { return p.status !== 'closed'; }); if (!pms.length) return null;
@@ -121,7 +167,7 @@ export function railBlocks() {
 export function balanceToday() {
   var hero = document.querySelector('.upt-hero'), later = hero && hero.querySelector('.upt-later'), row = hero && hero.closest('.g3');
   if (!later || !row) return;
-  var rows = Array.prototype.slice.call(later.querySelectorAll('tbody tr'));
+  var rows = Array.prototype.slice.call(later.querySelectorAll('tr'));
   rows.forEach(function (r) { r.hidden = false; }); later.hidden = false;
   var sibs = Array.prototype.filter.call(row.children, function (c) { return c !== hero; });
   if (!sibs.length) return;

@@ -1,10 +1,11 @@
 import { autoChip, dueChip, fieldChip, metaChip } from './lib/chips.js';
 import { claudeCard } from './lib/claude.js';
+import { cardFace } from './lib/cardface.js';
 import { copyable, extBtn, h, ic, sectionHead } from './lib/dom.js';
 import { fmtD, fmtDT, fmtDate, fmtMoney, fmtRep, isEmpty, now, reportCurrency } from './lib/format.js';
 import { has, t, tn } from './lib/i18n.js';
 import { logoOf, pmLogo, provTile } from './lib/logos.js';
-import { RES_IC, cardExp, get, label, link, subUrl, whyText } from './lib/records.js';
+import { RES_IC, get, label, link, subUrl, whyText } from './lib/records.js';
 import { groupName } from './lib/tracking.js';
 import { COLL_NAME, L, S } from './state.js';
 
@@ -69,7 +70,6 @@ function drawerHead(c, r) {
   if (c === 'domains') { var e = core.parseT(r.expiresAt); price = (r.renewalPrice ? '<b class="num">' + h(fmtMoney(r.renewalPrice)) + '</b><small>' + t('dr.per_year') + '</small>' : '<small>' + t('dr.no_price') + '</small>') + (e ? '<span class="chip teal">' + t('dr.expires', { date: fmtDate(e) }) + '</span>' + dueChip(e) : '') + autoChip(r); }
   if (c === 'transactions') price = (r.original ? '<b class="num">' + h(fmtMoney(r.original)) + '</b>' : '') + (r.chargedVND != null ? '<small>' + t('dr.bank_charged', { v: h(fmtMoney({ amount: r.chargedVND, currency: 'VND' })) }) + '</small>' : '');
   if (c === 'invoices') price = r.total ? '<b class="num">' + h(fmtMoney(r.total)) + '</b>' : '';
-  if (c === 'paymentMethods') price = cardExp(r) ? '<small>' + h(t('dr.card_expires', { date: cardExp(r) })) + '</small>' : '';
   return '<div class="dh">' + logo + '<div class="kind">' + h(COLL_NAME[c]) + '</div><h2>' + h(label(c, r)) + stc + '</h2></div>' + (price ? '<div class="dprice">' + price + '</div>' : '');
 }
 export function drawer() {
@@ -77,7 +77,8 @@ export function drawer() {
   var r = get(d.c, d.id); if (!r) { S.drawer = null; return ''; }
   var c = d.c;
   var kv = function (fs) { var rows = fs.filter(function (f) { return f && !isEmpty(r[f[0]]) && !(c === 'subscriptions' && f[0] === 'nextRenewalAt' && (r.status === 'canceled' || r.status === 'expired')); }).map(function (f) { return '<dt>' + h(c === 'subscriptions' && f[0] === 'nextRenewalAt' && r.status === 'canceling' ? t('cancel.ends_on') : flabel(c, f[0])) + '</dt><dd>' + showVal(c, f, r) + fieldChip(r, f[0]) + '</dd>'; }); return rows.length ? '<dl class="kv">' + rows.join('') + '</dl>' : ''; };
-  var body = groupsOf(c).map(function (g) { var x = kv(g[3].map(function (k) { return fieldOf(c, k); })); return x ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + x + '</div>' : ''; }).join('');
+  var face = c === 'paymentMethods', onFace = ['label', 'network', 'last4', 'expMonth', 'expYear'];
+  var body = (face ? cardFace(r) : '') + groupsOf(c).map(function (g) { var x = kv(g[3].filter(function (k) { return !face || onFace.indexOf(k) < 0; }).map(function (k) { return fieldOf(c, k); })); return x ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + x + '</div>' : ''; }).join('');
   body += related(c, r);
   var m = r._meta || {}, adv = kv(restOf(c));
   if (c !== 'evidence') adv += '<h3 style="margin:12px 0 4px">' + t('dr.sources') + ' ' + metaChip(r) + '</h3><ul class="mini">' + (m.sources || []).map(function (e) { var ev = get('evidence', e); return '<li data-open="evidence:' + h(e) + '"><span>' + h(ev ? (ev.note || ev.ref) : e) + '</span><small>' + h(ev ? fmtD(ev.capturedAt) : '') + '</small>' + (ev && /^imports\//.test(ev.ref || '') ? extBtn(ev.ref, t('dr.open_source', { ref: ev.ref })) : '') + '</li>'; }).join('') + '</ul><p class="muted" style="font-size:13px">' + t('dr.first_seen', { date: fmtDT(core.parseT(m.capturedAt)) }) + (m.verifiedAt ? ' · ' + t('dr.verified_at', { date: fmtDT(core.parseT(m.verifiedAt)) }) : '') + '</p>';
@@ -86,7 +87,8 @@ export function drawer() {
   adv += '<p class="muted" style="font-size:12px;margin:8px 0 0">' + t('dr.record_id') + ' <code>' + h(r.id) + '</code></p>';
   body += '<details class="dsec"><summary>' + sectionHead('settings', t('dr.advanced'), null, '', null, null, 'data') + '</summary>' + adv + '</details>';
   var pay = c === 'subscriptions' ? core.safeUrl(subUrl(r)) : c === 'domains' ? core.safeUrl((get('providers', r.registrarId) || {}).billingUrl) : null;
-  var acts = '<div class="row" style="margin-top:12px;gap:8px">' + (c !== 'evidence' ? '<button class="btn sm" data-act="edit">' + ic('pen') + t('dr.edit') + '</button>' : '') + planActs(c, r, d) + (pay ? '<a class="btn sm pri" data-act="ext" href="' + h(pay) + '" target="_blank" rel="noopener">' + ic('ext') + t('dr.open_billing') + '</a>' : '') + (r._meta && r._meta.status !== 'verified' ? '<button class="btn sm" data-act="verify" data-ref="' + c + ':' + h(r.id) + '">' + ic('check') + t('tb.verify') + '</button>' : '') + (c === 'accounts' && r.platform === 'claude' ? '<button class="btn sm" data-act="new-obs" data-v="' + h(r.id) + '">' + t('dr.record_usage') + '</button>' : '') + '<span class="sp"></span><button class="btn sm ghost danger" data-act="del">' + t('tb.delete') + '</button></div>';
+  var paid = c === 'subscriptions' && core.payOps(S.db, r.id, {}).ok ? '<button class="btn sm pri" data-act="paid" data-s="' + h(r.id) + '" title="' + h(t('paid.paid_title')) + '">' + ic('check') + t('paid.paid') + '</button>' : '';
+  var acts = '<div class="row" style="margin-top:12px;gap:8px">' + (c !== 'evidence' ? '<button class="btn sm" data-act="edit">' + ic('pen') + t('dr.edit') + '</button>' : '') + paid + planActs(c, r, d) + (pay ? '<a class="btn sm' + (paid ? '' : ' pri') + '" data-act="ext" href="' + h(pay) + '" target="_blank" rel="noopener">' + ic('ext') + t('dr.open_billing') + '</a>' : '') + (r._meta && r._meta.status !== 'verified' ? '<button class="btn sm" data-act="verify" data-ref="' + c + ':' + h(r.id) + '">' + ic('check') + t('tb.verify') + '</button>' : '') + (c === 'accounts' && r.platform === 'claude' ? '<button class="btn sm" data-act="new-obs" data-v="' + h(r.id) + '">' + t('dr.record_usage') + '</button>' : '') + '<span class="sp"></span><button class="btn sm ghost danger" data-act="del">' + t('tb.delete') + '</button></div>';
   return '<div class="scrim" data-act="close"></div><aside class="drawer"><div class="drawer-h"><div style="flex:1;min-width:0">' + drawerHead(c, r) + acts + '</div><button class="x" data-act="close" aria-label="' + h(t('shell.close')) + '">×</button>' + cancelAsk(c, r, d) + '</div><div class="drawer-b">' + body + '</div></aside>';
 }
 // the status of a listed record; a plan that runs to the end of its period says until when
