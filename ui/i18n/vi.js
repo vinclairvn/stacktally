@@ -299,6 +299,7 @@ export default {
   'hint.price_up_domain': 'gia hạn {next}, lần trước chỉ trả {last}',
   'hint.unknown_status': 'chưa biết còn chạy không; nếu còn thì vẫn bị trừ {next}',
   'hint.no_website': 'chưa có website, chưa gắn dự án',
+  'hint.no_website_only': 'chưa có website',
 
   // chips-claude
   'due.over.one': 'quá {n} ngày',

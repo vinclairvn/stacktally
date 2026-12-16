@@ -299,6 +299,7 @@ export default {
   'hint.price_up_domain': 'renews at {next}; last time you paid only {last}',
   'hint.unknown_status': 'not sure it is still running; if it is, you are still charged {next}',
   'hint.no_website': 'no website and no project attached',
+  'hint.no_website_only': 'no website',
 
   // chips-claude
   'due.over.one': '{n} day overdue',

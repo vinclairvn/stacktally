@@ -68,6 +68,8 @@ export function hintText(x) {
   var p = x.params || {};
   if (x.kind === 'price_up') return t(x.sub ? 'hint.price_up' : 'hint.price_up_domain', { next: fmtMoney(p.next), last: fmtMoney(p.last) });
   if (x.kind === 'unknown_status') return t('hint.unknown_status', { next: fmtMoney(p.next) });
+  // With no project made yet, "no project attached" is true of every domain and says nothing.
+  if (x.kind === 'no_website' && !(S.db.projects || []).length) return t('hint.no_website_only');
   return t('hint.' + x.kind);
 }
 // ---------- derived ----------
