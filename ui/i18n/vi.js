@@ -1790,7 +1790,7 @@ export default {
   'import.audit.one': '{n} mục trong nhật ký',
   'import.audit.other': '{n} mục trong nhật ký',
 
-  'pair.disconnected': 'Chưa kết nối. Chạy stacktally open trong cửa sổ dòng lệnh để kết nối trình duyệt này.',
+  'pair.disconnected': 'Trình duyệt này chưa được kết nối. Bạn mở lại stacktally như mọi khi (bấm đúp file khởi động, hoặc chạy stacktally open): trang đã kết nối sẽ hiện trong trình duyệt mặc định. Dữ liệu của bạn vẫn còn nguyên.',
   // ---------- chat and AI spending ----------
   'chat.open': 'Chat',
   'chat.refresh_one': 'Làm mới tài khoản này',

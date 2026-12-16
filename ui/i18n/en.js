@@ -1790,7 +1790,7 @@ export default {
   'import.audit.one': '{n} audit entry',
   'import.audit.other': '{n} audit entries',
 
-  'pair.disconnected': 'Not connected. Run stacktally open in a terminal to connect this browser.',
+  'pair.disconnected': 'This browser is not connected yet. Start stacktally again the way you usually do (double-click its start file, or run stacktally open): it opens a connected page in your default browser. Your data is safe.',
   // ---------- chat and AI spending ----------
   'chat.open': 'Chat',
   'chat.refresh_one': 'Refresh this account',
