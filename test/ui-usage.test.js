@@ -24,7 +24,7 @@ globalThis.localStorage = { getItem: () => null, setItem: noop };
 const { S } = await import('../ui/state.js');
 const { recommendation, vAI } = await import('../ui/views/ai.js');
 const { usageRows, railBlocks } = await import('../ui/lib/rail.js');
-const { consent, previewBody, lineBody, usagePost, usageAction, loadUsage, accountOptions, failed, errorKey } = await import('../ui/connections.js');
+const { consent, previewBody, lineBody, usagePost, usageAction, loadUsage, freshUsage, accountOptions, failed, errorKey } = await import('../ui/connections.js');
 const { poll, save, loadFromServer, api } = await import('../ui/lib/api.js');
 const { stopApp, shell, runMenu } = await import('../ui/shell.js');
 const { setLang } = await import('../ui/lib/i18n.js');
@@ -67,6 +67,22 @@ test('loading status updates the displayed number without a database revision', 
   await loadUsage();
   assert.match(vAI(), /56%<\/b>/);
   assert.deepEqual(S.usage.turns, turns);
+});
+
+test('an open page asks for new numbers when the last check is old, not when it is recent, failed or paused', async () => {
+  const asks = async (over, hidden) => {
+    const source = { id: 's', adapter: 'claude-code', on: true, accountId: 'acct_work', code: 'new', checkedAt: time(-0.1), ...over };
+    stub(path => reply(path === '/api/usage' ? { tools: [], sources: [source], live: [] } : { results: [] }));
+    document.visibilityState = hidden ? 'hidden' : 'visible';
+    await freshUsage();
+    return calls.filter(c => c[0] === '/api/usage/refresh').length;
+  };
+  assert.equal(await asks({}), 1);
+  assert.equal(await asks({ checkedAt: null }), 1);
+  assert.equal(await asks({ checkedAt: time(-0.05) }), 0);
+  assert.equal(await asks({ code: 'logged_out' }), 0);
+  assert.equal(await asks({ on: false }), 0);
+  assert.equal(await asks({}, true), 0);
 });
 
 test('headline picks a current ready account by the tightest window, then low, with the same rail status', () => {

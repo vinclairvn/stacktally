@@ -1,6 +1,6 @@
 import { api, connectBrowser, loadFromServer, loadText, poll } from './lib/api.js';
 import { countdown, now } from './lib/format.js';
-import { loadUsage } from './connections.js';
+import { freshUsage } from './connections.js';
 import { updateStatus } from './shell.js';
 import { locale, t } from './lib/i18n.js';
 import { ALIAS, VIEWS, render } from './render.js';
@@ -21,7 +21,7 @@ setInterval(function () {
 }, 5000);
 function checkUsage() {
   if (!S.db || S.stopped || S.offline || S.modal || S.arrange || S.usageBusy || S.mode === 'none') return;
-  if (S.view === 'ai' || S.view === 'today') loadUsage(); // both pages show which accounts are linked
+  if (S.view === 'ai' || S.view === 'today') freshUsage(); // both pages show which accounts are linked
 }
 window.addEventListener('stacktally-status', updateStatus);
 window.addEventListener('hashchange', checkUsage);

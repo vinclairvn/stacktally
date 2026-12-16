@@ -10,7 +10,7 @@ import { resolveTool } from '../adapters/run.js';
 import { binding, applyAndWrite, changeSidecar, paths, readDb, StoreError, tFor } from './store.js';
 import { safeStat, readPrivateFile, removePrivateFile, writePrivateFile } from './private-fs.js';
 
-const interval = 15 * 60000;
+const interval = 15 * 60000, minute = 60000;
 const fail = code => { throw new StoreError(code, code); };
 const adapters = [codex, claudeCode];
 const sources = db => (db.settings.sources || []).filter(s => adapters.some(a => a.id === s.adapter));
@@ -64,6 +64,7 @@ export function usageService(dir, options = {}) {
     claudeFile = path.join(options.home ? home : process.env.CLAUDE_CONFIG_DIR || home, '.claude.json'), now = Date.now, tools = {}, write = applyAndWrite } = options;
   const state = paths(dir).state, file = path.join(state, 'usage.json');
   const stop = new AbortController();
+  let renewal = null; // the last time Claude Code was asked for a new number
   const homes = new Map(), previews = new Map(), running = new Map(), pending = new Map();
   let timer;
   const opts = adapter => ({
@@ -245,11 +246,20 @@ export function usageService(dir, options = {}) {
       db.emails.find(e => e.id === a.loginEmailId)?.address?.trim().toLowerCase() === address);
     return found.length === 1 ? found[0].id : undefined;
   }
-  async function collect(source, entry) {
+  // Claude Code itself keeps a number for a minute. After a try that brought nothing, the timer waits an hour; a person does not.
+  async function renewClaude(scheduled) {
+    const own = claudeCode.cached(claudeFile), age = now() - Date.parse(own.reading?.observedAt);
+    if (age >= 0 && age < minute) return;
+    if (scheduled && renewal && !renewal.ok && now() - renewal.at < 4 * interval) return;
+    const at = now(), ok = await claudeCode.renew({ file: claudeFile, ...opts(claudeCode.id) });
+    renewal = { at, ok };
+  }
+  async function collect(source, entry, scheduled) {
     const { id, adapter, identity } = source;
     if (entry?.binding !== binding(source) || (adapter === codex.id && !path.isAbsolute(entry.home || ''))) return { source: id, code: 'unlinked' };
     let result, sample, loginAccountId, saved, unverifiedInbox = false;
     try {
+      if (adapter === claudeCode.id) await renewClaude(scheduled);
       sample = adapter === codex.id ? await codex.collect({ ...opts(adapter), home: entry.home, expectedIdentity: identity })
         : inboxReading(state, id);
       if (stop.signal.aborted) return { source: id, code: 'cancelled' };
@@ -311,7 +321,7 @@ export function usageService(dir, options = {}) {
     for (const source of list) {
       const entry = entries[source.id];
       // Startup can follow a recent check. Normal ticks are already spaced by the timer.
-      // Push sources make no requests, so always take newly arrived inbox files.
+      // Newly arrived inbox files of Claude Code are always taken; asking it for a new number has its own pause.
       if (scheduled && source.adapter === codex.id) {
         const delay = entry?.failures >= 3 ? 4 * interval : scheduled === 'startup' ? interval : 0;
         if (now() - Date.parse(entry?.last?.at) < delay) continue;
@@ -324,7 +334,7 @@ export function usageService(dir, options = {}) {
         continue;
       }
       if (!running.has(source.id)) {
-        const job = collect(source, entry).finally(() => running.delete(source.id));
+        const job = collect(source, entry, scheduled).finally(() => running.delete(source.id));
         running.set(source.id, job);
       }
       jobs.push(running.get(source.id));

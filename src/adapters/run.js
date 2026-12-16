@@ -39,7 +39,7 @@ export function resolveTool(name, search = process.env.PATH) {
 function environment(home) {
   const env = { PATH: directories(process.env.PATH).join(path.delimiter) };
   for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'SystemRoot', 'TEMP', 'TMP',
-    'TMPDIR', 'LANG', 'LC_ALL', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR']) {
+    'TMPDIR', 'LANG', 'LC_ALL', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR']) {
     if (process.env[key]) env[key] = process.env[key];
   }
   if (home) env.CODEX_HOME = home;

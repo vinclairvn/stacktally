@@ -88,6 +88,16 @@ export async function loadUsage() {
   else S.usageError = t('ai.load_error');
   if ((S.view === 'ai' || S.view === 'today') && !S.modal && !S.arrange && !S.usageBusy) render();
 }
+// An open page does not wait for the server's own 15 minutes. A link that failed does: asking more often would not help it.
+const checkAfter = 5 * 60000;
+export async function freshUsage() {
+  await loadUsage();
+  if (S.mode !== 'rw' || S.usageBusy || document.visibilityState === 'hidden') return;
+  const old = (S.usage?.sources || []).some(s => s.on && !failed(s.code) && !(Date.now() - Date.parse(s.checkedAt) < checkAfter));
+  if (!old) return;
+  await api('/api/usage/refresh', { method: 'POST', body: {} }).catch(() => null);
+  await loadUsage();
+}
 export async function usagePost(action, body, adapter) {
   const result = await api('/api/usage/' + action, { method: 'POST', body }).catch(() => null);
   const code = result?.code || result?.error;

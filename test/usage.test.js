@@ -148,6 +148,50 @@ test('the quota Claude Code saved is used as is for the account it names, withou
   assert.equal((await svc.status()).unsure.length, 0);
 });
 
+test('Claude Code is asked for the current quota, stopped as soon as it is saved, and not asked again for a minute', async t => {
+  const { dir, options, db } = workspace(t), file = path.join(options.home, '.claude.json'), asked = path.join(options.home, 'asked');
+  applyAndWrite(dir, [{ op: 'upsert', c: 'emails', id: 'em_a', set: { address: 'acct_a@example.invalid' } },
+    { op: 'upsert', c: 'accounts', id: 'acct_a', set: { loginEmailId: 'em_a' } }], 'test', 1);
+  let clock = Date.UTC(2026, 0, 1);
+  options.now = () => clock;
+  const saved = used => JSON.stringify({ oauthAccount: { accountUuid: 'a', emailAddress: 'acct_a@example.invalid' },
+    cachedUsageUtilization: { fetchedAtMs: clock, accountUuid: 'a', utilization: { seven_day: { utilization: used, resets_at: '2026-01-05T07:00:00Z' } } } });
+  // Saves the number like Claude Code does, then keeps running: only being stopped ends it in time.
+  const answers = next => { options.tools['claude-code'] = { file: process.execPath, args: ['-e', `
+    const fs = require('fs'), a = process.argv.slice(1);
+    if (a.includes('--version')) console.log('2.1.337');
+    else if (a[0] === 'auth') console.log(JSON.stringify({ loggedIn: true, orgId: 'demo', email: 'acct_a@example.invalid', subscriptionType: 'pro' }));
+    else { fs.appendFileSync(${JSON.stringify(asked)}, a.join(' ') + '\\n'); const next = ${JSON.stringify(next)}; if (next) { fs.writeFileSync(${JSON.stringify(file)}, next); setTimeout(() => {}, 60000); } }`, '--'] }; };
+  const times = () => fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').trim().split('\n') : [];
+  const week = () => core.usageStatus(db(), 'acct_a', clock).windows.find(w => w.key === 'week').value;
+  answers(null);
+  const svc = usageService(dir, options); t.after(() => svc.close());
+  const { source } = svc.link((await svc.preview('claude-code')).previewId, 'acct_a', db().meta.revision);
+  fs.writeFileSync(file, saved(76));
+  clock += 3600000;
+  answers(saved(80));
+  const started = Date.now();
+  assert.equal((await svc.refresh(source))[0].accountId, 'acct_a');
+  assert.ok(Date.now() - started < 10000, 'the long part of the command is not waited for');
+  assert.equal(week(), 80);
+  assert.equal(times().length, 1);
+  assert.match(times()[0], /^-p \/usage .*--strict-mcp-config/);
+  clock += 30000;
+  await svc.refresh(source);
+  assert.equal(times().length, 1, 'a number this new is not fetched again');
+  clock += 3600000;
+  answers(null);
+  await svc.tick();
+  assert.equal(times().length, 2);
+  assert.equal(week(), 80, 'nothing new arrived: the last number stays, with its own time');
+  clock += 15 * 60000;
+  await svc.tick();
+  assert.equal(times().length, 2, 'the timer waits after a try that brought nothing');
+  clock += 12000;
+  await svc.refresh(source);
+  assert.equal(times().length, 3, 'a person does not wait');
+});
+
 function workspace(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacktally-usage-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));

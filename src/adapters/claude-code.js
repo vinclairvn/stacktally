@@ -5,8 +5,8 @@ import { detect as probe, run, runCommand } from './run.js';
 
 export const id = 'claude-code';
 export const capabilities = {
-  mode: 'push', identity: true, network: false,
-  writes: 'The collector writes no usage files. Your existing status line command may write its own files.',
+  mode: 'push', identity: true, network: true,
+  writes: 'Claude Code updates its own .claude.json. Your existing status line command may write its own files.',
 };
 export const detect = opts => probe('claude', [2, 1, 337], opts);
 
@@ -65,6 +65,21 @@ export function cached(file) {
   } catch { return none; }
 }
 
+// The saved entry is renewed only when somebody looks at the usage screen, so stacktally opens that screen without a window.
+// It is a built-in command: no message goes to a model and no quota is used. Claude Code saves the new number in about a second and
+// then reads its own session logs for long; nobody needs that part, so the program is stopped once the number is there.
+const usageScreen = ['-p', '/usage', '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence', '--tools', ''];
+export async function renew({ file, tool, signal, timeout }) {
+  // Before 2.1.337 the words could have been sent to a model as a question.
+  if (!(await detect({ tool, signal })).supported) return false;
+  const time = () => Date.parse(cached(file).reading?.observedAt) || 0;
+  const before = time(), stop = new AbortController();
+  const watch = setInterval(() => { if (time() > before) stop.abort(); }, 200);
+  try { await run(tool, usageScreen, { signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal, timeout }); }
+  finally { clearInterval(watch); }
+  return time() > before;
+}
+
 export async function runStatusLine({ input, command, onReading }) {
   // Pipe the entire byte stream with backpressure. Retain only a bounded
   // candidate for the collector, including when there is no prior command.
@@ -112,4 +127,4 @@ export async function login({ tool, signal }) {
     return { ok: true, code: 'waiting', identity, display: { email, plan: subscriptionType } };
   } catch { return { ok: false, code: 'malformed' }; }
 }
-export default { id, capabilities, detect, collect, login, cached };
+export default { id, capabilities, detect, collect, login, cached, renew };
