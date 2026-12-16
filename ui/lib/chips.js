@@ -15,7 +15,7 @@ export function renewChip(ms, kind, near) {
   if (d < 0 || d > 3) return statusChip('', h(t('rn.' + kind, { when: date })));
   if (near) return statusChip('amber', h(t('rn.' + kind, { when: date })), cap(d > 1 ? tn('today.left', d) : whenText(ms)));
   var day = t('when.day.' + core.vn(ms).wd).replace(/^Th\u1ee9/, 'th\u1ee9') + ' ' + date;
-  return statusChip('amber', h(t('rn.' + kind, { when: day }) + ' \u00b7 ' + cap(d > 1 ? tn('today.left', d) : whenText(ms))));
+  return statusChip('amber', h(t('rn.' + kind, { when: day })) + '<span class="rn-l"> \u00b7 ' + h(cap(d > 1 ? tn('today.left', d) : whenText(ms))) + '</span>');
 }
 // The same for a plan: its next charge, or the day it ends once its renewal is canceled.
 export function planChip(s, near) {
