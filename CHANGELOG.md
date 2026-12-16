@@ -8,6 +8,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Chat with a linked Codex account from the AI accounts page: pick a model, read the answer as it is written, ask again, stop. Codex runs with its tools switched off, and only when it is signed in to the linked account.
 - See what you paid for AI this month, per currency, and send those totals with a question after reviewing the exact text.
 
+### Fixed
+- On Windows the page stacktally opens is connected at once. Before, Explorer dropped the pairing code from the link and the page said "Not connected". That page now explains in plain words how to get a connected one.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

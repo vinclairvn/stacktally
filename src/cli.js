@@ -59,9 +59,11 @@ function parse(argv) {
 
 // A missing xdg-open or open must never crash the CLI: the address is printed instead.
 function openBrowser(url, onFail) {
-  const cmd = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  // explorer.exe loses the #pair= part of a link, so the page opened unconnected. The Windows URL handler passes it on whole.
+  const [cmd, ...args] = process.platform === 'win32' ? [path.join(process.env.SystemRoot, 'System32', 'rundll32.exe'), 'url.dll,FileProtocolHandler'] :
+    [process.platform === 'darwin' ? 'open' : 'xdg-open'];
   try {
-    const child = spawn(cmd, [url], { shell: false, detached: true, windowsHide: true, stdio: 'ignore' });
+    const child = spawn(cmd, [...args, url], { shell: false, detached: true, windowsHide: true, stdio: 'ignore' });
     child.on('error', onFail);
     child.unref();
   } catch { onFail(); }
