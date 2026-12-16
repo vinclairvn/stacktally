@@ -86,7 +86,7 @@ export async function loadUsage() {
     tools: j.tools, sources: j.sources || [], unsure: j.unsure || [], live: j.live || [], turns: j.turns || {}
   };
   else S.usageError = t('ai.load_error');
-  if (S.view === 'ai' && !S.modal && !S.usageBusy) render();
+  if ((S.view === 'ai' || S.view === 'today') && !S.modal && !S.arrange && !S.usageBusy) render();
 }
 export async function usagePost(action, body, adapter) {
   const result = await api('/api/usage/' + action, { method: 'POST', body }).catch(() => null);

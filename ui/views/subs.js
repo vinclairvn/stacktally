@@ -72,7 +72,7 @@ export function vSubs() {
   var decide = sectionHead('cal', tr('subs.decide'), soon.length || null, soon.length ? 'amber' : 'green') + (soon.length ? soon.map(function (x) {
     return lrow(logoOf('subscriptions', x.rec), h(x.rec.name), h(fmtDate(x.at)) + ' · ' + (x.money ? h(fmtMoney(x.money)) : '—') + ' · ' + dueChip(x.at), decideSeg('subscriptions', x.rec), 'subscriptions:' + x.rec.id);
   }).join('') : okLine(tr('subs.none_to_decide')));
-  var hints = core.savingsHints(S.db).filter(function (x) { return !grp || (x.sub ? core.groupOfPlan(x.sub) === grp : grp === 'domains'); }), hs = S.hintsAll ? hints : hints.filter(function (x) { return x.kind !== 'no_website'; }).slice(0, 6), nNoWeb = hints.filter(function (x) { return x.kind === 'no_website'; }).length;
+  var hints = core.savingsHints(S.db).filter(function (x) { return !grp || (x.sub ? core.groupOfPlan(x.sub) === grp : grp === 'domains'); }), hs = S.hintsAll ? hints : hints.filter(function (x) { return x.kind !== 'no_website'; }).slice(0, Math.max(3, soon.length)), nNoWeb = hints.filter(function (x) { return x.kind === 'no_website'; }).length;
   var save = sectionHead('trend', tr('today.savings'), hs.length || null, hs.length ? 'amber' : '', '', null, 'save') +
     (hs.length ? hs.map(hintRow).join('') : okLine(tr('today.no_savings'))) + (nNoWeb ? '<button class="linkbtn" data-act="hintsall">' + (S.hintsAll ? tr('today.collapse') : tn('subs.more_domains', nNoWeb)) + '</button>' : '');
   B.push({ id: 'decide', w: 2, stretch: true, html: blk(2, decide, 'hero') }, { id: 'savings', w: 1, stretch: true, html: blk(1, save) });

@@ -73,7 +73,7 @@ function refillCell(x) {
   const k = kind(r), seen = r.u.windows.filter(v => v.value != null && (!v.expected || k === 'old')).sort((p, q) => p.observedAt - q.observedAt)[0] || r.u;
   const label = tr(!seen.source || seen.source === 'manual' ? 'ai.typed' : 'ai.read_by', { tool: toolName(seen.source), ago: ago(seen.observedAt) });
   const at = k === 'limit' ? Math.max(0, ...r.u.windows.filter(v => v.state === 'limit').map(v => v.resetsAt || 0)) : isOld(r) ? 0 : r.tight?.resetsAt;
-  return (at > now() && k !== 'limit' && !/(^|:)week$/.test(r.tight.key) ? refill(r.tight) : at > now() ? '<span data-reset="' + at + '">' + h(cap(dayTime(at))) + '</span>' : '') + '<small>' + h(label) + '</small>';
+  return (at > now() && k !== 'limit' && !/(^|:)week$/.test(r.tight.key) ? refill(r.tight, true) : at > now() ? '<span data-reset="' + at + '">' + h(cap(dayTime(at))) + '</span>' : '') + '<small>' + h((at > now() && !/(^|:)week$/.test(r.tight?.key) ? windowLabel(r.tight.key) + ' · ' : '') + label) + '</small>';
 }
 function accountList(list) {
   const month = new Map(), conv = new Map();
@@ -104,7 +104,7 @@ function accountList(list) {
 
 export function vAI() {
   const rows = usageRows(true), { pick, title } = recommendation(rows);
-  const refresh = '<button id="ai-refresh" class="btn' + (S.pending.length ? '' : ' pri') + '" data-act="usage-refresh"' +
+  const refresh = '<button id="ai-refresh" class="btn' + (S.pending.length || (pick && chatSource(pick.a.id) && !chatBlocked(pick)) ? '' : ' pri') + '" data-act="usage-refresh"' +
     (S.usageBusy ? ' disabled' : '') + '>' + ic('refresh') + h(tr('ai.refresh')) + '</button>';
   const html = '<div class="ai-head">' + pageHead(tr('nav.ai'), '', refresh) +
     (pick || !rows.length ? '' : '<p role="status">' + h(title) + '</p>') + '</div>' + // the first block is the answer; a sentence stands in only when no account can be used

@@ -71,11 +71,11 @@ export function dayTime(at) {
   return sameDay || left > 7 * 864e5 ? resetTime(at) : tr('ai.day', { day: wdName(v.wd).replace(/^Th\u1ee9/, 'th\u1ee9'), time: d2(v.h) + ':' + d2(v.mi) });
 }
 // The page speaks of what is left, never of what is used: one number per card.
-export function refill(w) {
+export function refill(w, bare) {
   const at = Number(w?.resetsAt), left = at - now();
   if (!at || left <= 0) return '';
   const when = /(^|:)week$/.test(w.key) ? dayTime(at) : tr('ai.in_time', { cd: timeLeft(at) });
-  return '<span class="ai-refill" data-reset="' + at + '">' + h(w.key === 'week' ? tr('ai.refills', { when }) :
+  return '<span class="ai-refill" data-reset="' + at + '">' + h(bare ? when.charAt(0).toUpperCase() + when.slice(1) : w.key === 'week' ? tr('ai.refills', { when }) :
     tr('ai.refills_w', { window: windowLabel(w.key).toLowerCase(), when })) + '</span>';
 }
 export const percent = w => Number(Math.max(0, 100 - Number(w.value)).toFixed(2));

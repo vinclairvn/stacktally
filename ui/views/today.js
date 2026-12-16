@@ -59,7 +59,7 @@ export function vToday() {
     (c.unmatched ? workRow(c.unmatched, tr('todo.g.match'), tr('todo.s.match'), '<a class="btn sm" href="#/txns">' + h(tr('todo.do.match')) + '</a>') : '') +
     (vq.length ? workRow(vq.length, tr('todo.g.check'), tn('todo.s.check', vg.length), '<a class="btn sm" href="#/verify">' + h(tr('todo.do.check')) + '</a>') : '') + (tasks ? '' : okLine());
   var hints = core.savingsHints(S.db), gone = dismissedHints(), hs = hints.filter(function (x) { return x.kind !== 'no_website' && gone.indexOf(hintKey(x)) < 0; }), nNoWeb = hints.filter(function (x) { return x.kind === 'no_website'; }).length;
-  var save = sectionHead('trend', tr('today.savings'), hs.length || null, hs.length ? 'amber' : '', shLink('#/subs', tr('nav.subs')), null, 'save') +
+  var save = sectionHead('trend', tr('today.savings'), hs.length || null, hs.length ? 'amber' : '', shLink('#/subs', tr('today.details')), null, 'save') +
     (hs.length ? hs.slice(0, 4).map(hintRow).join('') : okLine(tr('today.no_savings'))) +
     (nNoWeb ? '<p class="hint-n">' + tn('today.no_web', nNoWeb) + '</p>' : '') +
     (hs.length ? '<div class="hint-end"><button class="linkbtn" data-act="hints-dismiss">' + tr('cal.dismiss_all') + '</button></div>' : '');

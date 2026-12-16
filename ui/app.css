@@ -486,12 +486,13 @@ body,.main,.top{background:var(--page)}
 /* simple list rows inside blocks */
 .blk .ok-line{margin:0}
 /* domain month cards */
-.mc{border:var(--outline);border-radius:var(--r);background:var(--card);box-shadow:inset 0 -6px 0 var(--lip-c,var(--lip));padding:12px 14px 16px;min-width:0}
-.mc.red{--lip-c:#E5484D}.mc.amber{--lip-c:var(--amber)}
-.mc>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;font-weight:900}
+/* domains by month: one list in two columns, a caption for each month; a month never becomes a card of its own */
+.months{columns:2;column-gap:48px;column-rule:1px solid var(--groove);padding:0 18px 20px}
+.mc{break-inside:avoid;padding-bottom:var(--gap-3)}
+.mc>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;min-height:var(--h-row-s);font-weight:900;border-bottom:1.5px solid var(--line-2)}
+@media (max-width:1100px){.months{columns:1}}
 .mc>summary::-webkit-details-marker{display:none}
 .mc>summary .cnt{margin-left:auto}
-.mc[open]>summary{margin-bottom:6px}
 /* ledger */
 .blk .cwrap{border:0;padding:0;margin:0;display:block;background:transparent}
 .ms .big{font-size:var(--fs-h2);font-weight:900;line-height:1.1}
@@ -1310,9 +1311,9 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .t-ai .grp td{padding:var(--gap-3) 0 var(--gap-1);border-bottom:1.5px solid var(--line-2);background:transparent}
 .t-ai .grp .rw-cap{border:0;padding:0;min-height:32px;color:var(--text-2)}
 .t-ai td small{display:block;color:var(--muted);font-size:var(--fs-sm);font-weight:700}
-.t-ai td.first{width:32%;max-width:0}.t-ai td.first small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t-ai td.left{width:20%;min-width:130px}.t-ai td.left .num{font-size:var(--fs-h3);font-weight:900;line-height:1.2}.t-ai td.left .bar{height:8px;margin:4px 0}
+.t-ai td.first{width:35%;max-width:0}.t-ai td.first small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.t-ai td.left{width:17%;min-width:110px}.t-ai td.left .num{font-size:var(--fs-h3);font-weight:900;line-height:1.2}.t-ai td.left .bar{height:8px;margin:4px 0}
 .t-ai tr.st-old td.left .num{color:var(--muted)}.t-ai tr.st-limit td.left .num{color:var(--red)}
-.t-ai td.when,.t-ai td.when .ai-refill{white-space:nowrap;font-weight:700}
+.t-ai td.when,.t-ai td.when .ai-refill{font-weight:700}.t-ai td.when:nth-child(4){white-space:nowrap}.t-ai td:nth-child(3){width:19%}
 .ai-plans .tbl-wrap{margin-top:var(--gap-2)}
 .t-ai .who-l{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 .t-ai td.act{text-align:right;white-space:nowrap;width:1%}
@@ -1413,13 +1414,13 @@ body:has(.ai-dialog[open]) #ai-refresh{background:var(--card);color:var(--text);
 .up-cap{display:flex;justify-content:space-between;gap:12px;padding:16px 0 4px;color:var(--text-2);font-weight:700}
 .up-cap.over{padding-top:0;color:var(--red)}.up-cap.over+.upl{margin-bottom:16px;border-bottom:1.5px solid var(--line-2)}
 .upl{list-style:none;margin:0;padding:0}
-.upl li{display:grid;grid-template-columns:24px minmax(0,1fr) 108px 132px;gap:12px;align-items:center;min-height:var(--h-row-s);padding:var(--gap-1) 0;cursor:pointer}
+.upl li{display:grid;grid-template-columns:24px minmax(0,1fr) 156px 132px;gap:12px;align-items:center;min-height:var(--h-row-s);padding:var(--gap-1) 0;cursor:pointer}
 .upl.rest{flex:1;display:flex;flex-direction:column}.upl.rest li{flex:1 0 auto;max-height:var(--h-row)}
-@container (min-width:601px){.upl li.over{grid-template-columns:24px minmax(0,1fr) 108px auto}.upl li.over .up-amt{display:flex;align-items:center;gap:14px}}
+@container (min-width:601px){.upl li.over{grid-template-columns:24px minmax(0,1fr) 156px auto}.upl li.over .up-amt{display:flex;align-items:center;gap:14px}}
 .upl li+li{border-top:1px solid var(--line)}
 .upl li:hover,.up-next:hover{background:var(--hover)}
 
-.up-day>span{color:var(--text-2);font-weight:700}
+.up-day{display:flex;align-items:baseline;gap:var(--gap-2);white-space:nowrap}.up-day>span{color:var(--text-2);font-weight:700}
 .upt-hero>.linkbtn{align-self:flex-start;margin-top:6px}
 .up-end{margin-top:auto;padding-top:16px;display:grid;gap:10px}
 .up-later{border:1.5px dashed color-mix(in srgb,var(--muted) 70%,transparent);border-radius:var(--r)}
@@ -1434,7 +1435,7 @@ body:has(.ai-dialog[open]) #ai-refresh{background:var(--card);color:var(--text);
   .up-next{grid-template-columns:64px minmax(0,1fr);gap:8px 12px}
   .up-next .up-amt{grid-column:2;border:0;box-shadow:none;padding:0;flex-direction:row;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
   .upl li{grid-template-columns:24px minmax(0,1fr) auto;gap:2px 12px}.upl li>.logo,.upl li>.tile{grid-row:span 2}
-  .upl .up-day{grid-column:2;grid-row:2;display:flex;gap:8px;align-items:baseline}.upl .up-amt{grid-column:3;grid-row:1/span 2}
+  .upl.rest li{flex:0 0 auto;max-height:none}.upl .up-day{grid-column:2;grid-row:2;display:flex;gap:8px;align-items:baseline}.upl .up-amt{grid-column:3;grid-row:1/span 2}
   .up-later button{flex-wrap:wrap;gap:4px 10px}.up-later .up-txt{flex:1 1 55%}.up-later button>.num{margin-left:auto}
 }
 /* ROWS. One thing of a list is one row, and there are three sizes, the same on every page:
@@ -1450,6 +1451,9 @@ body:has(.ai-dialog[open]) #ai-refresh{background:var(--card);color:var(--text);
 .rw .tw,.lr .tw,.trow .tw,.cd-m,.aq-m{flex:1;min-width:0}
 .rw .tw b,.lr .tw b,.trow .tw b,.cd-m .nm{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:800;line-height:1.3;overflow-wrap:anywhere}
 .rw.slim .tw b{display:block;white-space:nowrap;text-overflow:ellipsis}
+.lr.slim{min-height:var(--h-row-s);padding:var(--gap-1) 0;gap:12px}
+.lr.slim .tw{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.lr.slim .tw b{display:block;white-space:nowrap;text-overflow:ellipsis;min-width:0}.lr.slim .tw small{display:block;flex:none;white-space:nowrap}
+@media (max-width:560px){.lr.slim .tw{display:block}}
 .rw .tw small,.lr .tw small,.trow .tw small,.cd-m small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted);font-weight:700;font-size:var(--fs-sm)}
 .trow .acts,.rw .acts{display:flex;align-items:center;gap:var(--gap-2);flex:none}
 .rw>.num,.lr .r{text-align:right;white-space:nowrap;font-weight:900}
@@ -1521,7 +1525,7 @@ button.cal-d{cursor:pointer}button.cal-d:hover{background:var(--hover)}
 @container (max-width:760px){
   .cal-wd,.cal-row{grid-template-columns:repeat(7,minmax(0,1fr))}.cal-wk{display:none!important}
   .cal-d{min-height:62px;padding:28px 1px 4px}.cal-nm,.cal-d b{display:none}
-  .cal-n{left:1px;top:2px}.cal-mks{right:1px}.cal-mk{width:16px;height:16px}.cal-mo{min-width:0;flex:1}
+  .cal-n{left:1px;top:2px}.cal-mks{right:1px}.cal-mk{width:16px;height:16px}.cal-mo{min-width:0;flex:1;white-space:nowrap}.cal-bar{gap:2px}
 }
 .blk.s1 .sh-a{white-space:nowrap}.blk.s1 .sh-line{display:none}.blk.s1 .sh-a{margin-left:auto}.blk.s1>.sh h2{white-space:normal;min-width:0;line-height:1.15}
 .card-chip.short img{height:20px;width:24px}.card-chip.short img.wm{width:34px;height:16px}

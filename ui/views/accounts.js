@@ -27,7 +27,7 @@ export function vAccounts() {
     var rk = risks.find(function (r) { return r.pm.id === pm.id; });
     return lrow('<span class="logo">' + pmLogo(pm) + '</span>', h(pm.label), h(cardExp(pm) ? tr('dr.card_expires', { date: cardExp(pm) }) : tr('acc.no_expiry')) + (rk ? ' · <span class="chip red">' + tr('acc.will_fail') + '</span>' : ''), n + '<small>' + tr('acc.plans_domains') + '</small>', 'paymentMethods:' + pm.id, 'wrap-sub');
   }).join('');
-  B.push({ id: 'emails', w: 2, html: blk(2, sectionHead('accounts', tr('acc.emails_accounts'), S.db.emails.length, '', null, null, 'acct') + toolbar('emails', [], 'tb.u.email') + et, 'flat') }, { id: 'cards', w: 1, html: blk(1, cards, nRisk ? 'red' : '') });
+  B.push({ id: 'emails', w: 3, html: blk(3, sectionHead('accounts', tr('acc.emails_accounts'), S.db.emails.length, '', null, null, 'acct') + toolbar('emails', [], 'tb.u.email') + et, 'flat') }, { id: 'cards', w: 3, html: blk(3, cards, nRisk ? 'red' : '') });
   var CH = [{ k: '2fa', label: tr('acc.c_2fa'), tone: 'red', f: function (a) { return a.twoFA !== 'on'; } },
     { k: 'bad', label: tr('acc.c_bad'), tone: 'red', f: function (a) { return ['restricted', 'suspended', 'recovering'].indexOf(a.status) >= 0; } },
     { k: 'noemail', label: tr('acc.c_noemail'), f: function (a) { return !a.loginEmailId; } },
