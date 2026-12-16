@@ -42,7 +42,8 @@ test('a current reading offers Chat; a low one is amber', () => {
 test('an old reading is never green and offers a refresh instead of Chat, on both pages', () => {
   const p = page(30, 24 * 9, 24 * 2);
   for (const html of [p.ai, p.today]) {
-    assert.match(html, /data-st="old"/);
+    assert.match(html, /Old numbers/);
+    assert.doesNotMatch(html, /Enter number/, 'a linked account is never typed by hand');
     assert.doesNotMatch(html, /class="bar green"|data-act="chat"/);
     assert.match(html, /data-act="usage-refresh" data-source="src_1"/);
   }

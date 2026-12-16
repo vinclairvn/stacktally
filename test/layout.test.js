@@ -146,3 +146,9 @@ test('withWidth: the first column class (s1, s2, s3) of a finished block is swap
   assert.equal(withWidth('<section class="blk fs2 s1 ">', 3), '<section class="blk fs2 s3 ">', 'a class that only ends in s2 is not the column class');
   assert.equal(withWidth('<section class="blk s1">', 7), '<section class="blk s3">', 'a width out of range falls back to 3');
 });
+
+test('a block that replaced older ones takes the place of the first of them, once, at its own width', () => {
+  const defs = [{ id: 'a', w: 2 }, { id: 'money', w: 3, was: ['spent', 'forecast'] }];
+  assert.deepEqual(normalizeLayout([{ id: 'forecast', w: 1 }, { id: 'spent', w: 1 }, { id: 'a', w: 2 }], defs), [{ id: 'money', w: 3, hidden: false }, { id: 'a', w: 2, hidden: false }]);
+  assert.deepEqual(normalizeLayout([{ id: 'spent', w: 1 }, { id: 'a', w: 2 }, { id: 'money', w: 3, hidden: true }], defs).map((x) => x.id), ['a', 'money']);
+});

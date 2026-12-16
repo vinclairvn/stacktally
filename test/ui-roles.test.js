@@ -78,3 +78,13 @@ test('a view switch is the .utabs tab component; the boxed segment is only for c
   assert.ok(rules.some((r) => r.sels.includes('.seg3') && r.sels.includes('.ab-seg')), 'seg3 and ab-seg share one box rule');
   assert.ok(rules.some((r) => r.sels.includes('.seg3 button') && r.sels.includes('.ab-seg button')), 'seg3 and ab-seg share one button rule');
 });
+
+test('five font sizes, three logo sizes and one set of row heights: no rule outside :root brings its own', () => {
+  const body = css.slice(css.indexOf('*{box-sizing'));
+  assert.deepEqual([...body.matchAll(/font-size:\s*([^;}]*\d(?:\.\d+)?px[^;}]*)/g)].map((m) => m[1]), [], 'a literal font size');
+  assert.deepEqual([...root.matchAll(/--(fs(?:-sm|-h3|-h2|-big)?):/g)].map((m) => m[1]), ['fs-sm', 'fs', 'fs-h3', 'fs-h2', 'fs-big']);
+  const sized = rules.filter((r) => r.sels.some((s) => /(?<!sh-ic)\.(logo|tile)(\.\w+)*$/.test(s)) && /(?:^|;)\s*(width|height):\d|--ts:\d/.test(r.body));
+  assert.deepEqual(sized.map((r) => r.sels.join()), [], 'a literal logo size');
+  for (const s of ['.rw', '.lr', '.trow', '.cd-r', '.aq-r']) assert.ok(has(s, '--h-row'), s);
+  assert.ok(has('.rw.slim', '--h-row-s'));
+});

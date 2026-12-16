@@ -1,10 +1,11 @@
 import { arrange } from '../arrange.js';
 import { decideSeg, dueChip, pmChip, unvDot, whenCell } from '../lib/chips.js';
-import { blk, h, ic, kpi, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
+import { blk, figures, h, ic, kpi, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
 import { fmtDate, fmtMoney, fmtRep, fmtShort, now, reportCurrency, approx } from '../lib/format.js';
 import { logoOf } from '../lib/logos.js';
 import { t as tr, tn } from '../lib/i18n.js';
-import { get, hintText, inQueue, label, origCell, planMonthly, pmOpts, repCell, totalText } from '../lib/records.js';
+import { hintRow } from '../lib/hints.js';
+import { get, inQueue, label, origCell, planMonthly, pmOpts, repCell, totalText } from '../lib/records.js';
 import { applyChips, bulkCommon, bulkDelete, bulkSelect, fchip, tbState, tbl, toolbar, utabs } from '../lib/table.js';
 import { emptyPlans } from '../lib/empty.js';
 import { groupIcon, groupName, groupOn, groupTone, groupsOn } from '../lib/tracking.js';
@@ -62,9 +63,10 @@ export function vSubs() {
   var nTracked = grp ? inLive.filter(function (s) { return core.groupOfPlan(s) === grp; }).length : inLive.length;
   var html = pageHead(own ? groupName(grp) : tr('nav.subs'), h(tn('filt.lede_plans', nTracked)), (S.db.subscriptions.length ? '<button class="btn" data-act="export-ics" title="' + h(tr('ics.hint')) + '">' + ic('cal') + tr('filt.ics') + '</button><button class="btn" data-act="csv" data-t="subs">' + ic('download') + tr('tb.csv') + '</button>' : '') + '<button class="btn pri" data-act="new" data-c="subscriptions">' + ic('plus') + tr('ai.add_plan') + '</button>');
   if (!S.db.subscriptions.length) return html + emptyPlans(grp && groupOn(grp) ? [grp] : groupsOn());
-  var B = [{ id: 'monthly', w: 1, stretch: true, html: kpi(tr('today.recurring'), approx(rec) + fmtShort(rec.monthly), grp ? tn('trk.live', nLive) : tr('subs.incl_domains'), 's1', null, 'wallet') },
-    { id: 'annual', w: 1, stretch: true, html: kpi(tr('subs.k_annual'), approx(rec) + fmtShort(rec.annual), tr('subs.if_keep'), 's1', null, 'trend') },
-    { id: 'noprice', w: 1, stretch: true, html: kpi(tr('subs.k_noprice'), tn(groupOn('domains') && (!grp || grp === 'domains') ? 'subs.n_plans_domains' : 'tb.u.plan', rec.unknown), rec.unknown ? tr('subs.noprice_note') : tr('subs.all_priced'), 's1' + (rec.unknown ? ' amber' : ''), null, 'alert') }];
+  var B = [figures(['monthly', 'annual', 'noprice'], [
+    kpi(tr('today.recurring'), approx(rec) + fmtShort(rec.monthly), grp ? tn('trk.live', nLive) : tr('subs.incl_domains'), '', null, 'wallet'),
+    kpi(tr('subs.k_annual'), approx(rec) + fmtShort(rec.annual), tr('subs.if_keep'), '', null, 'trend'),
+    kpi(tr('subs.k_noprice'), tn(groupOn('domains') && (!grp || grp === 'domains') ? 'subs.n_plans_domains' : 'tb.u.plan', rec.unknown), rec.unknown ? tr('subs.noprice_note') : tr('subs.all_priced'), (rec.unknown ? 'amber' : ''), null, 'alert')])];
   // decide: plans renewing within 30 days that still need Keep / Drop
   var soon = decs.filter(function (x) { return x.c === 'subscriptions' && x.at - t <= 30 * core.DAY && (!grp || core.groupOfPlan(x.rec) === grp); });
   var decide = sectionHead('cal', tr('subs.decide'), soon.length || null, soon.length ? 'amber' : 'green') + (soon.length ? soon.map(function (x) {
@@ -72,8 +74,8 @@ export function vSubs() {
   }).join('') : okLine(tr('subs.none_to_decide')));
   var hints = core.savingsHints(S.db).filter(function (x) { return !grp || (x.sub ? core.groupOfPlan(x.sub) === grp : grp === 'domains'); }), hs = S.hintsAll ? hints : hints.filter(function (x) { return x.kind !== 'no_website'; }).slice(0, 6), nNoWeb = hints.filter(function (x) { return x.kind === 'no_website'; }).length;
   var save = sectionHead('trend', tr('today.savings'), hs.length || null, hs.length ? 'amber' : '', '', null, 'save') +
-    (hs.length ? hs.map(function (x) { var c = x.sub ? 'subscriptions' : 'domains', r = x.sub || x.domain; return lrow(logoOf(c, r), h(r.name), h(hintText(x)), x.monthly ? '≈ ' + fmtShort(x.monthly) + '<small>' + tr('today.per_month') + '</small>' : '', c + ':' + r.id); }).join('') : okLine(tr('today.no_savings'))) + (nNoWeb ? '<button class="linkbtn" data-act="hintsall">' + (S.hintsAll ? tr('today.collapse') : tn('subs.more_domains', nNoWeb)) + '</button>' : '');
-  B.push({ id: 'decide', w: 2, html: blk(2, decide, 'hero') }, { id: 'savings', w: 1, html: blk(1, save) });
+    (hs.length ? hs.map(hintRow).join('') : okLine(tr('today.no_savings'))) + (nNoWeb ? '<button class="linkbtn" data-act="hintsall">' + (S.hintsAll ? tr('today.collapse') : tn('subs.more_domains', nNoWeb)) + '</button>' : '');
+  B.push({ id: 'decide', w: 2, stretch: true, html: blk(2, decide, 'hero') }, { id: 'savings', w: 1, stretch: true, html: blk(1, save) });
   B.push({ id: 'all', w: 3, html: blk(3, toolbar('subs', CH, 'tb.u.plan', canc + sel('cat', tr('subs.any_cat'), Object.keys(L.cat).map(function (k) { return [k, L.cat[k]]; })) + sel('pm', tr('subs.any_card'), pmOpts()), { head: true, tabs: tabs, also: ['cat', 'pm'] }) + table + '<span class="vh"><h2>' + h(grp ? groupName(grp) : tr('subs.all')) + '</h2></span>', 'flat') });
   return html + arrange('subs', B);
 }

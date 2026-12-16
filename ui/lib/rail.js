@@ -116,21 +116,43 @@ export function tokensToday(accountId) {
   const today = S.usage?.turns?.[accountId]?.today; if (!today?.turns) return '';
   return '<small>' + h(tr('ai.tokens_today', { n: today.tokens.total.toLocaleString(locale()) }) + (today.unknown ? ' · ' + tn('ai.tokens_unknown', today.unknown) : '')) + '</small>';
 }
-// One account on Today answers one question: how much is left and when it fills up, when it works again, or how old the number is. An old number is grey, never green.
-function quotaRow(r) {
-  const k = kind(r), w = k === 'blank' ? null : k === 'old' ? known(r) : r.tight, a = r.a;
-  const back = k === 'limit' && Math.max(0, ...r.u.windows.filter(x => x.state === 'limit').map(x => x.resetsAt || 0));
-  const say = k === 'limit' ? (back > now() ? h(tr('ai.back_at', { when: dayTime(back) })) : h(tr('chat.no_quota'))) :
-    k === 'old' ? h(tr('ai.number_from', { ago: ago(w.observedAt) })) : k === 'blank' ? '' : (k === 'low' ? h(tr('ai.almost')) + '. ' : '') + refill(w);
-  return '<div class="aq-r" data-st="' + k + '" data-open="accounts:' + h(a.id) + '">' + (a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform)) +
-    '<div class="aq-m"><div class="aq-t"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b>' + (w?.value == null ? '<span>' + h(tr('ai.no_number')) + '</span>' : '<b class="num">' + percent(w) + '%</b>') + '</div>' +
-    (w?.value == null ? '' : usageBar(k === 'old' ? { value: w.value } : w)) + '<div class="aq-f"><small>' + say + '</small>' + accountActs(r) + '</div></div></div>';
+// An account whose number arrives by itself: it has its own link, or it is a Claude login and Claude Code is linked (that link follows whoever is signed in).
+export function automatic(r) {
+  const on = (S.usage?.sources || []).filter(s => s.on && s.code !== 'unlinked');
+  return on.some(s => s.accountId === r.a.id) || (r.a.platform === 'claude' && !!r.email && on.some(s => s.adapter === 'claude-code'));
 }
-const ROW_ORDER = ['ready', 'low', 'old', 'limit', 'unknown', 'blank'];
+// Old numbers share one button at the head of their group: check again where a link can, type only where no link exists.
+export function oldAction(rows) {
+  const typed = rows.filter(r => !automatic(r)), linked = (S.usage?.sources || []).filter(s => s.on && s.code !== 'unlinked' && rows.some(r => r.a.id === s.accountId));
+  if (typed.length) return '<button class="btn sm" data-act="new-obs"' + (typed.length === 1 ? ' data-v="' + h(typed[0].a.id) + '"' : '') + '>' + h(tr('ai.enter')) + '</button>';
+  return linked.length ? '<button class="btn sm" data-act="usage-refresh"' + (linked.length === 1 ? ' data-source="' + h(linked[0].id) + '"' : '') + (S.usageBusy ? ' disabled' : '') + '>' + h(tr('ai.refresh_one')) + '</button>' : '';
+}
+export const followsLogin = rows => rows.some(r => automatic(r) && !S.usage.sources.some(s => s.accountId === r.a.id)) ? '<p class="rw-note">' + h(tr('ai.follows')) + '</p>' : '';
+export const accountLogo = a => a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
+export const isOld = r => ['old', 'unknown', 'blank'].includes(kind(r));
+// One account on Today answers one question: how much is left and when it fills up, or when it works again.
+function quotaRow(r) {
+  const k = kind(r), w = r.tight, a = r.a;
+  const back = k === 'limit' && Math.max(0, ...r.u.windows.filter(x => x.state === 'limit').map(x => x.resetsAt || 0));
+  const say = k === 'limit' ? (back > now() ? h(tr('ai.back_at', { when: dayTime(back) })) : h(tr('chat.no_quota'))) : (k === 'low' ? h(tr('ai.almost')) + '. ' : '') + refill(w);
+  return '<div class="aq-r" data-st="' + k + '" data-open="accounts:' + h(a.id) + '">' + accountLogo(a) +
+    '<div class="aq-m"><div class="aq-t"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b>' + (w?.value == null ? '' : '<b class="num">' + percent(w) + '%</b>') + '</div>' +
+    (w?.value == null ? '' : usageBar(w)) + '<div class="aq-f"><small>' + say + '</small>' + accountActs(r) + '</div></div></div>';
+}
+// An old number is one thin grey line, so it never looks like one you can act on.
+function oldRow(r) {
+  const w = known(r);
+  return '<div class="rw slim" data-st="old" data-open="accounts:' + h(r.a.id) + '">' + accountLogo(r.a) + '<div class="tw"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b></div>' +
+    (w ? '<span class="rw-w">' + h(ago(w.observedAt)) + '</span><b class="num">' + percent(w) + '%</b>' : '<span class="rw-w">' + h(tr('ai.no_number')) + '</span>') + '</div>';
+}
+const ROW_ORDER = ['ready', 'low', 'limit', 'old', 'unknown', 'blank'];
+export const byUse = (x, y) => ROW_ORDER.indexOf(kind(x)) - ROW_ORDER.indexOf(kind(y));
 function quotaBlock() {
   const rows = usageRows(); if (!rows.length) return null;
-  rows.sort((x, y) => ROW_ORDER.indexOf(kind(x)) - ROW_ORDER.indexOf(kind(y)) || (x.u.resetAt || 0) - (y.u.resetAt || 0));
-  return { cls: '', head: sectionHead('gauge', tr('aiq.title'), rows.length, '', shLink('#/ai', tr('today.details'))), body: '<div class="aq-body">' + rows.map(quotaRow).join('') + '</div>' };
+  rows.sort((x, y) => byUse(x, y) || (x.u.resetAt || 0) - (y.u.resetAt || 0));
+  const old = rows.filter(isOld);
+  return { cls: '', rows: rows.length, head: sectionHead('gauge', tr('aiq.title'), rows.length, '', shLink('#/ai', tr('today.details'))), body: '<div class="aq-body">' + rows.filter(r => !isOld(r)).map(quotaRow).join('') + '</div>' +
+    (old.length ? '<div class="rw-cap"><span>' + h(tr('ai.g.old')) + '</span>' + oldAction(old) + '</div>' + old.map(oldRow).join('') + followsLogin(old) : '') };
 }
 function cardsBlock() {
   var pms = S.db.paymentMethods.filter(function (p) { return p.status !== 'closed'; }); if (!pms.length) return null;
@@ -156,7 +178,7 @@ export function railBlocks() {
   // a block of a group that is switched off (AI quota = ai, domains expiring = domains) is not built at all; its saved place in the layout stays
   var out = [], gs = startedBlock(), q = groupOn('ai') ? quotaBlock() : null, c = cardsBlock(), d = groupOn('domains') ? domainsBlock() : null;
   if (gs) out.push(gs); // the setup checklist leads the column until it is hidden
-  if (q) out.push({ id: 'aiquota', w: 1, stretch: true, html: blk(1, q.head + q.body, q.cls) });
+  if (q) out.push({ id: 'aiquota', w: 1, rows: q.rows, stretch: true, html: blk(1, q.head + q.body, q.cls) });
   if (c) out.push({ id: 'cards', w: 1, stretch: true, html: blk(1, c.head + c.body, c.cls) });
   if (d) out.push({ id: 'domains_exp', w: 1, stretch: true, html: blk(1, d.head + d.body, d.cls) });
   return out;

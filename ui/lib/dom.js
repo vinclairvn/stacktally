@@ -119,3 +119,5 @@ export function copyText(v) {
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(v).then(done, fallback); else fallback();
   function fallback() { var ta = document.createElement('textarea'); ta.value = v; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { prompt(t('dom.copy_manual'), v); } ta.remove(); }
 }
+// The figures of a page are of one kind, so they are one block with engraved lines between them. was: the ids of the tiles it replaced, for a layout saved before.
+export function figures(was, tiles) { return { id: 'money', was: was, w: 3, html: blk(3, '<div class="figs">' + tiles.join('') + '</div>', '', ' data-name="' + h(t('figs.name')) + '"') }; }

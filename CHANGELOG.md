@@ -16,7 +16,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - AI quota has one rule on both pages: a current number offers Chat, an old one is grey and offers a refresh, a reached limit says when the account works again.
 - A payment card looks like the card in your hand wherever you add, edit or open one, and asks for the last 4 digits only. A longer number is cut to its last 4 digits and the page says so.
 - One colour per kind of button: teal goes forward, white goes back or cancels, red deletes. Deleting is confirmed in the app, and the question names what goes.
-- Plans and AI plans share one table: renewal day, card, original price, cost per month, decision. On a phone each plan is one block.
+- One set of sizes for the whole app: five font sizes, three logo sizes, three kinds of row. Large is the page's one answer, normal is what needs you soon, slim is everything else.
+- Today: the three money figures share one block, the to-do list has one line for each kind of work, and blocks side by side have the same height.
+- The calendar is a ruled month sheet: each charge shows its logo, name and amount on its day, and the last column adds up the week. A domain that expires is marked on its day.
+- AI accounts: one answer (the account to use now), then one list of accounts and plans with what is left, when it refills, the renewal and the price. Old numbers stand in their own grey group.
+- A linked account is never asked to have its number typed. "Enter number" shows only for accounts without a link.
+- On a phone each plan is one block.
 
 ### Fixed
 - A bill added from a file or pasted text asks whether it is paid. An unpaid one is kept as an invoice and does not count as money spent, and the same invoice number is not recorded twice.

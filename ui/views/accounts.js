@@ -1,6 +1,6 @@
 import { arrange } from '../arrange.js';
 import { twoFAChip, unvDot } from '../lib/chips.js';
-import { blk, copyBtn, copyable, extBtn, h, ic, kpi, lrow, pageHead, sectionHead } from '../lib/dom.js';
+import { blk, copyBtn, copyable, extBtn, figures, h, ic, kpi, lrow, pageHead, sectionHead } from '../lib/dom.js';
 import { cap, now } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoImg, pmLogo, provTile } from '../lib/logos.js';
@@ -14,9 +14,10 @@ export function vAccounts() {
   var html = pageHead(tr('nav.accounts'), null, '<button class="btn" data-act="new" data-c="emails">' + ic('plus') + tr('acc.add_email') + '</button><button class="btn pri" data-act="new" data-c="accounts">' + ic('plus') + tr('acc.add_account') + '</button>');
   var no2fa = S.db.emails.filter(function (e) { return e.twoFA !== 'on'; }).length, bad = S.db.accounts.filter(function (a) { return ['restricted', 'suspended', 'recovering'].indexOf(a.status) >= 0; }).length;
   var risks = core.cardRisks(S.db, t), nRisk = risks.reduce(function (n, r) { return n + r.providers.length; }, 0);
-  var B = [{ id: 'k_email', w: 1, stretch: true, html: kpi(tr('acc.k_email'), tn('tb.u.email', S.db.emails.length), no2fa ? tn('acc.no2fa', no2fa) : tr('acc.all2fa'), 's1' + (no2fa ? ' amber' : ''), null, 'accounts') },
-    { id: 'k_accounts', w: 1, stretch: true, html: kpi(tr('col.account'), tn('tb.u.account', S.db.accounts.length), bad ? tn('acc.bad', bad) : tr('acc.none_bad'), 's1' + (bad ? ' red' : ''), null, 'accounts') },
-    { id: 'k_cards', w: 1, stretch: true, html: kpi(tr('acc.k_cards'), tn('acc.n_cards', S.db.paymentMethods.length), nRisk ? tn('acc.risk_cards', nRisk) : tr('acc.no_card_risk'), 's1' + (nRisk ? ' red' : ''), null, 'cards') }];
+  var B = [figures(['k_email', 'k_accounts', 'k_cards'], [
+    kpi(tr('acc.k_email'), tn('tb.u.email', S.db.emails.length), no2fa ? tn('acc.no2fa', no2fa) : tr('acc.all2fa'), (no2fa ? 'amber' : ''), null, 'accounts'),
+    kpi(tr('col.account'), tn('tb.u.account', S.db.accounts.length), bad ? tn('acc.bad', bad) : tr('acc.none_bad'), (bad ? 'red' : ''), null, 'accounts'),
+    kpi(tr('acc.k_cards'), tn('acc.n_cards', S.db.paymentMethods.length), nRisk ? tn('acc.risk_cards', nRisk) : tr('acc.no_card_risk'), (nRisk ? 'red' : ''), null, 'cards')])];
   var et = tbl({ key: 'emails', rows: S.db.emails, csv: null, id: function (e) { return e.id; }, open: function (e) { return 'emails:' + e.id; }, text: function (e) { return e.address; },
     cols: [{ k: 'addr', h: 'col.email', sort: function (e) { return e.address; }, cell: function (e) { return '<div class="row" style="gap:10px;flex-wrap:nowrap">' + logoImg('gmail') + copyable(e.address) + '</div>'; } },
       { k: 'accs', h: 'col.accounts_using', sort: function (e) { return S.db.accounts.filter(function (a) { return a.loginEmailId === e.id; }).length; }, cell: function (e) { var accs = S.db.accounts.filter(function (a) { return a.loginEmailId === e.id || a.recoveryEmailId === e.id; }); return accs.length ? accs.map(function (a) { return '<span class="chip acc-chip">' + provTile(a.providerId, a.platform).replace('class="logo', 'class="logo xs').replace('class="tile', 'class="tile xs') + h(label('accounts', a)) + '</span>'; }).join('') : '<span class="muted">—</span>'; } },

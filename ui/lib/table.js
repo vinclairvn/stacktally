@@ -76,7 +76,7 @@ export function bulkSet(key, field, value) {
 }
 export function csvDownload(key, onlyPicked) {
   var t = S.tbls[key]; if (!t || !t.sp.csv) return;
-  var rows = t.rows; if (onlyPicked) { var pk = S.picked[key] || {}; rows = rows.filter(function (r) { return pk[t.sp.id(r)]; }); }
+  var rows = t.rows; if (t.sp.csvOnly) rows = rows.filter(t.sp.csvOnly); if (onlyPicked) { var pk = S.picked[key] || {}; rows = rows.filter(function (r) { return pk[t.sp.id(r)]; }); }
   var text = core.toCSV(rows, core.exportCols(S.db, t.sp.csv, tr)), name = t.sp.csv + '_' + core.isoVN(now()).slice(0, 10) + (key === 'ledger' && lfState().m ? tr('tb.csv_month', { m: lfState().m }) : '') + '.csv';
   var blob = new Blob([text], { type: 'text/csv;charset=utf-8' }), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);

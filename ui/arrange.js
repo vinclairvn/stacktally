@@ -12,7 +12,7 @@ import { $app, S } from './state.js';
 // Without a saved layout the page looks exactly as the code built it.
 function unesc(x) { return x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); }
 function nameOf(html, id) {
-  var m = /<h2>(.*?)<\/h2>/.exec(html) || /class="k">(.*?)<\/div>/.exec(html) || /<h3[^>]*>(.*?)<\/h3>/.exec(html);
+  var m = / data-name="(.*?)"/.exec(html) || /<h2>(.*?)<\/h2>/.exec(html) || /class="k">(.*?)<\/div>/.exec(html) || /<h3[^>]*>(.*?)<\/h3>/.exec(html);
   return m ? unesc(m[1].replace(/<[^>]+>/g, '')).trim() || id : id;
 }
 // The icon of a block: the one on its section head (or KPI tile); a block with a logo or none gets the grid icon.
@@ -20,7 +20,7 @@ function iconOf(html) {
   var m = /<span class="(?:sh-ic [^"]*|kic)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">(.*?)<\/svg>/.exec(html);
   return m ? '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + m[1] + '</svg>' : ic('grid');
 }
-function layoutOf(page, defs) { return normalizeLayout(savedFor(S.db.settings && S.db.settings.ui, page), defs.map(function (d) { return { id: d.id, w: d.w, hidden: d.hidden }; })); }
+function layoutOf(page, defs) { return normalizeLayout(savedFor(S.db.settings && S.db.settings.ui, page), defs.map(function (d) { return { id: d.id, w: d.w, hidden: d.hidden, was: d.was }; })); }
 var GAPS = []; // ids removed in this arrange session: each leaves an empty slot until Done
 var ADD = false; // the "Add block" panel is open
 function liveGaps(layout) { return layout.filter(function (b) { return b.hidden && GAPS.indexOf(b.id) >= 0; }).map(function (b) { return b.id; }); }

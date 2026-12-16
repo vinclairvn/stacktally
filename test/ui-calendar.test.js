@@ -206,7 +206,9 @@ test('an empty selected day lists the next charge, including across a month boun
 test('the default bottom row: few items and nothing red = calendar and hints, the to-do list waits; many items = the to-do list first, the calendar below', () => {
   load(mk([plan('sub_a', '2026-12-11', 20), plan('sub_b', '2026-12-20', 30)]));
   let page = at(() => vToday()); const order = (h) => [...h.matchAll(/<section class="blk s(\d) ([^"]*)"/g)].map((m) => m[2].trim());
-  assert.ok(page.indexOf('class="blk s2 cal"') > 0 && page.indexOf('Ways to save') > page.indexOf('class="blk s2 cal"'));
+  assert.ok(page.indexOf('class="blk s3 cal"') > 0 && !page.includes('Ways to save'), 'no hint: the calendar takes the row');
+  const unsure = mk([plan('sub_a', '2026-12-11', 20), plan('sub_b', '2026-12-20', 30, { status: 'unknown' })]); load(unsure);
+  page = at(() => vToday()); assert.ok(page.indexOf('Ways to save') > 0);
   assert.ok(!/<h2>To do<\/h2>/.test(page), 'the to-do list is hidden by default');
   load(mk(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((x, i) => plan('sub_' + x, '2026-12-' + (10 + i), 5))));
   page = at(() => vToday());
@@ -222,5 +224,5 @@ test('dismiss all: the hints are hidden by key and stay hidden; a new hint shows
   const ops = hintsDismissOps(); assert.equal(ops[0].key, 'ui'); assert.deepEqual(ops[0].value.hintsDismissed, hint.map((x) => x.kind + ':' + x.sub.id));
   db.settings.ui = ops[0].value; load(db);
   const after = at(() => vToday());
-  assert.doesNotMatch(after, /data-act="hints-dismiss"/); assert.match(after, /Nothing to cut right now/);
+  assert.doesNotMatch(after, /data-act="hints-dismiss"/); assert.doesNotMatch(after, /Ways to save/, 'nothing to save: no empty card');
 });

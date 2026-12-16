@@ -12,6 +12,8 @@ export function normalizeLayout(saved, defs) {
   var byId = idMap(), out = [];
   defs.forEach(function (d) { byId[d.id] = d; });
   if (Array.isArray(saved)) saved.forEach(function (s) {
+    var heir = s && typeof s === 'object' && defs.find(function (d) { return d.was && d.was.indexOf(s.id) >= 0; }); // one block took the place of several older ones
+    if (heir && !saved.some(function (x) { return x && x.id === heir.id; })) s = { id: heir.id, w: heir.w, hidden: s.hidden };
     if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !own(byId, s.id) || out.some(function (o) { return o.id === s.id; })) return;
     out.push({ id: s.id, w: clampWidth(s.w, byId[s.id].w), hidden: s.hidden === true });
   });

@@ -27,7 +27,7 @@ export function monthCells(y, m) {
   return out;
 }
 function isCharge(e) { return e.kind === 'charge' || e.kind === 'domain_autorenew'; }
-function dayItems() { return { paid: [], charges: [], trials: [], overdue: [] }; }
+function dayItems() { return { paid: [], charges: [], trials: [], overdue: [], expires: [] }; }
 
 // Use the same payment window for the day cells and the paid total.
 export function monthModel(db, ym, nowMs) {
@@ -42,13 +42,14 @@ export function monthModel(db, ym, nowMs) {
     if (isCharge(e) && k >= todayKey) day(k).charges.push(e);
     else if (e.kind === 'trial_ends') day(k).trials.push(e);
     else if (e.kind === 'overdue') day(k).overdue.push(e);
+    else if (e.kind === 'domain_expires' && k >= todayKey) day(k).expires.push(e); // it ends that day; no money leaves by itself
   });
   var keys = Object.keys(by).sort(), withCharge = keys.filter(function (k) { return by[k].charges.length; });
   var charges = withCharge.flatMap(function (k) { return by[k].charges; });
   var col = core.convertColumn(db, charges.map(moneyOf), core.reportCurrencyOf(db), null);
   var next = withCharge[0] || null;
   var cells = monthCells(y, m).map(function (c) { return Object.assign(dayItems(), c, c.inMonth && by[c.key]); });
-  return { ym: ym, y: y, m: m, todayKey: todayKey, cells: cells, charges: charges, total: col.total, priced: col.rows.some(function (x) { return x.amount != null; }),
+  return { ym: ym, y: y, m: m, todayKey: todayKey, cells: cells, paidTo: paidTo, charges: charges, total: col.total, priced: col.rows.some(function (x) { return x.amount != null; }),
     paid: paid, paidTotal: core.spend(db, r.from, paidTo), next: next, daysWith: withCharge.length };
 }
 function state(nowMs) {
@@ -110,17 +111,29 @@ export function calKey(e) {
 function monthTitle(y, m, inline) { return t(inline ? 'cal.in_month' : 'cal.month', { month: monName(m), y: y }); }
 function dayText(c) { return wdName(c.wd) + ', ' + fmtDate(core.fromVN(c.y, c.m, c.d)); }
 function chargeLogo(e) { return e.sub ? logoOf('subscriptions', e.sub) : logoOf('domains', e.domain); }
+function brief(n) { return fmtRep(n, { compact: true, min: 1000 }); }
+// What a day, or a week, comes to: recorded payments and the charges still to come.
+function sumOf(md, cells) {
+  var day = cells.filter(function (c) { return c.inMonth; }); if (!day.length) return null;
+  var from = core.fromVN(day[0].y, day[0].m, day[0].d), last = day[day.length - 1], to = Math.min(core.fromVN(last.y, last.m, last.d + 1), md.paidTo);
+  var ch = day.flatMap(function (c) { return c.charges; }), has = ch.length || day.some(function (c) { return c.paid.length; }); if (!has) return null;
+  var paid = to > from ? core.spend(S.db, from, to) : { total: 0 }, col = core.convertColumn(S.db, ch.map(moneyOf), reportCurrency(), null);
+  if (!day.some(function (c) { return c.paid.length; }) && !col.rows.some(function (r) { return r.amount != null; })) return null;
+  return paid.total + (col.total.amount || 0);
+}
 function cell(c, md, sel, cur) {
   if (!c.inMonth) return '<span class="cal-d out" role="gridcell" aria-hidden="true"><span class="cal-n">' + c.d + '</span></span>';
-  var n = c.charges.length, p = c.paid.length, today = c.key === md.todayKey, on = c.key === sel;
-  var logos = c.paid.slice(0, MAX_LOGOS).map(function (r) {
-    return '<span class="cal-paid" aria-hidden="true">' + provTile(r.providerId) + ic('check') + '</span>';
-  }).concat(c.charges.slice(0, Math.max(0, MAX_LOGOS - p)).map(chargeLogo)).join('');
+  var n = c.charges.length, p = c.paid.length, today = c.key === md.todayKey, on = c.key === sel, sum = sumOf(md, [c]);
+  var logos = c.paid.slice(0, MAX_LOGOS).map(function (r) { return '<span class="cal-paid" aria-hidden="true">' + provTile(r.providerId) + '</span>'; })
+    .concat(c.charges.slice(0, Math.max(0, MAX_LOGOS - p)).map(chargeLogo)).join('');
+  if (!n && !p && c.expires.length) logos = chargeLogo(c.expires[0]);
   var more = n + p - MAX_LOGOS;
   if (more > 0) logos += '<span class="cal-more">+' + more + '</span>';
-  var marks = (c.overdue.length ? '<span class="cal-mk red" title="' + h(t('cal.mk_overdue')) + '">' + ic('alert') + '</span>' : '') + (c.trials.length ? '<span class="cal-mk amber" title="' + h(t('cal.mk_trial')) + '">' + ic('clock') + '</span>' : '');
-  var label = dayText(c) + (p ? ', ' + tn('cal.n_paid', p) : '') + (n ? ', ' + tn('cal.n_charges', n) : '') + (c.trials.length ? ', ' + t('cal.mk_trial') : '') + (c.overdue.length ? ', ' + t('cal.mk_overdue') : '');
-  return '<button type="button" class="cal-d' + (today ? ' today' : '') + (on ? ' sel' : '') + (n || p || marks ? ' has' : '') + '" role="gridcell" data-act="cal-sel" data-v="' + c.key + '" data-cal-day="' + c.key + '" tabindex="' + (c.key === cur ? 0 : -1) + '" aria-selected="' + on + '"' + (today ? ' aria-current="date"' : '') + ' aria-label="' + h(label) + '"><span class="cal-n">' + c.d + '</span><span class="cal-l">' + logos + marks + '</span></button>';
+  var name = n + p === 1 ? (p ? c.paid[0].label || '' : (c.charges[0].sub || c.charges[0].domain).name) : n + p ? tn('cal.n_charges', n + p) : c.expires.length ? c.expires[0].domain.name : '';
+  var marks = (p && !n ? '<span class="cal-mk green" title="' + h(tn('cal.n_paid', p)) + '">' + ic('check') + '</span>' : '') + (c.overdue.length ? '<span class="cal-mk red" title="' + h(t('cal.mk_overdue')) + '">' + ic('alert') + '</span>' : '') + (c.trials.length ? '<span class="cal-mk amber" title="' + h(t('cal.mk_trial')) + '">' + ic('clock') + '</span>' : '') + (c.expires.length ? '<span class="cal-mk amber" title="' + h(t('today.r_dom_expires')) + '">' + ic('domains') + '</span>' : '');
+  var label = dayText(c) + (p ? ', ' + tn('cal.n_paid', p) : '') + (n ? ', ' + tn('cal.n_charges', n) : '') + (c.trials.length ? ', ' + t('cal.mk_trial') : '') + (c.overdue.length ? ', ' + t('cal.mk_overdue') : '') + (c.expires.length ? ', ' + t('today.r_dom_expires') : '');
+  return '<button type="button" class="cal-d' + (today ? ' today' : '') + (on ? ' sel' : '') + (n ? ' due' : p ? ' paid' : '') + (c.key < md.todayKey ? ' gone' : '') + '" role="gridcell" data-act="cal-sel" data-v="' + c.key + '" data-cal-day="' + c.key + '" tabindex="' + (c.key === cur ? 0 : -1) + '" aria-selected="' + on + '"' + (today ? ' aria-current="date"' : '') + ' aria-label="' + h(label) + '"><span class="cal-n">' + c.d + '</span>' + (marks ? '<span class="cal-mks">' + marks + '</span>' : '') +
+    (logos ? '<span class="cal-l">' + logos + '</span><span class="cal-nm">' + h(name) + '</span>' + (!sum ? '' : '<b class="num">' + h(brief(sum)) + '</b>') : '') + '</button>';
 }
 function dayRow(e) {
   var s = e.sub, d = e.domain, name = s ? s.name : d.name, g = groupsOn().length > 1 ? groupChip(s ? core.groupOfPlan(s) : 'domains') : '';
@@ -155,11 +168,14 @@ export function calendarBlock(nowMs) {
   var defaultDay = md.next || (firstActivity && firstActivity.key) || (thisMonth ? md.todayKey : days[0].key);
   var sc = days.find(function (c) { return c.key === st.sel; }) || days.find(function (c) { return c.key === defaultDay; });
   var cur = days.some(function (c) { return c.key === st.cur; }) ? st.cur : sc.key;
-  var wds = [1, 2, 3, 4, 5, 6, 0].map(function (i) { return '<span role="columnheader" abbr="' + h(wdName(i)) + '">' + h(t('cal.wd.' + i)) + '</span>'; }).join('');
+  var wds = [1, 2, 3, 4, 5, 6, 0].map(function (i) { return '<span role="columnheader" abbr="' + h(wdName(i)) + '">' + h(t('cal.wd.' + i)) + '</span>'; }).join('') + '<span class="cal-wk" role="columnheader">' + h(t('cal.week')) + '</span>';
   var rows = '';
-  for (var i = 0; i < md.cells.length; i += 7) rows += '<div class="cal-row" role="row">' + md.cells.slice(i, i + 7).map(function (c) { return cell(c, md, sc.key, cur); }).join('') + '</div>';
+  for (var i = 0; i < md.cells.length; i += 7) {
+    var week = md.cells.slice(i, i + 7), sum = sumOf(md, week);
+    rows += '<div class="cal-row' + (week.some(function (c) { return c.paid.length || c.charges.length || c.expires.length; }) ? '' : ' bare') + '" role="row">' + week.map(function (c) { return cell(c, md, sc.key, cur); }).join('') + '<span class="cal-wk num" role="gridcell">' + (sum == null ? '' : h(brief(sum))) + '</span></div>';
+  }
   var nav = '<div class="cal-bar"><button type="button" class="ib cal-nav" data-act="cal-prev" aria-label="' + h(t('cal.prev')) + '"' + (st.ym === st.earliest ? ' aria-disabled="true"' : '') + '>' + ic('chev_l') + '</button><b class="cal-mo">' + h(monthTitle(md.y, md.m)) + '</b><button type="button" class="ib cal-nav" data-act="cal-next" aria-label="' + h(t('cal.next')) + '">' + ic('chev_r') + '</button><button type="button" class="btn sm cal-today" data-act="cal-today"' + (thisMonth && sc.key === defaultDay ? ' aria-disabled="true"' : '') + '>' + h(t('cal.today')) + '</button></div>';
-  var events = sc.overdue.concat(sc.charges, sc.trials), dayRows = '', side;
+  var events = sc.overdue.concat(sc.charges, sc.trials, sc.expires), dayRows = '', side;
   if (empty) side = '<div class="cal-empty"><p>' + h(t('cal.empty')) + '</p><button type="button" class="btn" data-act="new" data-c="subscriptions">' + ic('plus') + h(t('cal.add_first')) + '</button></div>';
   else {
     var date = dayText(sc), caption;
@@ -177,7 +193,7 @@ export function calendarBlock(nowMs) {
   if (thisMonth || past) foot += summary(t(thisMonth ? 'cal.paid_so_far' : 'cal.paid_month', { month: month }) + (past ? ':' : ''), approx(md.paidTotal) + fmtRep(md.paidTotal.total), md.paid.length ? tn('cal.n_paid', md.paid.length) : '');
   if (!past) foot += summary(t(thisMonth ? 'cal.total_left' : 'cal.total', { month: month }), md.priced ? approx(md.total) + fmtRep(md.total.amount) : fmtRep(0), md.charges.length ? tn('cal.n_charges', md.charges.length) : '');
   var head = sectionHead('cal', t('cal.title'), null, '', shLink('#/subs/all', t('cal.view_all')), null, 'money');
-  return { id: 'calendar', w: 2, html: blk(2, head + nav + '<div class="cal-body' + (dayRows ? '' : ' cal-single') + '"><div class="cal-gw"><div class="cal-g" role="grid" aria-label="' + h(monthTitle(md.y, md.m)) + '"><div class="cal-wd" role="row">' + wds + '</div>' + rows + '</div></div><div class="cal-side">' + side + '</div></div>' + foot, 'cal') };
+  return { id: 'calendar', w: 2, html: blk(2, head + nav + '<div class="cal-body"><div class="cal-gw"><div class="cal-g" role="grid" aria-label="' + h(monthTitle(md.y, md.m)) + '"><div class="cal-wd" role="row">' + wds + '</div>' + rows + '</div></div><div class="cal-side' + (st.sel || empty ? '' : ' auto') + '">' + side + '</div></div><div class="cal-feet">' + foot + '</div>', 'cal') };
 }
 // The empty calendar carries the one "Add your first plan" button of an empty workspace (the Getting started list drops its own while the calendar is shown).
 export function calendarOwnsFirstPlan() {

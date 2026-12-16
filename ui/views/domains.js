@@ -1,7 +1,7 @@
 import { arrange } from '../arrange.js';
 import { autoChip, decideSeg, dueChip, pmChip, unvDot } from '../lib/chips.js';
 import { emptyDomains } from '../lib/empty.js';
-import { blk, extBtn, h, ic, kpi, lrow, pageHead, sectionHead } from '../lib/dom.js';
+import { blk, extBtn, figures, h, ic, kpi, lrow, pageHead, sectionHead } from '../lib/dom.js';
 import { approx, fmtDate, fmtShort, groupBy, now, reportCurrency, ymLabel } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoImg, provTile } from '../lib/logos.js';
@@ -55,9 +55,10 @@ export function vDomains() {
     total: function (rs) { var c = core.convertColumn(S.db, rs.map(entry), reportCurrency(), null); return { name: '<b>' + tr('dom.total') + '</b><small>' + tn('tb.u.domain', rs.length) + '</small>', rep: '<b class="num">' + h(totalText(c.total)) + '</b>' }; } });
   var html = pageHead(tr('nav.domains'), h(tn('filt.lede_domains', live.length)), (S.db.domains.length ? '<button class="btn" data-act="export-ics" title="' + h(tr('ics.hint')) + '">' + ic('cal') + tr('filt.ics') + '</button><button class="btn" data-act="csv" data-t="domains">' + ic('download') + tr('tb.csv') + '</button><button class="btn pri" data-act="new" data-c="domains">' + ic('plus') + tr('dom.add_domain') + '</button>' : ''));
   if (!S.db.domains.length) return html + emptyDomains(S.domDraft);
-  var B = [{ id: 'held', w: 1, stretch: true, html: kpi(tr('dom.k_held'), tn('tb.u.domain', live.length), tr('dom.next12', { v: approx({ estimated: yrEst, unknown: noPrice }) + fmtShort(yrTotal), c: tn('todo.n_charges', yr.length).replace(/ /g, ' ') }), 's1', null, 'domains') },
-    { id: 'd90', w: 1, stretch: true, html: kpi(tr('dom.k_90'), tn('tb.u.domain', n90), nOff ? tn('dom.n_off', nOff) : tr('dom.all_auto'), 's1' + (nOff ? ' red' : n90 ? ' amber' : ''), null, 'cal') },
-    { id: 'noprice', w: 1, stretch: true, html: kpi(tr('dom.k_noprice'), tn('tb.u.domain', noPrice), noPrice ? tr('dom.noprice_note') : tr('dom.all_priced'), 's1' + (noPrice ? ' amber' : ''), null, 'alert') }];
+  var B = [figures(['held', 'd90', 'noprice'], [
+    kpi(tr('dom.k_held'), tn('tb.u.domain', live.length), tr('dom.next12', { v: approx({ estimated: yrEst, unknown: noPrice }) + fmtShort(yrTotal), c: tn('todo.n_charges', yr.length).replace(/ /g, ' ') }), '', null, 'domains'),
+    kpi(tr('dom.k_90'), tn('tb.u.domain', n90), nOff ? tn('dom.n_off', nOff) : tr('dom.all_auto'), (nOff ? 'red' : n90 ? 'amber' : ''), null, 'cal'),
+    kpi(tr('dom.k_noprice'), tn('tb.u.domain', noPrice), noPrice ? tr('dom.noprice_note') : tr('dom.all_priced'), (noPrice ? 'amber' : ''), null, 'alert')])];
   var view = S.domView || lsGet('stacktally:domview') || 'month';
   var sw = utabs([{ attrs: 'data-act="domview" data-v="month"', icon: ic('cal'), label: tr('dom.by_month'), on: view === 'month' }, { attrs: 'data-act="domview" data-v="table"', icon: ic('rows'), label: tr('dom.full_table'), on: view === 'table' }], tr('filt.view'));
   // registrar tabs: All plus one per registrar, each with its logo and live domain count

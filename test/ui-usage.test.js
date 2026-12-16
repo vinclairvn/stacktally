@@ -94,26 +94,34 @@ test('nothing recorded, old and expired readings never recommend a ready account
   read('work', [win('week', 12, 48)], 30);
   assert.match(choose().title, /old.*Refresh/);
   read('home', [win('5h', 1, -0.5)]);
-  assert.match(vAI(), /Waiting for an update/);
+  assert.match(vAI(), /Old numbers[^]*st-old/);
   for (const html of [vAI(), railBlocks().find(b => b.id === 'aiquota').html]) {
     assert.doesNotMatch(html, /Ready to use|Use this one|Use home now/);
   }
 });
-test('cards: the one to use leads, an old number says so, a missing one asks for it, and every figure is what is left', () => {
+// the rows of the one list on the AI page, without its group heads
+const listed = () => vAI().split('<tr ').slice(1).filter(x => x.includes('data-open='));
+test('the AI page: one answer, then one list; an old number is grey, a service without a quota is listed for its price, every figure is what is left', () => {
   read('work', [win('week', 22, 48)], 30);
   read('home', [win('week', 40, 48), win('5h', 10)]);
-  const cards = vAI().split('<article ').slice(1);
-  assert.equal(cards.length, 2);
-  assert.match(cards[0], /class="cl ai-card lead".*aria-label="Use home now".*Use now.*<b class="num">60%<\/b>.*width:60%.*Refills .*5-hour: 90% left/);
-  assert.match(cards[1], /data-st="old".*Waiting for an update.*<b class="num">78%<\/b>/);
-  assert.doesNotMatch(cards[1], /Usable|Use now/);
+  assert.equal((vAI().match(/class="ai-now"/g) || []).length, 1);
+  assert.match(vAI(), /aria-label="Use home now".*Use now.*Refills .*<b class="num">60%<\/b>.*width:60%/);
+  assert.equal(listed().length, 2);
+  assert.match(listed()[0], /acct_home.*<b class="num">60%<\/b>.*5-hour: 90% left/);
+  assert.match(listed()[1], /acct_work.*st-old.*<b class="num">78%<\/b><div class="bar ">/);
   S.db.accounts.push({ id: 'acct_voice', providerId: 'prov_openai', handle: 'voice' });
-  assert.equal(vAI().split('<article ').length, 3);
-  assert.match(vAI(), /ai-rest.*data-v="acct_voice"/);
+  assert.equal(listed().length, 3);
+  assert.match(vAI(), /No quota.*acct_voice/);
+  assert.doesNotMatch(vAI(), /data-v="acct_voice"/);
   S.db.usageObs[0].windows[0].resetsAt = time(-1);
-  const due = vAI().split('<article ')[2];
-  assert.match(due, /data-st="old".*Waiting for an update.*78%/);
-  assert.match(due.split('</article>')[0], /class="bar/);
+  assert.match(listed()[1], /st-old.*78%.*class="bar "/);
+});
+test('Claude Code linked once: no Claude login is asked to type its number, and the page says why', () => {
+  Object.assign(S.db.accounts[0], { platform: 'claude' });
+  assert.match(vAI(), /Enter number/);
+  S.usage.sources = [{ id: 'src_c', adapter: 'claude-code', accountId: 'acct_other', on: true, code: 'new' }, { id: 'src_x', adapter: 'codex', accountId: 'acct_home', on: true, code: 'new' }];
+  assert.doesNotMatch(vAI(), /Enter number/);
+  assert.match(vAI(), /once you sign in to it in Claude Code/);
 });
 test('a countdown is shown, the oldest number on a card sets its age, and accounts with one short name can be told apart', () => {
   S.db.usageObs.push({ id: 'uo_a', accountId: 'acct_home', observedAt: time(-20), windows: [win('week', 80, 48)], source: 'codex' });
@@ -137,7 +145,7 @@ test('a countdown is shown, the oldest number on a card sets its age, and accoun
 test('the source beside an age is the one that gave the oldest number', () => {
   S.db.usageObs.push({ id: 'uo_t', accountId: 'acct_home', observedAt: time(-20), windows: [win('week', 10, 48)], source: 'manual' });
   S.db.usageObs.push({ id: 'uo_c', accountId: 'acct_home', observedAt: time(-0.2), windows: [win('5h', 60)], source: 'codex' });
-  const foot = vAI().split('<article ').find(x => x.includes('acct_home')).match(/<div class="foot"><small[^>]*>(.*?)<\/small>/)[1];
+  const foot = listed().find(x => x.includes('acct_home')).match(/<small>([^<]*ago)<\/small>/)[1];
   assert.match(foot, /20/);
   assert.doesNotMatch(foot, /Codex/);
 });
@@ -163,10 +171,10 @@ test('escape account HTML, include other models and one question per reading, ke
   assert.match(html, /Use &lt;img onerror=&quot;bad&quot;&gt; now/);
   assert.doesNotMatch(html, /<img onerror/);
   assert.match(html, /model · 60 min/);
-  assert.match(html, /data-act="new-obs" data-v="acct_work"/);
+  assert.match(html, /data-act="new-obs" data-v="acct_work"/, 'the one account without a link or a number');
   assert.equal(html.match(/Which account is this/g).length, 1);
   assert.equal(html.match(/data-act="usage-assign"/g).length, 2);
-  assert.ok(html.indexOf('Which account') < html.indexOf('ai-grid'));
+  assert.ok(html.indexOf('Which account') < html.indexOf('t-ai'));
 });
 test('consent, account matching and Claude Code settings preview escape tool output and keep preview private', () => {
   const before = JSON.stringify(S.db);
@@ -379,8 +387,8 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
   await page.submit();
   await act('refresh');
   assert.equal(S.usage.sources[0].code, 'new');
-  // The fake five-hour window reset in 1970, so the card waits for an update; the weekly 10% that is left is not "at the limit".
-  assert.match(vAI(), /acct_codex.*Waiting for an update.*10% left.*95% left.*100% left/);
+  // The fake five-hour window reset in 1970, so the number is an old one; the weekly 10% that is left is not "at the limit".
+  assert.match(vAI(), /Old numbers.*acct_codex.*10%.*95% left.*100% left/);
   assert.doesNotMatch(vAI(), /At the limit/);
   assert.doesNotMatch(vAI(), /Could not check/);
 

@@ -1,16 +1,17 @@
 import { arrange } from '../arrange.js';
 import { connections, questions, toolName } from '../connections.js';
-import { statusChip } from '../lib/chips.js';
+import { decideSeg, statusChip, whenCell } from '../lib/chips.js';
 import { blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
 import { t as tr } from '../lib/i18n.js';
-import { logoImg, provTile } from '../lib/logos.js';
-import { accountActs, ago, chatBlocked, kind, known, percent, refill, resetTime, tokensToday, usageBar, usageRows, windowLabel } from '../lib/rail.js';
-import { get } from '../lib/records.js';
+import { logoOf } from '../lib/logos.js';
+import { accountActs, accountLogo, ago, byUse, chatBlocked, chatSource, dayTime, followsLogin, isOld, kind, known, oldAction, percent, refill, resetTime, tokensToday, usageBar, usageRows, windowLabel } from '../lib/rail.js';
+import { cap, fmtDate, now, reportCurrency } from '../lib/format.js';
+import { get, planMonthly, repCell, totalText } from '../lib/records.js';
 import { spendBlock } from '../lib/spend.js';
-import { toolbar } from '../lib/table.js';
-import { S } from '../state.js';
-import { subsTable } from './subs.js';
+import { tbl, tbState, toolbar } from '../lib/table.js';
+import { L, S } from '../state.js';
 
+const MANY = 10; // a longer list gets a search box
 export function recommendation(rows) {
   const pick = rows.filter(r => r.state === 'ready' || r.state === 'low')
     .sort((x, y) => (x.state === y.state ? x.u.pct - y.u.pct : x.state === 'ready' ? -1 : 1))[0];
@@ -38,58 +39,85 @@ function whyNoChat(r, k) {
   const why = S.usage && r.a.platform === 'chatgpt' && (k === 'ready' || k === 'low') && chatBlocked(r);
   return why ? '<small>' + h(why) + '</small>' : '';
 }
-const CARD_ORDER = ['ready', 'low', 'old', 'limit', 'unknown', 'blank'];
-function accountCard(r, pick, title, full) {
-  const { a, u } = r, lead = r === pick, k = kind(r), blank = k === 'blank';
-  const logo = a.platform === 'claude' ? logoImg('claude', 'lg') : provTile(a.providerId, a.platform).replace('class="logo', 'class="logo lg');
-  const chip = blank ? statusChip('', h(tr('ai.blank'))) : lead ? statusChip(k === 'low' ? 'amber' : 'green', h(tr('ai.now'))) :
-    k === 'ready' ? statusChip('green', h(tr('ai.ok'))) : k === 'old' ? statusChip('', h(tr('ai.old'))) : r.chip;
-  // A blocked account comes back when its last blocking window does.
-  const w = k === 'limit' ? u.windows.filter(x => x.state === 'limit').sort((x, y) => (y.resetsAt || 0) - (x.resetsAt || 0))[0] || r.tight : k === 'old' ? known(r) : r.tight;
-  const more = blank ? [] : u.windows.filter(x => x !== w && x.value != null && !x.expected);
-  const others = more.map(x =>
-    '<small>' + h(tr('ai.also', { window: windowLabel(x.key), pct: percent(x) })) + '</small>').join('');
-  const level = blank ? '<button class="btn" data-act="new-obs" data-v="' + h(a.id) + '">' + ic('pen') + h(tr('ai.enter')) + '</button>' :
-    '<div class="ai-level">' + (w?.value == null ? '' : '<div class="ai-left">' + h(tr('ai.remains')) + ' <b class="num">' + percent(w) + '%</b></div>' + usageBar(k === 'old' ? { value: w.value } : w)) +
-      refill(w) + others + tokensToday(a.id) + whyNoChat(r, k) + '</div>';
-  // The oldest number on the card sets its age, and the source named beside that age is the one that gave this number.
-  const oldest = [w, ...more].filter(Boolean).sort((x, y) => x.observedAt - y.observedAt)[0] || u;
-  const label = tr(!oldest.source || oldest.source === 'manual' ? 'ai.typed' : 'ai.read_by', { tool: toolName(oldest.source), ago: ago(oldest.observedAt) });
-  const foot = blank ? '' : '<div class="foot"><small class="muted" title="' + h(label) + '">' + h(label) + '</small>' + accountActs(r, 'new-obs') + '<button class="ib" data-act="new-obs" data-v="' + h(a.id) +
-    '" title="' + h(tr('ai.enter')) + '" aria-label="' + h(tr('ai.enter')) + '">' + ic('pen') + '</button></div>';
-  return '<article class="cl ai-card' + (lead ? ' lead' + (full ? ' full' : '') : '') + '" data-st="' + (k === 'limit' ? 'limited' : k) + '" aria-label="' + h(lead ? title : r.name) + '" data-open="accounts:' + h(a.id) + '">' +
-    '<div class="top-row">' + chip + '</div><div class="who">' + logo + '<div><a class="em" href="#/ai" data-open="accounts:' + h(a.id) + '" title="' + h(r.name) + '">' + h(r.name) + '</a>' +
-    (r.plan ? '<small class="plan" title="' + h(r.plan) + '">' + h(r.plan) + '</small>' : '') +
-    (r.email && r.email !== r.name ? '<small class="plan mail" title="' + h(r.email) + '">' + h(r.email) + '</small>' : '') + '</div></div>' + level + foot + '</article>';
+// The page's one answer: the account to use now, how much it has, one button.
+function answer(r, title) {
+  const w = r.tight, chat = chatSource(r.a.id) && !chatBlocked(r);
+  return '<section class="blk s3 hero ai-hero" data-name="' + h(tr('ai.now')) + '" aria-label="' + h(title) + '"><div class="ai-now" data-open="accounts:' + h(r.a.id) + '">' + accountLogo(r.a) +
+    '<div class="who">' + statusChip(r.state === 'low' ? 'amber' : 'green', h(tr('ai.now'))) + '<a class="nm" href="#/ai" data-open="accounts:' + h(r.a.id) + '">' + h(r.name) + '</a>' + (refill(w) || (r.plan ? '<small>' + h(r.plan) + '</small>' : '')) + '</div>' +
+    '<div class="lvl"><b class="num">' + percent(w) + '%</b>' + usageBar(w) + '</div>' +
+    (chat ? '<button class="btn pri" data-act="chat" data-v="' + h(r.a.id) + '">' + h(tr('chat.open')) + '</button>' : '') + '</div></section>';
 }
-// An image or voice service nobody ever recorded is not waiting for a number: one quiet button instead of a card.
+// An image or voice service nobody ever recorded has no quota to show: it is listed for its price only.
 const untracked = r => !r.u.obs && !['claude', 'chatgpt'].includes(r.a.platform) && !S.usage?.sources.some(s => s.accountId === r.a.id);
-function accountCards(all, pick, title) {
-  const rest = all.every(untracked) ? [] : all.filter(untracked), rows = all.filter(r => !rest.includes(r));
-  if (!rows.length) return blk(3, '<div class="empty"><button class="btn" data-act="new" data-c="accounts">' + ic('plus') + h(tr('ai.new')) + '</button></div>', 'flat');
-  const full = rows.length === 1 || rows.length % 3 === 0; // otherwise the last row would hold one card and a hole
-  return '<div class="s3 ai-cards"><div class="ai-grid">' + rows.map(r => accountCard(r, pick, title, full)).join('') + '</div>' + (rest.length ? '<div class="row ai-rest"><span>' + h(tr('ai.rest')) + '</span>' + rest.map(r =>
-    '<button class="btn sm" data-act="new-obs" data-v="' + h(r.a.id) + '">' + h(get('providers', r.a.providerId)?.name || r.name) + '</button>').join('') + '</div>' : '') + '</div>';
+// Accounts and plans are the same things to the reader, so they are one list: an account with the plan that pays for it, then plans without a quota.
+export function aiRows(rows, subs) {
+  const used = new Set(), live = s => ['active', 'trial', 'canceling'].includes(s.status);
+  const list = rows.map(r => {
+    const sub = subs.find(s => s.accountId === r.a.id && live(s)) || subs.find(s => s.accountId === r.a.id);
+    if (sub) used.add(sub.id);
+    return { ...(sub || { name: r.name }), id: sub ? sub.id : r.a.id, sub, r, group: untracked(r) ? 'none' : isOld(r) ? 'old' : 'new' };
+  }).concat(subs.filter(s => !used.has(s.id)).map(s => ({ ...s, sub: s, r: null, group: 'none' })));
+  const rank = { new: 0, old: 1, none: 2 };
+  return list.sort((x, y) => rank[x.group] - rank[y.group] || (x.r && y.r ? byUse(x.r, y.r) : 0));
+}
+function leftCell(x) {
+  const r = x.group === 'none' ? null : x.r; if (!r) return '<span class="muted">—</span>';
+  const k = kind(r), w = k === 'limit' ? r.u.windows.filter(v => v.state === 'limit').sort((p, q) => (q.resetsAt || 0) - (p.resetsAt || 0))[0] || r.tight : k === 'old' ? known(r) : r.tight;
+  if (k === 'blank' || w?.value == null) return '<span class="muted">' + h(tr('ai.no_number')) + '</span>' + tokensToday(r.a.id);
+  const more = r.u.windows.filter(v => v !== w && v.value != null && !v.expected).map(v => '<small>' + h(tr('ai.also', { window: windowLabel(v.key), pct: percent(v) })) + '</small>').join('');
+  return '<b class="num">' + percent(w) + '%</b>' + usageBar(k === 'old' ? { value: w.value } : w) + more + tokensToday(r.a.id) + whyNoChat(r, k);
+}
+// When it fills up; for an old number, how old it is. The second line names where the number came from, with the age of the oldest one shown.
+function refillCell(x) {
+  const r = x.group === 'none' ? null : x.r; if (!r?.u.obs) return '<span class="muted">—</span>';
+  const k = kind(r), seen = r.u.windows.filter(v => v.value != null && (!v.expected || k === 'old')).sort((p, q) => p.observedAt - q.observedAt)[0] || r.u;
+  const label = tr(!seen.source || seen.source === 'manual' ? 'ai.typed' : 'ai.read_by', { tool: toolName(seen.source), ago: ago(seen.observedAt) });
+  const at = k === 'limit' ? Math.max(0, ...r.u.windows.filter(v => v.state === 'limit').map(v => v.resetsAt || 0)) : isOld(r) ? 0 : r.tight?.resetsAt;
+  return (at > now() && k !== 'limit' && !/(^|:)week$/.test(r.tight.key) ? refill(r.tight) : at > now() ? '<span data-reset="' + at + '">' + h(cap(dayTime(at))) + '</span>' : '') + '<small>' + h(label) + '</small>';
+}
+function accountList(list) {
+  const month = new Map(), conv = new Map();
+  list.forEach(x => { if (x.sub) month.set(x, planMonthly(x.sub)); });
+  const priced = [...month.keys()]; core.convertColumn(S.db, priced.map(x => month.get(x).entry), reportCurrency(), null).rows.forEach((v, i) => conv.set(priced[i], v));
+  // an account with a quota goes by its own name; anything else by the name of its plan
+  const who = x => x.r && (x.group !== 'none' || !x.sub) ? x.r.name : x.name;
+  // "Claude Pro \u2014 work" beside work@example.com says the login twice
+  const short = x => (x.sub?.name || '').replace(/\s+[\u2014\u2013-]\s+(\S+)$/, (m, login) => x.r && [x.r.name, x.r.email].some(v => v && v.toLowerCase().replace(/[^a-z0-9]/g, '').includes(login.toLowerCase().replace(/[^a-z0-9]/g, ''))) ? '' : m);
+  const plan = x => [x.group === 'none' ? x.sub?.name : short(x), x.r?.email || ''].filter(v => v && v !== who(x));
+  const old = list.filter(x => x.group === 'old').map(x => x.r);
+  const acts = new Map(list.map(x => [x, (x.group === 'new' ? accountActs(x.r, 'new-obs') : '') + (x.sub && ['active', 'trial'].includes(x.sub.status) && ['yearly', 'term', 'quarterly'].includes(x.sub.cycle) ? decideSeg('subscriptions', x.sub) : '')]));
+  return tbl({ key: 'ai', cls: 't-ai', rows: list, csv: 'subscriptions', csvOnly: x => x.sub, id: x => x.id, open: x => x.r ? 'accounts:' + x.r.a.id : 'subscriptions:' + x.sub.id,
+    rowCls: x => x.group === 'old' ? 'st-old' : x.r && kind(x.r) === 'limit' ? 'st-limit' : '',
+    text: x => [who(x), ...plan(x), x.sub?.plan, get('providers', x.sub?.providerId || x.r?.a.providerId)?.name].join(' '),
+    group: x => ({ k: x.group, html: '<div class="rw-cap"><span>' + h(tr('ai.g.' + x.group)) + '</span>' + (x.group === 'old' ? oldAction(old) : '') + '</div>' + (x.group === 'old' ? followsLogin(old) : '') }),
+    cols: [
+      { k: 'name', h: 'col.account', cls: 'first', sort: x => who(x).toLowerCase(), cell: x => '<div class="row" style="gap:12px;flex-wrap:nowrap">' + (x.r ? accountLogo(x.r.a) : logoOf('subscriptions', x.sub)) + '<div style="min-width:0;flex:1"><div class="who-l"><span class="nm" title="' + h(who(x)) + '">' + h(who(x)) + '</span>' +
+        (x.sub && x.sub.status !== 'active' ? '<span class="chip ' + (x.sub.status === 'canceling' ? 'amber' : '') + '">' + h(L.sub[x.sub.status] || x.sub.status) + '</span>' : '') + '</div>' + (plan(x).length ? '<small title="' + h(plan(x).join(' · ')) + '">' + h(plan(x).join(' · ')) + '</small>' : '') + '</div></div>' },
+      { k: 'left', h: 'ai.col_left', cls: 'left', sort: x => x.group !== 'none' && x.r && known(x.r) ? percent(known(x.r)) : null, cell: leftCell },
+      { k: 'refill', h: 'ai.col_refill', cls: 'when', sort: x => x.r?.tight?.resetsAt || null, cell: refillCell },
+      { k: 'next', h: 'col.renewal', cls: 'when', sort: x => x.sub ? core.parseT(x.sub.nextRenewalAt) || core.parseT(x.sub.cancelsAt) : null, cell: x => { const at = x.sub && (core.parseT(x.sub.status === 'canceling' ? x.sub.cancelsAt || x.sub.nextRenewalAt : x.sub.nextRenewalAt)); return !at || x.sub.status === 'canceled' ? '<span class="muted">—</span>' : x.sub.status === 'canceling' ? '<b class="num">' + fmtDate(at) + '</b><small>' + h(tr('cancel.ends_on')) + '</small>' : whenCell(at); } },
+      { k: 'rep', h: 'subs.col_month', cls: 'r rep', sort: x => x.sub ? core.monthlyCost(S.db, x.sub).amount || null : null, cell: x => { const m = month.get(x); return !m || m.entry === undefined ? '<span class="muted">—</span>' : repCell(m.missingFx ? { missingFx: true } : conv.get(x)); } },
+      { k: 'act', h: 'ai.col_act', cls: 'act', cell: x => acts.get(x) }].filter(col => col.k !== 'act' || [...acts.values()].some(Boolean)),
+    total: rs => { const t = core.convertColumn(S.db, rs.filter(x => month.has(x)).map(x => month.get(x).entry), reportCurrency(), null); return { name: '<b>' + h(tr('subs.total_mo')) + '</b>', rep: '<b class="num">' + h(totalText(t.total)) + '</b>' }; },
+    empty: 'subs.empty' });
 }
 
 export function vAI() {
   const rows = usageRows(true), { pick, title } = recommendation(rows);
   const refresh = '<button id="ai-refresh" class="btn' + (S.pending.length ? '' : ' pri') + '" data-act="usage-refresh"' +
     (S.usageBusy ? ' disabled' : '') + '>' + ic('refresh') + h(tr('ai.refresh')) + '</button>';
-  rows.sort((a, b) => Number(b === pick) - Number(a === pick) || CARD_ORDER.indexOf(kind(a)) - CARD_ORDER.indexOf(kind(b)));
   const html = '<div class="ai-head">' + pageHead(tr('nav.ai'), '', refresh) +
-    (pick || !rows.length ? '' : '<p role="status">' + h(title) + '</p>') + '</div>' + // the first card is the answer; a sentence stands in only when no account can be used
+    (pick || !rows.length ? '' : '<p role="status">' + h(title) + '</p>') + '</div>' + // the first block is the answer; a sentence stands in only when no account can be used
     (S.usageError ? '<div role="alert" class="ai-error">' + h(S.usageError) + '</div>' : '') +
     (S.usageNotice ? '<p role="status">' + h(S.usageNotice) + '</p>' : '') + questions();
-  const B = [{ id: 'accounts', w: 3, html: accountCards(rows, pick, title) }];
-  if (rows.length) B.push({ id: 'spend', w: 3, html: spendBlock() });
+  const B = pick ? [{ id: 'now', w: 3, html: answer(pick, title) }] : [];
   const aiAll = S.db.subscriptions.filter(s => s.category === 'ai'), nCanc = aiAll.filter(s => s.status === 'canceled').length, showCanc = !!S.showCanc?.ai;
   const subs = aiAll.filter(s => s.status !== 'expired' && (showCanc || s.status !== 'canceled'));
-  const actions = '<div class="row"><button class="btn sm" data-act="new-obs">' + ic('plus') + h(tr('cl.new_obs')) +
-    '</button><button class="btn sm" data-act="new" data-c="subscriptions">' + ic('plus') + h(tr('ai.add_plan')) + '</button></div>';
   const toggle = nCanc ? '<button class="linkbtn" data-act="showcanc" data-v="ai">' + h(showCanc ? tr('cancel.hide') : tr('cancel.show', { n: nCanc })) + '</button>' : '';
-  const table = subsTable('ai', subs);
-  B.push({ id: 'all', w: 3, html: blk(3, sectionHead('ai', tr('ai.all'), subs.length, '', toggle + actions) + toolbar('ai', [], 'tb.u.plan') + table, 'flat ai-plans') });
+  const actions = '<div class="row">' + (subs.length ? '<button class="btn sm" data-act="csv" data-t="ai">' + ic('download') + h(tr('tb.csv')) + '</button>' : '') + '<button class="btn sm" data-act="new" data-c="accounts">' + ic('plus') + h(tr('ai.new')) + '</button><button class="btn sm" data-act="new" data-c="subscriptions">' + ic('plus') + h(tr('ai.add_plan')) + '</button></div>';
+  const list = aiRows(rows, subs), table = accountList(list);
+  B.push({ id: 'all', was: ['accounts'], w: 3, html: blk(3, sectionHead('ai', tr('ai.list'), list.length, '', toggle + actions) + (list.length > MANY || tbState('ai').q ? toolbar('ai', [], 'tb.u.plan', '', { head: true }) : '') + table, 'ai-plans') });
+  if (rows.length) B.push({ id: 'spend', w: 3, html: spendBlock() });
   if (S.usage?.tools.length) B.push({ id: 'connections', w: 3, html: blk(3, connections(), 'ai-connections') });
   return html + arrange('ai', B);
 }

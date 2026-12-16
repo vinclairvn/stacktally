@@ -1,19 +1,20 @@
 import { arrange } from '../arrange.js';
 import { calendarBlock } from '../lib/calendar.js';
 import { paidBtn, pmChip } from '../lib/chips.js';
-import { blk, h, ic, kpi, lrow, okLine, pageHead, sectionHead, shLink } from '../lib/dom.js';
+import { blk, figures, h, ic, kpi, okLine, pageHead, sectionHead, shLink } from '../lib/dom.js';
 import { approx, cap, dayDiff, fmtDate, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { savedFor } from '../lib/layout.js';
-import { logoOf, provTile } from '../lib/logos.js';
+import { logoOf } from '../lib/logos.js';
 import { railBlocks } from '../lib/rail.js';
+import { hintRow } from '../lib/hints.js';
 import { isEmptyWorkspace } from '../lib/setup.js';
-import { budgetName, counts, get, hintText, moneyOf, origCell, repCell, verifyGroups } from '../lib/records.js';
+import { budgetName, counts, get, moneyOf, origCell, repCell, verifyGroups } from '../lib/records.js';
 import { utabs } from '../lib/table.js';
 import { todoGroups } from '../lib/todo.js';
 import { L, S } from '../state.js';
 
-// ---------- Today: row 1 = upcoming charges (hero, 2) + AI quota (1); row 2 = 3 money tiles; row 3 = to-do (2) + savings (1) ----------
+// ---------- Today: row 1 = upcoming charges (hero, 2) + AI quota (1); row 2 = three figures in one block; row 3 = to-do (2) + savings (1), same height; row 4 = the calendar ----------
 // Each block has an id and a default width; "Arrange page" can re-order, resize or hide them (ui/arrange.js).
 var LIMIT = 5; // compact rows of the hero shown before "See more"
 var AHEAD = 30; // days after the chosen window that the dashed strip sums up
@@ -43,43 +44,43 @@ export function vToday() {
   var winEnd = t + S.upDays * core.DAY, later = core.renewals(S.db, winEnd, winEnd + AHEAD * core.DAY, t).filter(function (e) { return e.at >= winEnd && ['overdue', 'cancels', 'trial_ends'].indexOf(e.kind) < 0 && !(e.money && e.money.amount === 0); });
   var end = (later.length ? laterStrip(later) : '') + paidLine(t);
   if (end) hero += '<div class="up-end">' + end + '</div>';
-  // row 2: three money tiles
-  var bs = core.budgetStatus(S.db, p.y, p.m), bud = bs.length ? '<div class="budget">' + bs.map(function (b) { var pc = b.pct || 0; return '<div><div class="bl"><span>' + h(budgetName(b.budget)) + '</span><span class="num">' + (b.partial ? '<small>' + h(partialNote(b)) + '</small> ' : '') + h(approx({ partial: b.partial, unknown: b.unknown }) + fmtShort(b.used)) + ' / ' + (b.limit == null ? '—' : fmtShort(b.limit)) + '</span></div><div class="bar ' + (pc >= 100 ? 'red' : pc >= 80 ? 'amber' : 'green') + '"><i style="width:' + Math.min(100, pc) + '%"></i></div></div>'; }).join('') + '</div>' : '';
-  var over100 = bs.some(function (b) { return (b.pct || 0) >= 100; });
-  var kpis = [{ id: 'spent', w: 1, stretch: true, html: kpi(tr('today.spent', { m: monName(p.m) }), approx(sp) + fmtRep(sp.total), (sp.partial ? partialNote(sp) + ' · ' : '') + (sp.unknown ? tn('today.no_fx', sp.unknown) : sp.fromInvoice ? tn('today.no_statement', sp.fromInvoice) : tr('today.last_month', { m: monName(p.m === 1 ? 12 : p.m - 1), v: fmtRep(spl.total) })), 's1' + (over100 ? ' red' : ''), 'ledger', 'wallet', bud) },
-    { id: 'forecast', w: 1, stretch: true, html: kpi(tr('today.forecast', { m: monName(p.m) }), approx(fm) + fmtShort(fm.total), (fm.partial ? partialNote(fm) + ' · ' : '') + (fm.unknown ? tn('today.no_price', fm.unknown) + ' · ' : '') + tr('today.forecast_sub', { spent: fmtShort(fm.actual), upcoming: fmtShort(fm.rest) }), 's1', 'ledger', 'trend') },
-    { id: 'recurring', w: 1, stretch: true, html: kpi(tr('today.recurring'), approx(rec) + fmtShort(rec.monthly), rec.unknown ? tn('today.no_price_plans', rec.unknown) : tr('today.annual', { v: fmtShort(rec.annual) }), 's1', 'subs', 'subs') }];
-  // row 3: to-do (decisions, cards, domains, own tasks, unmatched, verify) + savings
-  var flat = []; groups.filter(function (g) { return g.items.length; }).forEach(function (g) { g.items.forEach(function (it) { flat.push({ g: g, it: it }); }); });
-  var lastG = null, todo = sectionHead('list', tr('today.todo'), tasks, tasks ? (red ? 'red' : 'amber') : 'green') + (flat.length ? '<div class="tg">' + (S.todoAll.all ? flat : flat.slice(0, 3)).map(function (x) { var hd = x.g !== lastG ? '<div class="tg-h">' + ic(x.g.icon) + '<b>' + h(x.g.title) + '</b><span class="cnt sm ' + x.g.tone + '">' + x.g.items.length + '</span></div>' : ''; lastG = x.g; return hd + x.it; }).join('') +
-    (flat.length > 3 ? '<button class="linkbtn" data-act="todoall" data-v="all">' + (S.todoAll.all ? tr('today.collapse') : tn('today.see_more_tasks', flat.length - 3)) + '</button>' : '') + '</div>' : '');
-  if (c.unmatched) todo += '<div class="vline"><span>' + tn('today.unmatched', c.unmatched) + '</span><a class="btn sm" href="#/txns">' + tr('today.match_in_ledger') + '</a></div>';
-  // one chip per name: a provider and its plans (Netflix the provider, Netflix the plan) are one chip, never two
-  if (vq.length) { var vg = verifyGroups(vq);
-    todo += '<div class="vline"><span>' + h(tr('today.verify_line', { rows: vq.length, n: vg.length })) + '</span><span class="logos">' + vg.slice(0, 6).map(function (g) { return '<span class="pchip">' + (g.pv ? provTile(g.pv.id) : logoOf(g.items[0].c, g.items[0].rec)) + h(g.name) + '</span>'; }).join('') + '</span><a class="btn sm" href="#/verify">' + tr('today.verify') + '</a></div>'; }
-  if (!tasks) todo += okLine();
+  // row 2: three figures of one kind, so one block with engraved lines between them
+  var bs = core.budgetStatus(S.db, p.y, p.m), bud = bs.length ? '<div class="budget">' + bs.map(function (b) { var pc = b.pct || 0; return '<div><div class="bl"><span>' + h(budgetName(b.budget)) + '</span><span class="num">' + (b.partial ? '<small>' + h(partialNote(b)) + '</small> ' : '') + h(approx({ partial: b.partial, unknown: b.unknown }) + fmtShort(b.used)) + ' / ' + (b.limit == null ? '—' : fmtShort(b.limit)) + '</span></div><div class="bar ' + (pc >= 100 ? 'red' : pc >= 80 ? 'amber' : 'green') + '"><i style="width:' + Math.min(100, pc) + '%"></i></div></div>'; }).join('') + '</div>' : '', over100 = bs.some(function (b) { return (b.pct || 0) >= 100; });
+  var money = figures(['spent', 'forecast', 'recurring'], [
+    kpi(tr('today.spent', { m: monName(p.m) }), approx(sp) + fmtRep(sp.total), (sp.partial ? partialNote(sp) + ' · ' : '') + (sp.unknown ? tn('today.no_fx', sp.unknown) : sp.fromInvoice ? tn('today.no_statement', sp.fromInvoice) : tr('today.last_month', { m: monName(p.m === 1 ? 12 : p.m - 1), v: fmtRep(spl.total) })), over100 ? 'red' : '', 'ledger', 'wallet', bud),
+    kpi(tr('today.forecast', { m: monName(p.m) }), approx(fm) + fmtShort(fm.total), (fm.partial ? partialNote(fm) + ' · ' : '') + (fm.unknown ? tn('today.no_price', fm.unknown) + ' · ' : '') + tr('today.forecast_sub', { spent: fmtShort(fm.actual), upcoming: fmtShort(fm.rest) }), '', 'ledger', 'trend'),
+    kpi(tr('today.recurring'), approx(rec) + fmtShort(rec.monthly), rec.unknown ? tn('today.no_price_plans', rec.unknown) : tr('today.annual', { v: fmtShort(rec.annual) }), '', 'subs', 'subs')]);
+  // row 3: to-do, one row for each kind of work (its items open under it), beside savings at the same height
+  var vg = vq.length ? verifyGroups(vq) : [];
+  var todo = sectionHead('list', tr('today.todo'), tasks, tasks ? (red ? 'red' : 'amber') : 'green') + groups.filter(function (g) { return g.items.length; }).map(function (g) {
+    var open = !!S.todoAll[g.k];
+    return workRow(g.items.length, g.title, tr('todo.s.' + g.k), '<button class="btn sm" data-act="todoall" data-v="' + g.k + '" aria-expanded="' + open + '">' + h(open ? tr('today.collapse') : tr(g.k === 'decide' ? 'todo.do.decide' : 'todo.do.open')) + '</button>', g.tone) + (open ? '<div class="work-in">' + g.items.join('') + '</div>' : '');
+  }).join('') +
+    (c.unmatched ? workRow(c.unmatched, tr('todo.g.match'), tr('todo.s.match'), '<a class="btn sm" href="#/txns">' + h(tr('todo.do.match')) + '</a>') : '') +
+    (vq.length ? workRow(vq.length, tr('todo.g.check'), tn('todo.s.check', vg.length), '<a class="btn sm" href="#/verify">' + h(tr('todo.do.check')) + '</a>') : '') + (tasks ? '' : okLine());
   var hints = core.savingsHints(S.db), gone = dismissedHints(), hs = hints.filter(function (x) { return x.kind !== 'no_website' && gone.indexOf(hintKey(x)) < 0; }), nNoWeb = hints.filter(function (x) { return x.kind === 'no_website'; }).length;
   var save = sectionHead('trend', tr('today.savings'), hs.length || null, hs.length ? 'amber' : '', shLink('#/subs', tr('nav.subs')), null, 'save') +
-    (hs.length ? hs.slice(0, 4).map(function (x) { var cc = x.sub ? 'subscriptions' : 'domains', r = x.sub || x.domain; return lrow(logoOf(cc, r), h(r.name), h(hintText(x)), x.monthly ? '≈ ' + fmtShort(x.monthly) + '<small>' + tr('today.per_month') + '</small>' : '', cc + ':' + r.id); }).join('') : okLine(tr('today.no_savings'))) +
-    (nNoWeb ? '<p class="muted" style="margin:10px 0 0;font-weight:700">' + tn('today.no_web', nNoWeb) + '</p>' : '') +
+    (hs.length ? hs.slice(0, 4).map(hintRow).join('') : okLine(tr('today.no_savings'))) +
+    (nNoWeb ? '<p class="hint-n">' + tn('today.no_web', nNoWeb) + '</p>' : '') +
     (hs.length ? '<div class="hint-end"><button class="linkbtn" data-act="hints-dismiss">' + tr('cal.dismiss_all') + '</button></div>' : '');
   // The right-hand column: the first two blocks that have data (AI quota, payment cards, domains expiring, savings hints) go beside and under the hero,
   // the last one of them stretches to the hero's height. The others are normal blocks too, hidden until you show them in "Arrange page".
-  var saveBlock = { id: 'savings', w: 1, stretch: true, html: blk(1, save) };
+  var saveBlock = { id: 'savings', w: 1, stretch: true, hidden: !hs.length, html: blk(1, save) }; // nothing to save: no card for it, the to-do list takes the row
   if (hs.length) chain.push(saveBlock);
   // one block alone cannot fill the height of the hero (it would be a card with a hole in it): the hero then takes the full width and the block sits with the others
   // On an empty workspace the checklist shares a row with the calendar.
   var bare = isEmptyWorkspace(S.db), solo = chain.length === 1 && chain[0].id === 'started';
-  var inCol = chain.length >= 2 ? chain.slice(0, 2) : solo && !bare ? chain.slice() : [], saveInCol = inCol.indexOf(saveBlock) >= 0;
+  var tall = chain.length && chain[0].rows > 4; // a long quota list fills the height of the hero by itself
+  var inCol = chain.length >= 2 ? chain.slice(0, tall ? 1 : 2) : solo && !bare ? chain.slice() : [], saveInCol = inCol.indexOf(saveBlock) >= 0;
   if (solo) chain[0].stretch = false;
   blocks.push({ id: 'upcoming', w: inCol.length ? 2 : 3, stretch: !solo, html: blk(inCol.length ? 2 : 3, hero, 'hero upt-hero') });
   inCol.forEach(function (d, i) { d.stack = i === 1; blocks.push(d); });
   // a workspace with no record at all has nothing to do and nothing to save yet: those two cards come once there is data
-  var cal = calendarBlock(t), todoBlock = { id: 'todo', w: saveInCol ? 3 : 2, html: blk(saveInCol ? 3 : 2, todo, tasks ? (red ? 'red' : 'amber') : '') };
+  var cal = calendarBlock(t), wide = saveInCol || !hs.length ? 3 : 2, todoBlock = { id: 'todo', w: wide, stretch: true, html: blk(wide, todo, tasks ? (red ? 'red' : 'amber') : '') };
   // the bottom row. A workspace with few items and nothing red puts the calendar (2) and the hints (1) there, and the to-do list waits in "Arrange page";
   // otherwise the to-do list and the hints keep their row and the calendar gets the full row under them.
   var live = S.db.subscriptions.filter(function (x) { return ['active', 'trial'].indexOf(x.status) >= 0; }).length + S.db.domains.filter(function (x) { return x.status === 'active'; }).length, few = live <= FEW && !red;
-  blocks = blocks.concat(kpis);
+  blocks.push(money);
   if (bare) {
     var saved = savedFor(S.db.settings.ui, 'today') || [];
     var startedHidden = saved.some(function (b) { return b && b.id === 'started' && b.hidden === true; });
@@ -91,18 +92,20 @@ export function vToday() {
     }
   }
   else if (few) {
-    cal.w = saveInCol ? 3 : 2; blocks.push(cal);
-    if (!saveInCol) blocks.push({ id: 'savings', w: 1, fit: true, html: blk(1, save) });
+    cal.w = wide; blocks.push(cal);
+    if (!saveInCol) blocks.push(Object.assign({}, saveBlock, { stretch: false, fit: true }));
     todoBlock.hidden = true; blocks.push(todoBlock);
   } else {
     blocks.push(todoBlock);
-    if (!saveInCol) blocks.push({ id: 'savings', w: 1, html: blk(1, save) });
+    if (!saveInCol) blocks.push(saveBlock);
     cal.w = 3; blocks.push(cal);
   }
   if (chain.length === 1 && chain[0] !== saveBlock && !solo) { chain[0].stretch = false; blocks.push(chain[0]); }
-  chain.slice(2).forEach(function (d) { if (d !== saveBlock) { d.hidden = true; blocks.push(d); } });
+  chain.slice(Math.max(1, inCol.length)).forEach(function (d) { if (d !== saveBlock) { d.hidden = true; blocks.push(d); } });
   return html + arrange('today', blocks);
 }
+// One kind of work: how many, what it is, one button.
+function workRow(n, title, sub, act, tone) { return '<div class="rw"><span class="rw-n' + (tone === 'red' ? ' red' : '') + '">' + n + '</span><div class="tw"><b>' + h(title) + '</b><small>' + h(sub) + '</small></div><span class="acts">' + act + '</span></div>'; }
 // What a list of charges comes to, in the report currency; about, when a rate or a changing price is in it.
 function sumText(items) {
   var c = core.convertColumn(S.db, items.map(moneyOf), reportCurrency(), null);
