@@ -46,7 +46,7 @@ var HEAD_IC = { 'col.plan': 'subs', 'col.account': 'accounts', 'col.renewal': 'c
 export function fchip(attrs, icon, label, n, on, tone) { return '<button class="fchip ' + (tone || '') + (on ? ' on' : '') + '" ' + attrs + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + (icon ? ic(icon) : '') + '<span>' + h(label) + '</span>' + (n != null ? '<b>' + n + '</b>' : '') + (on ? '<i class="fx">' + ic('x') + '</i>' : '') + '</button>'; }
 // The one tab component (Plans groups, Domains registrars, the Domains view switch): icon or logo + label + count; the selected tab has a light teal tint and a teal underline. items: [{ attrs, icon (html), label, n, on, title }]
 export function utabs(items, label) { return '<div class="utabs" role="group" aria-label="' + h(label) + '">' + items.map(function (i) { return '<button ' + i.attrs + ' class="' + (i.on ? 'on' : '') + '" aria-pressed="' + (i.on ? 'true' : 'false') + '"' + (i.title ? ' title="' + h(i.title) + '"' : '') + '>' + (i.icon || '') + '<span>' + h(i.label) + '</span>' + (i.n != null ? '<b class="n">' + i.n + '</b>' : '') + '</button>'; }).join('') + '</div>'; }
-// toolbar(key, chips, unit, extra, o): search box, then o.tabs, then o.sw (right end), then the chip row (chips, extra, "Clear filters" while a chip or an o.also state key is set).
+// toolbar(key, chips, unit, extra, o): the search box, which fills what o.tabs leave of the line, then the chip row (chips, extra, "Clear filters" while a chip or an o.also state key is set).
 // o.head = the page header owns the export, so no count and no CSV button here.
 export function toolbar(key, chips, unit, extra, o) {
   o = o || {};
@@ -54,7 +54,7 @@ export function toolbar(key, chips, unit, extra, o) {
   var any = list.some(function (c) { return st.chips[c.k]; }) || (o.also || []).some(function (k) { return st[k]; });
   var clear = any ? '<button class="linkbtn" data-act="tbclear" data-t="' + key + '" data-also="' + h((o.also || []).join(',')) + '">' + h(tr('filt.clear')) + '</button>' : '';
   var row = list.map(function (c) { return fchip('data-act="chip" data-t="' + key + '" data-k="' + c.k + '"', c.ic, c.label, c.n, !!st.chips[c.k], c.tone); }).join('') + (extra || '') + clear;
-  return '<div class="tb tb2"><div class="tb-l"><label class="tq">' + ic('search') + '<input id="tq-' + key + '" data-tq="' + key + '" placeholder="' + h(tr('tb.filter')) + '" value="' + h(st.q) + '" autocomplete="off"></label>' + (o.tabs || '') + (o.sw ? '<div class="tb-sw">' + o.sw + '</div>' : '') +
+  return '<div class="tb tb2"><div class="tb-l"><label class="tq">' + ic('search') + '<input id="tq-' + key + '" data-tq="' + key + '" placeholder="' + h(tr('tb.filter')) + '" value="' + h(st.q) + '" autocomplete="off"></label>' + (o.tabs || '') +
     (row ? '<div class="tb-chips" role="group" aria-label="' + h(tr('filt.filters')) + '">' + row + '</div>' : '') + '</div>' +
     (o.head ? '' : '<div class="tb-r"><span class="muted cnt-l">' + tn(unit, n) + '</span>' + (S.tbls[key] && S.tbls[key].sp.csv ? '<button class="btn sm" data-act="csv" data-t="' + key + '">' + ic('download') + tr('tb.csv') + '</button>' : '') + '</div>') + '</div>';
 }

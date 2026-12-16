@@ -1135,7 +1135,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .tb2>.tb-l{display:contents}
 .tb2 .tq{order:1}
 .tb2 .utabs{order:2}
-.tb2 .tb-sw{order:3;margin-left:auto}
+.tb2:has(.utabs) .tq{flex:1 1 170px}.tb2:has(.utabs) .tq input{flex:1;width:0;min-width:0}
 .tb2>.tb-r{order:3;margin-left:auto}
 .tb2 .tb-chips{order:4;flex:1 1 100%;min-width:0}
 .blk.flat>.tb2:first-child{padding-top:14px}
@@ -1152,9 +1152,6 @@ body:has(.modal) .toast{bottom:auto;top:16px}
   .tb2 .tq{flex:1 1 100%}
   .tb2 .utabs{flex:1 1 100%}
   .tb2 .utabs button{flex:1 1 auto;justify-content:center}
-  .tb2 .tb-sw{margin-left:0;flex:1 1 100%}
-  .tb2 .tb-sw .utabs{width:100%}
-  .tb2 .tb-sw .utabs button{flex:1 1 0;justify-content:center}
 }
 
 /* arrange mode (remove, S/M/L, Add block panel) and the hairline after every section title */
@@ -1646,3 +1643,5 @@ button.cal-d{cursor:pointer}button.cal-d:hover{background:var(--hover)}
 @media (max-width:760px){.nav-line{flex:1 0 100%;margin:2px 0}.fx-r{grid-template-columns:auto minmax(0,1fr) auto;row-gap:2px;padding:8px 0}.fx-b{grid-column:1/-1;order:5;height:6px}.fx-go{display:none}.yr{grid-template-columns:auto minmax(0,1fr) auto;row-gap:4px;padding:10px 0}.yr-c{grid-column:1/-1;grid-row:2}.yr-m{grid-column:3;grid-row:1}}
 @media (max-width:560px){.yt{grid-template-columns:minmax(0,1fr);gap:12px}.yt-p{border-left:0;box-shadow:none;padding-left:0}}
 @media (max-width:560px){.lr .r:has([data-act=match]){flex:0 0 56%;min-width:0}.lr .r [data-act=match]{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+.sh>.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:none}
+@media (max-width:760px){.sh>.acts{flex:1 1 100%}}
