@@ -1,7 +1,7 @@
 import { arrange } from '../arrange.js';
 import { CAT_CLS, spendChart, topProviders } from '../lib/chart.js';
 import { pmChip } from '../lib/chips.js';
-import { blk, h, ic, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
+import { blk, folded, h, ic, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
 import { groupSlices, spendDonut } from '../lib/donut.js';
 import { hintRow } from '../lib/hints.js';
 import { groupHref, groupName, groupOn, groupTile, groupTone } from '../lib/tracking.js';
@@ -45,11 +45,12 @@ function fixedBlock() {
   var rows = groups.map(function (g, i) {
     return '<a class="fx-r g-' + groupTone(g.id) + '" href="' + h(groupHref(g.id)) + '">' + groupTile(g.id) + '<span class="fx-n"><b>' + h(g.id === 'ai' ? tr('nav.ai') : groupName(g.id)) + '</b><small>' + h(count(g) + (groupOn(g.id) ? '' : ' \u00b7 ' + tr('led.fx_hidden'))) +
       '</small></span><span class="fx-b" aria-hidden="true"><i style="width:' + (total ? 100 * g.monthly / total : 0).toFixed(1) + '%"></i></span><b class="num">' + h(fmtRep(shown[i])) + '</b><i class="fx-go" aria-hidden="true">\u2192</i></a>';
-  }).join('');
+  });
+  var after = function (list, max) { return fmtRep(list.slice(max).reduce(function (a, b) { return a + b; }, 0)); };
   var noFx = items.filter(function (x) { return x.missingFx; }).length, noPrice = items.filter(function (x) { return x.unknown && !x.missingFx; }).length;
   var notes = [noPrice ? '<p>' + h(tn('led.fx_noprice', noPrice)) + '</p>' : '', noFx ? '<p><a href="#/settings">' + h(tn('led.fx_norate', noFx)) + '</a></p>' : ''].join('');
   return blk(3, '<div class="fx"><div class="fx-t"><h2>' + h(tr('led.fx_month')) + '</h2><div class="fx-v num">' + h((rec.estimated ? '\u2248 ' : '') + fmtRep(rec.monthly)) + '</div><p>' + h(tr('led.fx_year', { v: fmtRep(rec.annual) })) + '</p>' + notes + '</div><div class="fx-l">' +
-    (rows || '<p class="muted">' + h(tr('led.fx_none')) + '</p>') + '</div></div>', 'hero fx-blk');
+    (rows.length ? folded('groups', rows, 6, after(shown, 6)) : '<p class="muted">' + h(tr('led.fx_none')) + '</p>') + '</div></div>', 'hero fx-blk');
 }
 // The same monthly total, split by the card that pays it.
 function cardsBlock() {
@@ -59,10 +60,10 @@ function cardsBlock() {
   core.renewals(S.db, t, t + 30 * core.DAY).forEach(function (e) { var id = (e.sub || e.domain).paymentMethodId || ''; if (e.kind !== 'cancels') next[id] = (next[id] || 0) + (e.amount || 0); });
   var ids = Object.keys(per).sort(function (a, b) { return !a - !b || per[b] - per[a]; });
   var shown = roundedParts(ids.map(function (id) { return per[id]; }), core.recurring(S.db).monthly);
-  return sectionHead('cards', tr('led.fx_cards'), null, '', null, null, 'acct') + (ids.map(function (id, i) {
+  return sectionHead('cards', tr('led.fx_cards'), null, '', null, null, 'acct') + (folded('cards', ids.map(function (id, i) {
     var p = get('paymentMethods', id);
     return lrow('<span class="logo">' + (p ? pmLogo(p) : ic('help')) + '</span>', h(p ? p.label : tr('led.fx_nocard')), next[id] ? h(tr('led.next30', { v: fmtRep(next[id]) })) : '', '<b class="num">' + h(fmtRep(shown[i])) + '</b><small>' + h(tr('today.per_month')) + '</small>', p ? 'paymentMethods:' + p.id : '');
-  }).join('') || '<p class="muted">' + h(tr('led.fx_none')) + '</p>');
+  }), 5, fmtRep(shown.slice(5).reduce(function (a, b) { return a + b; }, 0))) || '<p class="muted">' + h(tr('led.fx_none')) + '</p>');
 }
 function savingsBlock() {
   var hints = core.savingsHints(S.db), hs = S.hintsAll ? hints : hints.filter(function (x) { return x.kind !== 'no_website'; }).slice(0, 4), nNoWeb = hints.filter(function (x) { return x.kind === 'no_website'; }).length;

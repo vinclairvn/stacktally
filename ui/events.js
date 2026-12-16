@@ -123,6 +123,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'uplater') { S.upLater = !S.upLater; render(); document.querySelector('[data-act=uplater]')?.focus(); }
   else if (act === 'upall') { S.upAll = !S.upAll; render(); }
   else if (act === 'todoall') { S.todoAll[v] = !S.todoAll[v]; render(); }
+  else if (act === 'unfold') { S.unfolded[v] = !S.unfolded[v]; render(); }
   else if (act === 'hintsall') { S.hintsAll = !S.hintsAll; render(); }
   else if (act === 'reg') { var rs = tbState('domains'); rs.reg = v; tbSave(); render(); }
   else if (act === 'lf') { var lf = lfState(), k = a.dataset.k; if (k === 'unm') lf.unm = !lf.unm; else lf[k] = lf[k] === v ? (k === 'm' ? '' : '') : v; localStorage.setItem('stacktally:lf', JSON.stringify(lf)); S.picked.ledger = {}; render(); }

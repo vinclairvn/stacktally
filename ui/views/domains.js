@@ -1,7 +1,7 @@
 import { arrange } from '../arrange.js';
 import { autoChip, decideSeg, dueChip, planChip, pmChip, statusChip, unvDot } from '../lib/chips.js';
 import { emptyDomains } from '../lib/empty.js';
-import { blk, extBtn, h, ic, pageHead, sectionHead } from '../lib/dom.js';
+import { blk, extBtn, folded, h, ic, pageHead, sectionHead } from '../lib/dom.js';
 import { approx, dayDiff, fmtDate, fmtMoney, fmtRep, fmtShort, now, reportCurrency, whenText, ymLabel } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoImg, logoOf, provTile } from '../lib/logos.js';
@@ -26,6 +26,7 @@ function yearPrice(v, money, note, add) {
   if (v.missingFx && money) return '<b class="num">' + h(fmtMoney(money)) + '</b><small>' + h(tr('rec.no_rate')) + '</small>';
   return '<button class="btn sm" ' + add + '>' + ic('plus') + h(tr('dom.add_price')) + '</button>';
 }
+var MANY_REGS = 6;
 // ---------- Domains & Hosting: what a year costs; hosting (it costs the most); domains (rows, or the full table); websites ----------
 export function vDomains() {
   var t = now(), st = tbState('domains', { reg: '' }), q = inQueue(), web = {}, undec = {};
@@ -33,7 +34,6 @@ export function vDomains() {
   core.renewalDecisions(S.db, t).pending.forEach(function (x) { if (x.c === 'domains') undec[x.rec.id] = 1; });
   var gone = function (d) { return ['closed', 'expired'].indexOf(d.status) >= 0; };
   var exp = function (d) { return core.parseT(d.expiresAt); };
-  var regs = S.db.providers.filter(function (p) { return p.kind === 'registrar'; });
   var all = S.db.domains.filter(function (d) { return !st.reg || d.registrarId === st.reg; });
   var CH = [{ k: 'off', ic: 'power_off', label: tr('dom.c_off'), tone: 'red', f: function (d) { return d.autoRenew === false && !gone(d); } },
     { k: 'd90', ic: 'clock', label: tr('dom.c_90'), tone: 'amber', f: function (d) { var e = exp(d); return !gone(d) && e != null && e - t <= 90 * core.DAY; } },
@@ -84,23 +84,27 @@ export function vDomains() {
   var nHost = hostPlans().length + bare.length;
   var B = [{ id: 'money', was: ['held', 'd90', 'noprice'], w: 3, html: blk(3, '<div class="yt"><div class="fx-t"><h2>' + h(tr('dom.year_total')) + '</h2><div class="fx-v num">' + h(est + fmtRep(year(function () { return true; }))) + '</div>' + notes + '</div>' +
     part('server', 'Hosting', year(isHost), tn('dom.n_hosts', nHost)) + part('domains', 'Domain', year(function (x) { return !isHost(x); }), tn('tb.u.domain', live.length)) + '</div>', 'hero') }];
-  var hosts = plans.map(function (s) {
+  var hosts = folded('hosting', plans.map(function (s) {
     var who = planWho(s), m = s.expectedRenewal || s.price, v = core.monthlyCost(S.db, s), free = m && m.amount === 0, pv = get('providers', s.providerId), note = s.cycle && s.cycle !== 'yearly' && m && !free ? tr('dom.charged', { v: fmtMoney(m), c: s.cycle === 'term' ? tn('fmt.months', s.termMonths) : L.cycle[s.cycle] || s.cycle }) : '';
     return payRow({ ref: 'subscriptions:' + s.id, cls: leaving(s) ? 'dim' : '', logo: logoOf('subscriptions', s), name: who.name, mark: unvDot('subscriptions', s, q), sub: [s.plan || (pv && pv.name !== who.name ? pv.name : ''), who.email].filter(Boolean).join(' \u00b7 '),
       chip: planChip(s) || (['canceled', 'expired'].indexOf(s.status) >= 0 ? '<span class="chip">' + h(L.sub[s.status]) + '</span>' : ''), price: yearPrice({ amount: v.amount * 12, unknown: v.unknown, estimated: v.estimated, missingFx: v.missingFx }, m, note, 'data-act="price" data-ref="subscriptions:' + h(s.id) + '"') });
-  }).join('') + bare.map(function (x) { return payRow({ ref: 'hostings:' + x.id, logo: provTile(x.providerId), name: x.name, sub: [x.plan, x.type].filter(Boolean).join(' \u00b7 '), price: yearPrice({ unknown: true }, null, '', 'data-act="new-host" data-v="' + h(x.id) + '"') }); }).join('');
+  }).concat(bare.map(function (x) { return payRow({ ref: 'hostings:' + x.id, logo: provTile(x.providerId), name: x.name, sub: [x.plan, x.type].filter(Boolean).join(' \u00b7 '), price: yearPrice({ unknown: true }, null, '', 'data-act="new-host" data-v="' + h(x.id) + '"') }); })), 8);
   if (hosts || nCanc) B.push({ id: 'hosting', w: 3, html: blk(3, sectionHead('server', 'Hosting', nHost, '', nCanc ? '<button class="linkbtn" data-act="showcanc" data-v="hosting">' + h(showCanc ? tr('cancel.hide') : tr('cancel.show', { n: nCanc })) + '</button>' : '', null, 'g-domains') + '<div class="yrs">' + hosts + '</div>') });
   var view = (S.domView || lsGet('stacktally:domview')) === 'table' ? 'table' : 'list';
   var sw = utabs([{ attrs: 'data-act="domview" data-v="list"', icon: ic('rows'), label: tr('dom.list'), on: view === 'list' }, { attrs: 'data-act="domview" data-v="table"', icon: ic('grid'), label: tr('dom.full_table'), on: view === 'table' }], tr('filt.view'));
-  // registrar tabs: All plus one per registrar, each with its logo and live domain count
-  var reg = utabs([{ attrs: 'data-act="reg" data-v=""', icon: ic('domains'), label: tr('dom.all_regs'), n: live.length, on: !st.reg }].concat(regs.map(function (p) {
-    return { attrs: 'data-act="reg" data-v="' + h(p.id) + '"', icon: provTile(p.id), label: p.name.replace(' Registrar', ''), n: S.db.domains.filter(function (d) { return d.registrarId === p.id && !gone(d); }).length, on: st.reg === p.id }; })), tr('filt.regs'));
+  // registrar tabs: All plus one per registrar that holds a domain, the fullest first. Past MANY_REGS only the first ones are tabs and the rest are one select, so the bar keeps its line however many there are.
+  var held = {}; live.forEach(function (d) { if (d.registrarId) held[d.registrarId] = (held[d.registrarId] || 0) + 1; });
+  var regs = S.db.providers.filter(function (p) { return held[p.id] || p.id === st.reg; }).sort(function (a, b) { return (held[b.id] || 0) - (held[a.id] || 0) || a.name.localeCompare(b.name); });
+  var top = regs.length > MANY_REGS ? regs.slice(0, MANY_REGS - 2) : regs, more = regs.slice(top.length), inMore = more.some(function (p) { return p.id === st.reg; }), regName = function (p) { return p.name.replace(' Registrar', ''); };
+  var reg = '<div class="tb-tabs">' + utabs([{ attrs: 'data-act="reg" data-v=""', icon: ic('domains'), label: tr('dom.all_regs'), n: live.length, on: !st.reg }].concat(top.map(function (p) {
+    return { attrs: 'data-act="reg" data-v="' + h(p.id) + '"', icon: provTile(p.id), label: regName(p), title: regName(p), n: held[p.id] || 0, on: st.reg === p.id }; })), tr('filt.regs')) +
+    (more.length ? '<select class="fsel reg-more' + (inMore ? ' on' : '') + '" data-tsel="domains.reg" aria-label="' + h(tn('dom.more_regs', more.length)) + '"><option value="">' + h(tn('dom.more_regs', more.length)) + '</option>' + more.map(function (p) { return '<option value="' + h(p.id) + '"' + (p.id === st.reg ? ' selected' : '') + '>' + h(regName(p) + ' \u00b7 ' + (held[p.id] || 0)) + '</option>'; }).join('') + '</select>' : '') + '</div>';
   var shown = S.tbls.domains.rows; // the rows the search box leaves
-  var body = view === 'table' ? table : shown.length ? '<div class="yrs">' + shown.map(function (d) {
+  var body = view === 'table' ? table : shown.length ? '<div class="yrs">' + folded('domains', shown.map(function (d) {
     var pv = get('providers', d.registrarId), y = core.domainYear(S.db, d, dix), note = y.plan && y.plan.cycle !== 'yearly' && !y.unknown ? tr('dom.charged', { v: fmtMoney(y.money), c: y.plan.cycle === 'term' ? tn('fmt.months', y.plan.termMonths) : L.cycle[y.plan.cycle] || y.plan.cycle }) : '';
     return payRow({ ref: 'domains:' + d.id, cls: gone(d) || d.autoRenew === false ? 'dim' : '', logo: provTile(d.registrarId), name: d.name, mark: unvDot('domains', d, q), sub: pv ? pv.name.replace(' Registrar', '') : '', warn: dropWarn(d, pv),
       chip: gone(d) ? '<span class="chip">' + h(L.dom[d.status] || d.status) + '</span>' : domChip(d), price: gone(d) ? '' : yearPrice(y, y.money, note, 'data-act="price" data-ref="domains:' + h(d.id) + '"') });
-  }).join('') + (view === 'list' && !st.reg && !anyChip ? fees.map(function (s) { var v = core.monthlyCost(S.db, s); return payRow({ ref: 'subscriptions:' + s.id, cls: leaving(s) ? 'dim' : '', logo: logoOf('subscriptions', s), name: planWho(s).name, sub: s.plan || '', chip: planChip(s), price: yearPrice({ amount: v.amount * 12, unknown: v.unknown, estimated: v.estimated, missingFx: v.missingFx }, s.expectedRenewal || s.price, '', 'data-act="price" data-ref="subscriptions:' + h(s.id) + '"') }); }).join('') : '') + '</div>' : '<div class="empty">' + tr('dom.empty') + '</div>';
+  }), 40) + (view === 'list' && !st.reg && !anyChip ? fees.map(function (s) { var v = core.monthlyCost(S.db, s); return payRow({ ref: 'subscriptions:' + s.id, cls: leaving(s) ? 'dim' : '', logo: logoOf('subscriptions', s), name: planWho(s).name, sub: s.plan || '', chip: planChip(s), price: yearPrice({ amount: v.amount * 12, unknown: v.unknown, estimated: v.estimated, missingFx: v.missingFx }, s.expectedRenewal || s.price, '', 'data-act="price" data-ref="subscriptions:' + h(s.id) + '"') }); }).join('') : '') + '</div>' : '<div class="empty">' + tr('dom.empty') + '</div>';
   var out = '<button class="btn sm" data-act="export-ics" title="' + h(tr('ics.hint')) + '">' + ic('cal') + tr('filt.ics') + '</button><button class="btn sm" data-act="csv" data-t="domains">' + ic('download') + tr('tb.csv') + '</button>';
   B.push({ id: 'by_expiry', w: 3, html: blk(3, sectionHead('domains', 'Domain', live.length, '', '<span class="acts">' + sw + out + '</span>') + toolbar('domains', CH, 'tb.u.domain', '', { head: true, tabs: reg }) + body, 'flat') });
   var wt = tbl({ key: 'websites', rows: S.db.websites, pick: true, csv: 'websites', id: function (w) { return w.id; }, open: function (w) { return 'websites:' + w.id; }, text: function (w) { return [w.name, w.url, w.cms].join(' '); },

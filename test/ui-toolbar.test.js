@@ -116,3 +116,18 @@ test('Domains: one list, soonest first, each row with what happens next and the 
   assert.match(rows[2], /Renews/); assert.match(rows[2], /\$12\.00/);
   assert.match(rows[3], /\$20\.00/, 'a 24-month price is shown for one year'); assert.match(rows[3], /\$40\.00 \/ 24 months/);
 });
+
+test('Domains: many registrars keep the bar short: the fullest are tabs, the rest one select; empty ones are left out', () => {
+  setLang('en'); load();
+  const ops = []; for (let i = 0; i < 25; i++) { ops.push({ op: 'upsert', c: 'providers', id: 'prov_n' + i, set: { name: 'Reg ' + i, kind: 'registrar' } });
+    for (let k = 0; k < i; k++) ops.push({ op: 'upsert', c: 'domains', id: 'dom_n' + i + '_' + k, set: { name: 'n' + i + '-' + k + '.test', registrarId: 'prov_n' + i, status: 'active' } }); }
+  S.db = core.applyOps(S.db, ops, 'test', NOW).db; S.base = S.db; S._ix = null;
+  const tabs = html => [...html.matchAll(/data-act="reg" data-v="(\w*)"/g)].map(m => m[1]);
+  let html = vDomains();
+  assert.deepEqual(tabs(html), ['', 'prov_n24', 'prov_n23', 'prov_n22', 'prov_n21']);
+  const list = html.slice(html.indexOf('data-tsel="domains.reg"'), html.indexOf('</select>', html.indexOf('data-tsel="domains.reg"')));
+  assert.equal(count(list, /<option value="prov_/g), 21); assert.ok(!list.includes('prov_n0"'), 'a registrar with no domain is not a filter'); assert.match(list, />21 other registrars</);
+  tbState('domains').reg = 'prov_n3'; html = vDomains();
+  assert.match(html, /class="fsel reg-more on"/); assert.match(html, /<option value="prov_n3" selected>/); assert.equal(count(html, /data-open="domains:/g), 3);
+  tbState('domains').reg = ''; load();
+});

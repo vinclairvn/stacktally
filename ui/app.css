@@ -1134,7 +1134,9 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .tb2{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
 .tb2>.tb-l{display:contents}
 .tb2 .tq{order:1}
-.tb2 .utabs{order:2}
+.tb2 .tb-tabs{order:2;display:flex;align-items:center;gap:12px;min-width:0;max-width:100%}
+.tb2 .reg-more{flex:none;max-width:200px}.fsel.on{background:var(--teal-soft);color:var(--teal)}
+@media (min-width:761px){.tb2 .utabs{flex-wrap:nowrap}.tb2 .utabs button{min-width:0}.tb2 .utabs button>span:not(.logo):not(.tile){max-width:16ch;overflow:hidden;text-overflow:ellipsis;line-height:1.3}}
 .tb2:has(.utabs) .tq{flex:1 1 170px}.tb2:has(.utabs) .tq input{flex:1;width:0;min-width:0}
 .tb2>.tb-r{order:3;margin-left:auto}
 .tb2 .tb-chips{order:4;flex:1 1 100%;min-width:0}
@@ -1150,7 +1152,10 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .sh>.acts{margin-left:auto}
 @media (max-width:560px){
   .tb2 .tq{flex:1 1 100%}
-  .tb2 .utabs{flex:1 1 100%}
+  .tb2 .tb-tabs{flex:1 1 100%;flex-wrap:wrap;gap:8px}
+  .tb2 .utabs,.tb2 .reg-more{flex:1 1 100%;max-width:100%;min-width:0}
+  .tb2 .reg-more{width:100%}
+  .lr:has(.seg3){flex-wrap:wrap}.lr:has(.seg3)>.tw{flex:1 1 60%}.lr:has(.seg3)>.r{flex:1 1 100%;padding-bottom:8px}.lr:has(.seg3) .tw small{white-space:normal}
   .tb2 .utabs button{flex:1 1 auto;justify-content:center}
 }
 
@@ -1645,3 +1650,9 @@ button.cal-d{cursor:pointer}button.cal-d:hover{background:var(--hover)}
 @media (max-width:560px){.lr .r:has([data-act=match]){flex:0 0 56%;min-width:0}.lr .r [data-act=match]{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 .sh>.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:none}
 @media (max-width:760px){.sh>.acts{flex:1 1 100%}}
+@media (max-width:400px){.w3-p .chip .ic{display:none}}
+@media (min-width:1201px){.nav a>span:not(.badge):not(.gtile){min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.25;overflow-wrap:anywhere}}
+@media (max-width:400px){.cal-l:has(.cal-more)>.logo+.logo{margin-left:-14px}.cal-l>.cal-more{margin-left:0}}
+.linkbtn.fold{display:block;margin:0 auto;padding:10px 12px}
+@media (min-width:1101px){.t .copyable>span{white-space:normal;overflow-wrap:anywhere}}
+.tb2 .tb-chips .fsel{max-width:150px}

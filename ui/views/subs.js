@@ -1,6 +1,6 @@
 import { arrange } from '../arrange.js';
 import { decideSeg, dueChip, pmChip, unvDot, whenCell, whoBlock, whoOf } from '../lib/chips.js';
-import { blk, figures, h, ic, kpi, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
+import { blk, figures, folded, h, ic, kpi, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
 import { fmtDate, fmtMoney, fmtRep, fmtShort, now, reportCurrency, approx } from '../lib/format.js';
 import { logoOf } from '../lib/logos.js';
 import { t as tr, tn } from '../lib/i18n.js';
@@ -60,9 +60,9 @@ export function vSubs() {
     kpi(tr('subs.k_noprice'), tn('tb.u.plan', rec.unknown), rec.unknown ? tr('subs.noprice_note') : tr('subs.all_priced'), (rec.unknown ? 'amber' : ''), null, 'alert')])];
   // decide: plans renewing within 30 days that still need Keep / Drop
   var soon = decs.filter(function (x) { return x.c === 'subscriptions' && x.at - t <= 30 * core.DAY && core.groupOfPlan(x.rec) === grp; });
-  var decide = sectionHead('cal', tr('subs.decide'), soon.length || null, soon.length ? 'amber' : 'green') + (soon.length ? soon.map(function (x) {
+  var decide = sectionHead('cal', tr('subs.decide'), soon.length || null, soon.length ? 'amber' : 'green') + (soon.length ? folded('decide', soon.map(function (x) {
     return lrow(logoOf('subscriptions', x.rec), h(planTitle(x.rec)), h(fmtDate(x.at)) + ' · ' + (x.money ? h(fmtMoney(x.money)) : '—') + ' ' + dueChip(x.at), decideSeg('subscriptions', x.rec), 'subscriptions:' + x.rec.id);
-  }).join('') : okLine(tr('subs.none_to_decide')));
+  }), 6) : okLine(tr('subs.none_to_decide')));
   B.push({ id: 'decide', w: 3, html: blk(3, decide, 'hero') });
   B.push({ id: 'all', w: 3, html: blk(3, toolbar('subs', CH, 'tb.u.plan', canc + sel('cat', tr('subs.any_cat'), Object.keys(L.cat).map(function (k) { return [k, L.cat[k]]; })) + sel('pm', tr('subs.any_card'), pmOpts()), { head: true, also: ['cat', 'pm'] }) + table + '<span class="vh"><h2>' + h(groupName(grp)) + '</h2></span>', 'flat') });
   return html + arrange('subs', B);

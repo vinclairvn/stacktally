@@ -88,3 +88,18 @@ test('account panel: Sign in comes first, only while the account still needs it;
   S.usage.sources = [{ id: 'src', accountId: 'acct_a', adapter: 'claude-code', on: true, code: null }];
   assert.ok(!drawer().includes('usage-signin')); S.usage = null; S.drawer = null;
 });
+
+test('long lists fold: the first rows and one button that says what is hidden; a click shows them all', () => {
+  setLang('en'); S.unfolded = {};
+  const ops = []; for (let i = 0; i < 12; i++) ops.push({ op: 'upsert', c: 'subscriptions', id: 'sub_h' + i, set: { providerId: 'prov_x', name: 'Server ' + i, category: 'hosting', status: 'active', cycle: 'yearly', price: usd(12) } });
+  for (let i = 0; i < 60; i++) ops.push({ op: 'upsert', c: 'domains', id: 'dom_x' + i, set: { name: 'x' + i + '.test', registrarId: 'prov_x', status: 'active' } });
+  for (let i = 0; i < 9; i++) ops.push({ op: 'upsert', c: 'subscriptions', id: 'sub_g' + i, set: { providerId: 'prov_x', name: 'Own ' + i, groupId: 'grp_n' + i, status: 'active', cycle: 'monthly', price: usd(1) } });
+  ops.unshift({ op: 'setting', key: 'tracking', value: { groups: ['apps', 'ai', 'domains', ...Array.from({ length: 9 }, (_, i) => 'grp_n' + i)], custom: Array.from({ length: 9 }, (_, i) => ({ id: 'grp_n' + i, name: 'Own group ' + i })) } });
+  load(ops);
+  const n = (html, re) => (html.match(re) || []).length;
+  let html = vDomains();
+  assert.equal(n(html, /data-open="subscriptions:/g), 8); assert.match(html, /data-v="hosting"[^>]*>Show 5 more</); assert.equal(n(html, /data-open="domains:/g), 40); assert.match(html, /data-v="domains"[^>]*>Show 22 more</);
+  S.unfolded = { hosting: true, domains: true }; html = vDomains(); assert.equal(n(html, /data-open="domains:/g), 62); assert.equal(n(html, /data-open="subscriptions:/g), 13);
+  html = vLedger(); assert.equal(n(html, /class="fx-r /g), 6); assert.match(html, /data-v="groups"[^>]*>Show 6 more \u00b7 \$6\.00</);
+  S.unfolded = {};
+});

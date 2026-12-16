@@ -102,6 +102,12 @@ export function sectionHead(icon, title, count, tone, right, id, sc) {
   return '<div class="sh"' + (id ? ' id="' + id + '"' : '') + '><span class="sh-ic ' + (isIc ? 'sc-' + (sc || SC[icon] || 'data') : 'lg') + '">' + tile + '</span><h2>' + h(title) + '</h2>' + (count != null && count !== '' ? '<span class="cnt ' + (tone || '') + '">' + h(count) + '</span>' : '') + '<i class="sh-line"></i>' + (right || '') + '</div>';
 }
 export function okLine(text) { return '<div class="ok-line">' + ic('check') + '<span>' + h(text || t('ok.nothing')) + '</span></div>'; }
+// A long list shows its first rows and one button for the rest, so what stands below it stays within reach. key: which list; rest: a text about the hidden rows.
+export function folded(key, rows, max, rest) {
+  if (rows.length <= max + 1) return rows.join('');
+  var open = !!S.unfolded[key];
+  return (open ? rows : rows.slice(0, max)).join('') + '<button type="button" class="linkbtn fold" data-act="unfold" data-v="' + h(key) + '" aria-expanded="' + open + '">' + h(open ? t('today.collapse') : t('dom.show_more', { n: rows.length - max }) + (rest ? ' \u00b7 ' + rest : '')) + '</button>';
+}
 export function shLink(href, text) { return '<a class="sh-a" href="' + h(href) + '">' + h(text) + ' →</a>'; }
 // ---------- layout helpers: one 3-column grid; every block spans 1, 2 or 3 columns ----------
 export function g3(inner, cls) { return '<div class="g3 ' + (cls || '') + '">' + inner + '</div>'; }
