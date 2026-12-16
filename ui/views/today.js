@@ -38,7 +38,7 @@ export function vToday() {
   // The charges after the chosen window (muted, up to 8; ui/lib/rail.js drops the last ones until the hero is as tall as the column beside it) fill the hero's lower part with real data; the total sits at the bottom.
   var winEnd = t + S.upDays * core.DAY, later = core.renewals(S.db, t, t + 400 * core.DAY).filter(function (e) { return e.at >= winEnd && e.kind !== 'overdue' && e.kind !== 'cancels' && e.kind !== 'trial_ends' && !(e.money && e.money.amount === 0); }).slice(0, 8);
   var lcol = core.convertColumn(S.db, later.map(moneyOf), reportCurrency(), null);
-  var COLS = '<colgroup><col><col style="width:92px"><col style="width:118px"><col style="width:106px"><col style="width:96px"><col style="width:100px"></colgroup>';
+  var COLS = '<colgroup><col><col style="width:92px"><col style="width:118px"><col style="width:102px"><col style="width:96px"><col style="width:100px"></colgroup>';
   hero += '<div class="upt-body">' + (rows.length ? '<div class="tbl-wrap"><table class="t upt-t">' + COLS + '<thead><tr><th></th><th>' + tr('col.date') + '</th><th></th><th class="r">' + tr('col.price') + '</th><th>' + tr('col.card') + '</th><th></th></tr></thead><tbody>' +
     dateGroups(rows, t).map(function (g) { var its = g.items.filter(function (e) { return shown.indexOf(e) >= 0; }); return its.length ? groupHead(g) + its.map(function (e) { var fi = future.indexOf(e); return renewalRow(e, fi >= 0 ? col.rows[fi] : null); }).join('') : ''; }).join('') +
     (allShown ? '' : '<tr class="more"><td colspan="6"><button class="linkbtn" data-act="upall">' + tn('today.see_more', rows.length - LIMIT) + '</button></td></tr>') + '</tbody></table></div>' : okLine(tr('today.none_in', { n: S.upDays }))) +

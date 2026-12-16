@@ -1226,15 +1226,16 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .dg-overdue .dg-t,.dg-overdue .dg-v{color:var(--red)}
 .btn.quiet{border:1.5px solid var(--navy);box-shadow:inset 0 -2px 0 var(--lip);background:var(--card);color:var(--teal);height:var(--h-btn-link);padding:0 var(--px-btn-link);font-size:var(--fs-btn-sm);gap:4px}
 .btn.quiet:hover{background:var(--well)}.btn.quiet:active{box-shadow:none}
-[data-theme=dark] .btn.quiet{border-color:#5A6E9E}
+[data-theme=dark] .btn.quiet{border-color:#7F93C4}
 .cd-v .paidw{margin-top:4px}
 .upt-t td.r small.wrap{white-space:normal}
 /* engraved lines: a fine groove between the columns of a row, shorter than the row */
-:root{--groove:#C3CBD7;--groove-hi:#F1F3F6}
-[data-theme=dark]{--groove:#0A1122;--groove-hi:#3D4D78}
+:root{--groove:#A9B4C4;--groove-hi:#E9EDF2}
+[data-theme=dark]{--groove:#050914;--groove-hi:#5F72A6}
 @media (min-width:561px){
   .upt-t tbody tr:not(.dg):not(.more) td:not(.first){position:relative}
   .upt-t tbody tr:not(.dg):not(.more) td:not(.first)::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:1px;background:var(--groove);box-shadow:1px 0 0 var(--groove-hi)}
+  .upt-t tbody td.pay:empty::before{display:none}
   .upt-t td.pay{text-align:right}
 }
 /* the Calendar block ---------- */
