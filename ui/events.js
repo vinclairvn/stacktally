@@ -18,6 +18,7 @@ import { render, route } from './render.js';
 import { setupAct, setupField, setupKey } from './wizard.js';
 import { $app, LS, S, lfState, lsGet } from './state.js';
 import { hintsDismissOps } from './views/today.js';
+import { makeIcon } from './lib/started.js';
 import { budgetPrompt, fxField, fxOpen, fxSubmit, importField, trackAct } from './views/settings.js';
 
 // ---------- paid, match and undo (the undo toast itself is undoable() in ui/lib/api.js) ----------
@@ -58,6 +59,7 @@ $app.addEventListener('click', function (e) {
   if (trackAct(act, a)) return;
   if (act === 'save') save();
   else if (act === 'export') exportFile();
+  else if (act === 'make-icon') makeIcon(a);
   else if (act === 'export-ics') icsFile();
   else if (act === 'dismiss-err') { S.err = null; render(); }
   else if (act === 'theme') { document.documentElement.dataset.theme = v; localStorage.setItem(LS.theme, v); render(); }

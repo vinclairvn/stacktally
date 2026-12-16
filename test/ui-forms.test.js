@@ -36,9 +36,9 @@ test('Skip on the first step writes "onboarded" through commit and saves at once
   calls.length = 0;
   assert.equal(W.setupAct('wz-skip', { dataset: {} }), true);
   assert.equal(S.setup, null, 'the dialog is closed');
-  assert.equal(calls.length, 1, 'the save request went out in the same tick');
-  assert.equal(calls[0].url, '/api/ops');
-  assert.ok(calls[0].body.ops.some((o) => o.op === 'setting' && o.key === 'onboarded'), 'onboarded is in the saved ops');
+  const saves = calls.filter((c) => c.url === '/api/ops'); // the page may also ask other things (the desktop icon)
+  assert.equal(saves.length, 1, 'the save request went out in the same tick');
+  assert.ok(saves[0].body.ops.some((o) => o.op === 'setting' && o.key === 'onboarded'), 'onboarded is in the saved ops');
 });
 
 test('commit: opt.quiet keeps the native alert away and leaves the issues for the form', () => {

@@ -241,6 +241,8 @@ export function startedItems(db, ctx) {
   if (others.length) { var missing = others.filter(function (c) { return core.fxRate(db, c, rc) == null; }); out.push({ id: 'rate', done: !missing.length, cur: (missing.length ? missing : others).join(', '), pair: (missing[0] || others[0]) + '_' + rc }); }
   out.push({ id: 'reminders', done: ctx.notif === 'granted', notif: ctx.notif });
   out.push({ id: 'backup', done: !!ui.backupChecked });
+  // only where stacktally runs from a folder that stays (not npx), so the icon has something to open
+  if (ctx.icon && ctx.icon.can) out.push({ id: 'icon', done: !!ctx.icon.made });
   return out;
 }
 export function showStarted(db) { var ui = (db.settings && db.settings.ui) || {}; return !!(db.settings && db.settings.onboarded) && !ui.gettingStartedDone; }

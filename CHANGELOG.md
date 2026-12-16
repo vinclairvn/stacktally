@@ -5,10 +5,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ## [Unreleased]
 
 ### Added
+- Getting started offers a StackTally icon on the desktop. It opens this copy of stacktally with the same data folder, so you do not have to find the folder again. Offered only where stacktally runs from a folder you keep, not through npx.
+- `start.cmd`, `stop.cmd`, `start.sh` and `stop.sh` sit at the top of the repository: download the ZIP or clone it, then double-click `start.cmd`. The README's Install section walks through it.
 - Chat with a linked Codex account from the AI accounts page: pick a model, read the answer as it is written, ask again, stop. Codex runs with its tools switched off, and only when it is signed in to the linked account.
 - See what you paid for AI this month, per currency, and send those totals with a question after reviewing the exact text.
 
 ### Changed
+- The default port is 7979 (it was 4747). A browser tab still open on the old address has to be opened again.
 - Claude quota arrives without typing, also when Claude Code runs in VS Code: stacktally has Claude Code itself fetch the current quota (`claude -p /usage`, which sends nothing to the AI and uses no quota), then reads the number and the login email it belongs to. The login token is never opened.
 - Quota is shown as Claude shows it: how much is used, the 5-hour quota first and the weekly one under it, each with its own reset time and a mark for the time already gone.
 - The Today and AI pages ask linked accounts for a new number when the last check is more than five minutes old. The button still asks at once.
