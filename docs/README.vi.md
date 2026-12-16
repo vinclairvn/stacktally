@@ -30,27 +30,24 @@ Giao diện web có tiếng Anh và tiếng Việt. Giao diện theo ngôn ngữ
 - **Cài đặt lần đầu**: năm bước trên một thư mục dữ liệu còn trống; bạn bỏ qua được; dữ liệu mẫu nằm riêng, không lẫn vào dữ liệu của bạn.
 - **Dòng lệnh cho script và AI agent**: lệnh nào cũng in được JSON, mỗi lần ghi đều được kiểm tra, sao lưu và ghi nhật ký.
 
-## Chạy thử
+## Cài đặt
 
-Cần [Node.js](https://nodejs.org) bản 22 trở lên. Không cần cài thêm gì: dự án không có thư viện phụ thuộc.
+stacktally chạy trên chính máy của bạn và mở trong trình duyệt ở địa chỉ `http://127.0.0.1:7979`. Chỉ máy bạn vào được địa chỉ này. Không cần tạo tài khoản, không cần gì khác trên mạng.
 
-**1. Chạy thẳng từ GitHub**
+**1. Cài Node.js** (một lần). Tải ở [nodejs.org](https://nodejs.org), bản 22 trở lên, cài theo các lựa chọn có sẵn.
 
-```sh
-npx github:vinclairvn/stacktally
-```
+**2. Tải stacktally.** Ở trang này, bấm **Code** rồi **Download ZIP**. Giải nén vào một thư mục bạn giữ lâu dài, ví dụ `Documents\stacktally`. Nếu dùng git: `git clone https://github.com/vinclairvn/stacktally`.
 
-Trình duyệt tự mở `http://127.0.0.1:4747`. Muốn xem thử bằng dữ liệu mẫu (bịa ra) trước:
+**3. Mở app.** Trong thư mục đó, bấm đúp `start.cmd` (Windows). Trên macOS hay Linux, mở cửa sổ dòng lệnh rồi chạy `./start.sh`. Trình duyệt tự mở stacktally. Trong lúc app chạy có một cửa sổ nhỏ mở kèm: đóng cửa sổ đó là tắt stacktally, dữ liệu vẫn còn.
 
-```sh
-npx github:vinclairvn/stacktally demo
-```
+**Lần sau** chỉ cần làm lại bước 3. Muốn tắt app mà không cần trình duyệt thì bấm `stop.cmd` (hoặc chạy `./stop.sh`).
 
-**2. Hoặc tải bản phát hành**
+Dữ liệu nằm ở `%LOCALAPPDATA%\StackTally` (Windows) hoặc `~/.stacktally` (macOS, Linux), ngoài thư mục stacktally, nên bản stacktally mới hơn vẫn mở đúng dữ liệu cũ. Muốn để chỗ khác, thêm `--data <thư mục>`.
 
-Tải file zip ở [GitHub Releases](https://github.com/vinclairvn/stacktally/releases), giải nén, rồi chạy `start.cmd` (Windows, bấm đúp) hoặc `./start.sh` (macOS, Linux).
-
-Dữ liệu mặc định nằm ở `%LOCALAPPDATA%\StackTally` (Windows) hoặc `~/.stacktally` (macOS, Linux). Muốn để chỗ khác, thêm `--data <thư mục>`. Muốn sửa code, xem [CONTRIBUTING](../.github/CONTRIBUTING.md).
+**Cách khác**
+- Bản cố định: file zip ở [GitHub Releases](https://github.com/vinclairvn/stacktally/releases) có đúng các file trên, chỉ đổi khi bạn tải bản mới.
+- Chạy bằng dòng lệnh, không cần giữ thư mục: `npx github:vinclairvn/stacktally` (thêm `demo` để xem thử bằng dữ liệu bịa). Cách này chạy từ một thư mục tạm, nên muốn nối Claude Code thì dùng một trong các cách ở trên.
+- Muốn sửa code, xem [CONTRIBUTING](../.github/CONTRIBUTING.md).
 
 ## Dòng lệnh
 

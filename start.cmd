@@ -1,8 +1,7 @@
 @echo off
-rem Double-click to open stacktally. Works from the unzipped release (next to bin\) and from scripts\launch\ in a clone.
+rem Double-click to open stacktally. Sits next to bin\ in a clone, a downloaded ZIP and the release zip.
 rem Data folder: STACKTALLY_DATA if set, else %LOCALAPPDATA%\StackTally.
 set "ROOT=%~dp0"
-if not exist "%ROOT%bin\stacktally.js" set "ROOT=%~dp0..\..\"
 cd /d "%ROOT%"
 where node >nul 2>nul
 if errorlevel 1 (

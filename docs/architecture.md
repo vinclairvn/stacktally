@@ -71,7 +71,7 @@ The core [reconciles usage readings](data-model.md#usage-readings-schema-2) in m
 
 ## Local server
 
-- Binds `127.0.0.1` only. The default port is 4747; if it is busy, the next free port up to 20 ports away is used. A busy port belongs to another program and is left alone.
+- Binds `127.0.0.1` only. The default port is 7979; if it is busy, the next free port up to 20 ports away is used. A busy port belongs to another program and is left alone.
 - Every request must carry a `Host` of `127.0.0.1:<port>` or `localhost:<port>`, and any `Origin` must be the same. This blocks other websites and DNS rebinding.
 - The CLI reads the port and a fresh 32-byte control credential from the private state file. It challenges the listener with a random 16-byte nonce, checks its HMAC-SHA256 proof, and uses the same connection to send `x-stacktally-token`. It checks the workspace path before sending operations.
 - Each browser launch gets a single-use code in the URL fragment. The page removes it from browser history, exchanges it within 60 seconds and keeps its browser credential in origin-scoped local storage. Workspace API requests carry `x-stacktally-auth`. The client uses relative API paths and refuses redirects. A restart invalidates both credentials and all pending codes.

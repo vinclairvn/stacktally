@@ -30,23 +30,24 @@ The web UI is in English or Vietnamese. It follows your browser language until y
 - **A first-run setup**: a five-step setup on an empty workspace; skippable; a demo workspace stays separate.
 - **A command line for scripts and AI agents**: every command can print JSON, and every write is validated, backed up and logged.
 
-## Quick start
+## Install
 
-You need [Node.js](https://nodejs.org) 22 or newer. There is nothing else to install: no dependencies.
+stacktally runs on your own computer and opens in your browser at `http://127.0.0.1:7979`. Only you can reach that address. It needs no account and nothing else from the internet.
 
-**1. For everyday use: download a release**
+**1. Install Node.js** (once). Download it from [nodejs.org](https://nodejs.org), version 22 or newer, and install it with the default choices.
 
-Download the zip from [GitHub Releases](https://github.com/vinclairvn/stacktally/releases), unzip it into a folder you keep, then run `start.cmd` (Windows, double-click) or `./start.sh` (macOS, Linux). This is the stable version, and it changes only when you download a new one.
+**2. Get stacktally.** On this page, press **Code**, then **Download ZIP**. Unzip it into a folder you keep, for example `Documents\stacktally`. With git: `git clone https://github.com/vinclairvn/stacktally`.
 
-**2. To try it: run it from GitHub**
+**3. Open it.** In that folder, double-click `start.cmd` (Windows). On macOS or Linux, run `./start.sh` in a terminal. Your browser opens stacktally. A small window stays open while it runs: closing it closes stacktally. Your data is kept.
 
-```sh
-npx github:vinclairvn/stacktally demo
-```
+**Next time** do step 3 again. `stop.cmd` (or `./stop.sh`) closes it from outside the browser.
 
-Your browser opens the app with made-up data. Leave out `demo` to start with your own. This runs the newest code, which can be ahead of the last release; add a release tag to run that version: `npx github:vinclairvn/stacktally#v0.3.0`. Linking Claude Code needs the release from step 1, because npx runs from a temporary folder.
+Your data lives in `%LOCALAPPDATA%\StackTally` (Windows) or `~/.stacktally` (macOS, Linux), outside the stacktally folder, so a newer copy of stacktally opens the same data. Pass `--data <folder>` to keep it elsewhere.
 
-Your data lives in `%LOCALAPPDATA%\StackTally` (Windows) or `~/.stacktally` (macOS, Linux) unless you pass `--data <folder>`. To work on the code, see [CONTRIBUTING](.github/CONTRIBUTING.md).
+**Other ways**
+- A fixed version: the zip on [GitHub Releases](https://github.com/vinclairvn/stacktally/releases) holds the same files and changes only when you download a new one.
+- From a terminal, without keeping a folder: `npx github:vinclairvn/stacktally` (add `demo` to look around with made-up data). It runs from a temporary folder, so linking Claude Code needs one of the ways above.
+- To work on the code, see [CONTRIBUTING](.github/CONTRIBUTING.md).
 
 ## Command line
 

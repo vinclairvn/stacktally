@@ -2,7 +2,7 @@
 //   node scripts/build-release.js [--out <folder>] [--notes <file>]
 // Contents (inside a folder named stacktally-<version>/): bin, src, ui, assets, package.json, README.md, LICENSE, CHANGELOG.md,
 // .github/SECURITY.md (the privacy contract README links to),
-// and the launchers from scripts/launch/ (start.cmd, stop.cmd, start.sh, stop.sh) at the top, next to bin/.
+// and the launchers (start.cmd, stop.cmd, start.sh, stop.sh), which sit next to bin/ in the repository too.
 // --notes writes the CHANGELOG section of this version (what the GitHub Release shows as its notes).
 // No dependencies: a small zip writer (deflate, unix file modes kept so start.sh stays executable).
 import fs from 'node:fs';
@@ -51,7 +51,7 @@ export function regularPath(root, name) {
 
 // [{ name (inside the zip), file (on disk), exec }]. `root` is the repository folder (a parameter so the tests can use a temp tree).
 export function listEntries(root = ROOT) {
-  const required = [...INCLUDE_FILES, ...LAUNCHERS.map(f => 'scripts/launch/' + f)];
+  const required = [...INCLUDE_FILES, ...LAUNCHERS];
   const index = execFileSync('git', ['ls-files', '--stage', '-z', '--', ...INCLUDE_DIRS, ...required], { cwd: root });
   const names = new Set();
   const entries = new TextDecoder('utf-8', { fatal: true }).decode(index).split('\0').filter(Boolean).map(record => {
@@ -60,8 +60,7 @@ export function listEntries(root = ROOT) {
     const rel = match[2];
     if (/(^|\/)\.env[^/]*($|\/)|\.env$/i.test(rel)) throw new Error('Forbidden release input');
     names.add(rel);
-    const name = rel.startsWith('scripts/launch/') ? path.posix.basename(rel) : rel;
-    return { name: checkArchiveName(`${top}/${name}`), file: regularPath(root, rel), exec: name === 'bin/stacktally.js' || LAUNCHERS.includes(name) && name.endsWith('.sh') };
+    return { name: checkArchiveName(`${top}/${rel}`), file: regularPath(root, rel), exec: rel === 'bin/stacktally.js' || LAUNCHERS.includes(rel) && rel.endsWith('.sh') };
   });
   if (![...required, 'bin/stacktally.js'].every(f => names.has(f)) || !INCLUDE_DIRS.every(dir => entries.some(e => e.name.startsWith(`${top}/${dir}/`)))) {
     throw new Error('Missing tracked release input');

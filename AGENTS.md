@@ -38,7 +38,7 @@ Always work against the demo workspace, never a real one.
 | Brand, provider logos, fonts | `assets/` |
 | Tests | `test/*.test.js` |
 | Release guard | `scripts/check-clean.js` |
-| Launchers (zip release) | `scripts/launch/` (`start.cmd`, `stop.cmd`, `start.sh`, `stop.sh`) |
+| Launchers (double-click to open, also in the release zip) | `start.cmd`, `stop.cmd`, `start.sh`, `stop.sh` at the top of the repository |
 | Release and CI | `.github/workflows/ci.yml`, `.github/workflows/release.yml` (publishes only a tag on main whose commit passed every CI job: `scripts/release-ci.js`), `.github/rulesets/` (main and release-tag rulesets, applied by the maintainer) |
 | CLI and server text (en, vi) | `src/i18n/cli.js` |
 | Layers and the write path | `docs/architecture.md` |

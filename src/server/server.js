@@ -15,7 +15,7 @@ import { findLogo, listLogos, validateSvg } from './logos.js';
 import { protectEntry, readPrivateFile, removePrivateFile, writePrivateFile } from './private-fs.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const DEFAULT_PORT = 4747;
+export const DEFAULT_PORT = 7979;
 // An SVG shown as a document by itself still runs no script and loads nothing.
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ttf': 'font/ttf', '.json': 'application/json; charset=utf-8', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json; charset=utf-8' };

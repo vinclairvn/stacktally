@@ -4,7 +4,7 @@
 node bin/stacktally.js [command] [--data <dir>] [--json]
 ```
 
-From a clone use `node bin/stacktally.js`. Through npx it is `npx github:vinclairvn/stacktally [command]`. In the zip from GitHub Releases, `start.cmd` / `start.sh` and `stop.cmd` / `stop.sh` wrap `start` and `stop` (they also live in `scripts/launch/`). The examples below write `stacktally` for whichever way you run it.
+From a clone use `node bin/stacktally.js`. Through npx it is `npx github:vinclairvn/stacktally [command]`. At the top of the repository and of the release zip, `start.cmd` / `start.sh` and `stop.cmd` / `stop.sh` wrap `start` and `stop`. The examples below write `stacktally` for whichever way you run it.
 
 ## Workspace
 
@@ -62,7 +62,7 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 | Command | What it does |
 |---|---|
 | (none) / `open` | Start or reuse the server and open the browser with a new pairing code. Pair again after restarting the server. |
-| `start [--port N] [--no-open]` | Start the server and keep running in this terminal. `--port` sets the first port to try (default 4747). `--no-open` skips the browser. |
+| `start [--port N] [--no-open]` | Start the server and keep running in this terminal. `--port` sets the first port to try (default 7979). `--no-open` skips the browser. |
 | `demo [--port N] [--no-open] [--data dir]` | Build a fictional workspace in `%LOCALAPPDATA%\StackTally-demo` (Windows) or `~/.stacktally-demo` (or `--data dir`; per user, mode 0700, and it refuses a symlink, a folder owned by another user, or one that is not a demo), start the server on it and open the browser. It refuses a folder that holds real data (only a workspace marked `meta.demo` is rebuilt). It prints the `stop` command to run. |
 | `stop` | Ask the running server for this workspace to shut down. |
 | `status` | Show whether a server runs for this workspace, and on which port. |

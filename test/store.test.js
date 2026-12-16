@@ -399,7 +399,7 @@ test('bin: a Node older than 22 gets a plain message and exit code 1, and the gu
 });
 
 test('launchers: start.cmd and start.sh check for Node 22 before they start the app', () => {
-  const dir = path.resolve(path.dirname(CLI), '..', 'scripts', 'launch');
+  const dir = path.resolve(path.dirname(CLI), '..');
   for (const f of ['start.cmd', 'start.sh']) {
     const text = fs.readFileSync(path.join(dir, f), 'utf8');
     assert.match(text, /parseInt\(process\.versions\.node\)>=22/, f);

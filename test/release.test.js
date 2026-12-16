@@ -15,8 +15,8 @@ function temp(t) {
 
 function tree(t) {
   const root = temp(t);
-  for (const d of ['bin', 'src', 'ui', 'assets', 'scripts/launch', '.github']) fs.mkdirSync(path.join(root, d), { recursive: true });
-  for (const f of ['bin/stacktally.js', 'src/a.js', 'ui/index.html', 'assets/x.svg', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', '.github/SECURITY.md', 'scripts/launch/start.cmd', 'scripts/launch/stop.cmd', 'scripts/launch/start.sh', 'scripts/launch/stop.sh']) fs.writeFileSync(path.join(root, f), 'x');
+  for (const d of ['bin', 'src', 'ui', 'assets', '.github']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  for (const f of ['bin/stacktally.js', 'src/a.js', 'ui/index.html', 'assets/x.svg', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', '.github/SECURITY.md', 'start.cmd', 'stop.cmd', 'start.sh', 'stop.sh']) fs.writeFileSync(path.join(root, f), 'x');
   execFileSync('git', ['init', '-q'], { cwd: root });
   fs.writeFileSync(path.join(root, '.gitignore'), '*.log\n');
   execFileSync('git', ['-c', 'core.autocrlf=false', 'add', '.'], { cwd: root });
