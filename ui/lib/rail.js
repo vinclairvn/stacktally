@@ -44,7 +44,7 @@ export function usageRows(includeEmpty = false) {
     const sub = plans.find(s => s.category === 'ai') || plans[0];
     const state = u.stale || tight?.expected ? 'unknown' : u.state;
     const text = tight?.expected || u.stale ? tr('ai.old') : L.cl[u.detail];
-    return { a, u, tight, state, name: accountName(a), email: get('emails', a.loginEmailId)?.address || '', plan: sub?.tier || sub?.plan || sub?.name,
+    return { a, u, tight, state, name: accountName(a), email: get('emails', a.loginEmailId)?.address || '', plan: sub?.tier || sub?.plan || sub?.name, tier: sub?.tier || sub?.plan || '',
       chip: statusChip(tone(state), h(text)) };
   });
 }
@@ -140,13 +140,19 @@ export const followsLogin = rows => rows.some(needsSignin) ? '<p class="rw-note"
 export const accountLogo = a => a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
 export const isOld = r => ['old', 'unknown', 'blank'].includes(kind(r));
 // One account on Today: its name, what to do with it, then both of its quotas.
+// Which AI the account is, and its plan: "ChatGPT · Plus". The name alone does not say it when one person has several.
+const AI_NAME = { chatgpt: 'ChatGPT', claude: 'Claude' };
+export function aiLabel(r) {
+  const brand = AI_NAME[r.a.platform] || String(get('providers', r.a.providerId)?.name || '').replace(/\s*\([^)]*\)/g, '').trim();
+  return [brand, r.tier].filter(Boolean).join(' · ');
+}
 function quotaRow(r) {
   const k = kind(r), a = r.a;
   const back = k === 'limit' && Math.max(0, ...r.u.windows.filter(x => x.state === 'limit').map(x => x.resetsAt || 0));
   const say = k === 'limit' ? h(back > now() ? tr('ai.back_at', { when: dayTime(back) }) : tr('chat.no_quota')) : '';
   return '<div class="aq-r" data-st="' + k + '" data-open="accounts:' + h(a.id) + '">' + accountLogo(a) +
     '<div class="aq-m"><div class="aq-t"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b>' + accountActs(r) + '</div>' +
-    meters(r.u) + (say ? '<small class="aq-say">' + say + '</small>' : '') + '</div></div>';
+    (aiLabel(r) ? '<small class="aq-ai">' + h(aiLabel(r)) + '</small>' : '') + meters(r.u) + (say ? '<small class="aq-say">' + say + '</small>' : '') + '</div></div>';
 }
 // An old number is one thin grey line, so it never looks like one you can act on.
 function oldRow(r) {
