@@ -3,6 +3,7 @@ import { countdown, d2, fmtD, fmtDT, fmtDate, now, wdName } from './format.js';
 import { t, tn } from './i18n.js';
 import { logoImg } from './logos.js';
 import { meters } from './rail.js';
+import { accountName } from './records.js';
 import { L, S } from '../state.js';
 
 var CL_TONE = { ready: 'green', low: 'amber', limited: 'red' }; // the card's status chip: the same chip as everywhere else
@@ -11,7 +12,7 @@ export function claudeCard(x, pick) {
   const u = core.usageStatus(S.db, x.a.id, now(), S.usage?.live);
   var st = { ...u, state: u.detail }, pct = st.pct != null && isFinite(Number(st.pct)) ? Number(st.pct) : null, plan = x.sub ? (x.sub.tier || x.sub.plan) : null;
   if (st.estimated) pct = st.windows.find(w => w.expected && w.observedAt === st.observedAt)?.value ?? null;
-  var name = x.email ? x.email.address : (x.a.handle || x.a.id);
+  var name = accountName(x.a);
   const status = st.state === 'likely_reset' || st.stale ? t('ai.old') : L.cl[st.state];
   if (st.stale) st = { ...st, state: 'no_data' };
   var bar = pct == null ? '<div class="bar"><i style="width:0"></i></div><div class="pct"><span>' + (st.state === 'likely_reset' ? t('cl.past_reset', { date: fmtDT(st.lastResetAt) }) : t('cl.no_pct')) + '</span></div>' :

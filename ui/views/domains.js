@@ -2,12 +2,13 @@ import { arrange } from '../arrange.js';
 import { autoChip, decideSeg, dueChip, pmChip, unvDot } from '../lib/chips.js';
 import { emptyDomains } from '../lib/empty.js';
 import { blk, extBtn, figures, h, ic, kpi, lrow, pageHead, sectionHead } from '../lib/dom.js';
-import { approx, fmtDate, fmtShort, groupBy, now, reportCurrency, ymLabel } from '../lib/format.js';
+import { approx, fmtDate, fmtMoney, fmtShort, groupBy, now, reportCurrency, ymLabel } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoImg, provTile } from '../lib/logos.js';
 import { decisionOf, get, inQueue, link, origCell, pmOpts, rep, repCell, totalText } from '../lib/records.js';
 import { applyChips, bulkCommon, bulkDelete, bulkSelect, tbState, tbl, toolbar, utabs } from '../lib/table.js';
 import { L, S, lsGet } from '../state.js';
+import { subsTable } from './subs.js';
 
 // ---------- domains & websites ----------
 // ---------- Domains: row 1 = 3 tiles; row 2 = domains by expiry month (cards, or the full table) (3); row 3 = websites (3) ----------
@@ -72,7 +73,7 @@ export function vDomains() {
       var k = g[0], ds = g[1], e = exp(ds[0]), tot = groupsTotal[k], far = e == null || e - t > 90 * core.DAY;
       var hot = ds.some(function (d) { return d.autoRenew === false && !gone(d); }) && !far, warm = !far && !hot;
       return '<details class="mc" open><summary>' + ic('cal') + '<span>' + (e ? tr('dom.exp_month', { m: ymLabel(k) }) : tr('dom.date_unknown')) + '</span><span class="cnt sm' + (hot ? ' red' : warm ? ' amber' : '') + '">' + tot.n + (tot.amt ? ' · ' + approx(tot) + fmtShort(tot.amt) : '') + '</span></summary>' +
-        ds.map(function (d) { var x = exp(d), pv = get('providers', d.registrarId); return lrow(provTile(d.registrarId), h(d.name), h((pv ? pv.name.replace(' Registrar', '') : '—') + (x ? ' · ' + fmtDate(x) : '')), autoChip(d), 'domains:' + d.id, gone(d) ? 'slim dim' : 'slim'); }).join('') + '</details>';
+        ds.map(function (d) { var x = exp(d), pv = get('providers', d.registrarId); return lrow(provTile(d.registrarId), h(d.name), h((pv ? pv.name.replace(' Registrar', '') : '—') + (x ? ' · ' + fmtDate(x) : '') + (gone(d) ? '' : ' · ' + (d.renewalPrice ? fmtMoney(d.renewalPrice) : tr('dom.no_price')))), autoChip(d), 'domains:' + d.id, gone(d) ? 'slim dim' : 'slim'); }).join('') + '</details>';
     }).join('') + '</div>' : '<div class="empty">' + tr('dom.empty') + '</div>';
   }
   B.push({ id: 'by_expiry', w: 3, html: blk(3, toolbar('domains', CH, 'tb.u.domain', '', { head: true, tabs: reg, sw: sw }) + body + '<span class="vh"><h2>' + h(tr('dom.by_expiry')) + '</h2></span>', 'flat') });
@@ -84,6 +85,10 @@ export function vDomains() {
       { k: 'proj', h: 'col.project', cell: function (w) { return link('projects', w.projectId); } },
       { k: 'st', h: 'col.status', sort: function (w) { return w.status; }, cell: function (w) { return L.web[w.status] || '—'; } }],
     bulk: bulkCommon('websites').concat([bulkDelete('websites')]), empty: 'dom.web_empty' });
-  B.push({ id: 'websites', w: 3, html: blk(3, sectionHead('globe', tr('dom.web_hosting'), S.db.websites.length, '', '<span class="acts"><button class="btn sm" data-act="new" data-c="websites">' + ic('plus') + tr('dom.add_website') + '</button><button class="btn sm" data-act="new" data-c="hostings">' + ic('plus') + tr('dom.add_hosting') + '</button></span>') + toolbar('websites', [], 'tb.u.website') + wt, 'flat') });
+  // Hosting first: its plans with their price and date, then a hosting recorded without a plan, which has neither yet.
+  var plans = S.db.subscriptions.filter(function (s) { return s.category === 'hosting' && ['canceled', 'expired'].indexOf(s.status) < 0; }).sort(function (a, b) { return (core.parseT(a.nextRenewalAt) || 9e15) - (core.parseT(b.nextRenewalAt) || 9e15); });
+  var bare = S.db.hostings.filter(function (x) { return !get('subscriptions', x.subscriptionId); });
+  var hosts = (plans.length ? subsTable('hosting', plans) : '') + bare.map(function (x) { return lrow(provTile(x.providerId), h(x.name), h([x.plan, x.type].filter(Boolean).join(' · ')), '<span class="muted">' + h(tr('today.no_price_yet')) + '</span>', 'hostings:' + x.id); }).join('');
+  B.push({ id: 'websites', w: 3, html: blk(3, sectionHead('globe', tr('dom.web_hosting'), plans.length + bare.length + S.db.websites.length, '', '<span class="acts"><button class="btn sm" data-act="new" data-c="websites">' + ic('plus') + tr('dom.add_website') + '</button><button class="btn sm" data-act="new" data-c="hostings">' + ic('plus') + tr('dom.add_hosting') + '</button></span>') + hosts + toolbar('websites', [], 'tb.u.website') + wt, 'flat') });
   return html + arrange('domains', B);
 }

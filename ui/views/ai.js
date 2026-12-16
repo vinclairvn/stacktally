@@ -1,12 +1,12 @@
 import { arrange } from '../arrange.js';
 import { connections, questions, toolName } from '../connections.js';
-import { decideSeg, statusChip, whenCell } from '../lib/chips.js';
+import { decideSeg, planChip, statusChip, whenCell, whoBlock, whoOf } from '../lib/chips.js';
 import { blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
 import { t as tr } from '../lib/i18n.js';
 import { logoOf } from '../lib/logos.js';
 import { accountActs, accountLogo, ago, byUse, chatBlocked, followsLogin, isOld, kind, known, meters, oldAction, percent, resetTime, tokensToday, usageRows, windowLabel } from '../lib/rail.js';
 import { fmtDate, reportCurrency } from '../lib/format.js';
-import { aiPlan, get, planMonthly, planWho, repCell, totalText } from '../lib/records.js';
+import { aiPlan, get, leaving, planMonthly, planWho, repCell, totalText } from '../lib/records.js';
 import { spendBlock } from '../lib/spend.js';
 import { tbl, tbState, toolbar } from '../lib/table.js';
 import { L, S } from '../state.js';
@@ -41,7 +41,7 @@ function whyNoChat(r, k) {
 // The page's one answer: the account to use now, both of its quotas, one button.
 function answer(r, title) {
   return '<section class="blk s3 hero ai-hero" data-name="' + h(tr('ai.now')) + '" aria-label="' + h(title) + '"><div class="ai-now" data-open="accounts:' + h(r.a.id) + '">' + accountLogo(r.a) +
-    '<div class="who">' + statusChip(r.state === 'low' ? 'amber' : 'green', h(tr('ai.now'))) + '<a class="nm" href="#/ai" data-open="accounts:' + h(r.a.id) + '">' + h(r.name) + '</a>' + (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div>' +
+    '<div class="who">' + statusChip(r.state === 'low' ? 'amber' : 'green', h(tr('ai.now'))) + whoBlock(r, { open: 'accounts:' + r.a.id, chip: planChip(r.sub) }) + '</div>' +
     '<div class="lvl">' + meters(r.u, false, true) + '</div></div></section>';
 }
 // An image or voice service nobody ever recorded has no quota to show: it is listed for its price only.
@@ -73,12 +73,11 @@ function accountList(list) {
   const old = list.filter(x => x.group === 'old').map(x => x.r);
   const acts = new Map(list.map(x => [x, (x.group === 'new' ? accountActs(x.r, 'new-obs') : '') + (x.sub && ['active', 'trial'].includes(x.sub.status) && ['yearly', 'term', 'quarterly'].includes(x.sub.cycle) ? decideSeg('subscriptions', x.sub) : '')]));
   return tbl({ key: 'ai', cls: 't-ai', rows: list, csv: 'subscriptions', csvOnly: x => x.sub, id: x => x.id, open: x => x.r ? 'accounts:' + x.r.a.id : 'subscriptions:' + x.sub.id,
-    rowCls: x => x.group === 'old' ? 'st-old' : x.r && kind(x.r) === 'limit' ? 'st-limit' : '',
+    rowCls: x => (x.group === 'old' ? 'st-old' : x.r && kind(x.r) === 'limit' ? 'st-limit' : '') + (leaving(x.sub) ? ' dim' : ''),
     text: x => [who(x), ...plan(x), x.sub?.name, x.sub?.plan, get('providers', x.sub?.providerId || x.r?.a.providerId)?.name].join(' '),
     group: x => ({ k: x.group, html: '<div class="rw-cap"><span>' + h(tr('ai.g.' + x.group)) + '</span>' + (x.group === 'old' ? oldAction(old) : '') + '</div>' + (x.group === 'old' ? followsLogin(old) : '') }),
     cols: [
-      { k: 'name', h: 'col.account', cls: 'first', sort: x => who(x).toLowerCase(), cell: x => '<div class="row" style="gap:12px;flex-wrap:nowrap">' + (x.r ? accountLogo(x.r.a) : logoOf('subscriptions', x.sub)) + '<div style="min-width:0;flex:1"><div class="who-l"><span class="nm" title="' + h(who(x)) + '">' + h(who(x)) + '</span>' +
-        (x.sub && x.sub.status !== 'active' ? '<span class="chip ' + (x.sub.status === 'canceling' ? 'amber' : '') + '">' + h(L.sub[x.sub.status] || x.sub.status) + '</span>' : '') + '</div>' + (plan(x).length ? '<small title="' + h(plan(x).join(' · ')) + '">' + h(plan(x).join(' · ')) + '</small>' : '') + '</div></div>' },
+      { k: 'name', h: 'col.account', cls: 'first', sort: x => who(x).toLowerCase(), cell: x => '<div class="row" style="gap:12px;flex-wrap:nowrap">' + (x.r ? accountLogo(x.r.a) : logoOf('subscriptions', x.sub)) + whoBlock(x.r ? of(x) : whoOf(x.sub), { chip: !x.sub || ['active', 'canceling'].includes(x.sub.status) ? '' : '<span class="chip">' + h(L.sub[x.sub.status] || x.sub.status) + '</span>' }) + '</div>' },
       { k: 'used', h: 'ai.col_used', cls: 'used', sort: x => x.group !== 'none' && x.r && known(x.r) ? percent(known(x.r)) : null, cell: usedCell },
       { k: 'next', h: 'col.renewal', cls: 'when', sort: x => x.sub ? core.parseT(x.sub.nextRenewalAt) || core.parseT(x.sub.cancelsAt) : null, cell: x => { const at = x.sub && (core.parseT(x.sub.status === 'canceling' ? x.sub.cancelsAt || x.sub.nextRenewalAt : x.sub.nextRenewalAt)); return !at || x.sub.status === 'canceled' ? '<span class="muted">—</span>' : x.sub.status === 'canceling' ? '<b class="num">' + fmtDate(at) + '</b><small>' + h(tr('cancel.ends_on')) + '</small>' : whenCell(at); } },
       { k: 'rep', h: 'subs.col_month', cls: 'r rep', sort: x => x.sub ? core.monthlyCost(S.db, x.sub).amount || null : null, cell: x => { const m = month.get(x); return !m || m.entry === undefined ? '<span class="muted">—</span>' : repCell(m.missingFx ? { missingFx: true } : conv.get(x)); } },

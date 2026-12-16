@@ -30,9 +30,9 @@ const db = () => ({ ...core.emptyDb(),
 const who = id => { const d = db(), w = core.planWho(d, d.subscriptions.find(s => s.id === id)); return [w.name, w.plan, w.email]; };
 
 test('an AI plan goes by its account, then which AI and plan, then the login', () => {
-  assert.deepEqual(who('sub_named'), ['Studio', 'Claude Max 5x', 'work@one.example']);
-  assert.deepEqual(who('sub_plain'), ['work', 'ChatGPT Plus', 'work@one.example'], 'no name given: the login before the @; the login is not said twice');
-  assert.deepEqual(who('sub_same'), ['home@one.example', 'Claude Pro', 'home@one.example'], 'same handle and same login name: the whole login');
+  assert.deepEqual(who('sub_named'), ['work', 'Claude Max 5x', 'work@one.example'], 'the name typed for the account does not replace its login');
+  assert.deepEqual(who('sub_plain'), ['work', 'ChatGPT Plus', 'work@one.example'], 'the same person has the same name on another service; the login is not said twice');
+  assert.deepEqual(who('sub_same'), ['home@one.example', 'Claude Pro', 'home@one.example'], 'two logins that start the same: the whole login');
   assert.deepEqual(who('sub_mistral'), ['home@two.example', 'Mistral Pro', 'home@two.example']);
 });
 test('any other plan keeps its own name', () => {
@@ -41,23 +41,23 @@ test('any other plan keeps its own name', () => {
 });
 test('on one line the plan and its account say the same name', () => {
   S.db = db(); S._ix = null;
-  assert.equal(label('subscriptions', S.db.subscriptions[0]), 'Studio \u00b7 Claude Max 5x');
-  assert.equal(label('accounts', S.db.accounts[0]), 'Studio \u00b7 Claude');
+  assert.equal(label('subscriptions', S.db.subscriptions[0]), 'work \u00b7 Claude Max 5x');
+  assert.equal(label('accounts', S.db.accounts[0]), 'work \u00b7 Claude');
   assert.equal(label('accounts', S.db.accounts[4]), 'me \u00b7 Namecheap', 'a registrar account keeps its handle');
   assert.equal(label('subscriptions', S.db.subscriptions[4]), 'DistroKid');
 });
 test('an answer of the assistant is matched by the new name, the stored one, or a part only one plan has', () => {
   S.db = db(); S._ix = null;
   const ids = text => recordsIn(text).map(x => x.rec.id);
-  assert.deepEqual(ids('Studio \u00b7 Claude Max 5x renews first'), ['sub_named']);
+  assert.deepEqual(ids('work \u00b7 Claude Max 5x renews first'), ['sub_named']);
   assert.deepEqual(ids('Claude Max 5x \u2014 work renews first'), ['sub_named']);
-  assert.deepEqual(ids('Studio renews first, then DistroKid'), ['sub_named', 'sub_music']);
+  assert.deepEqual(ids('Claude Max 5x renews first, then DistroKid'), ['sub_named', 'sub_music']);
 });
 test('the chip says what happens and when', () => {
   const text = html => html.replace(/<[^>]+>/g, ''), tone = html => /class="chip ?(\w*)/.exec(html)[1];
   const at = n => Date.now() + n * core.DAY;
   assert.match(text(renewChip(at(1), 'charge')), /^Renews \w{3} \w{3} \d+ \u00b7 Tomorrow$/); assert.equal(tone(renewChip(at(1), 'charge')), 'amber');
-  assert.match(text(renewChip(at(1), "charge", true)), /^Renews \w{3} \d+ \u00b7 Tomorrow$/, 'narrow: no weekday');
+  assert.match(text(renewChip(at(1), "charge", true)), /^Renews \w{3} \d+$/, 'narrow: no weekday');
   assert.doesNotMatch(text(renewChip(at(23), 'charge')), /\u00b7/); assert.equal(tone(renewChip(at(23), 'charge')), '');
   assert.equal(text(renewChip(at(-2), 'overdue')), '2 days overdue'); assert.equal(tone(renewChip(at(-2), 'overdue')), 'red');
   assert.match(text(planChip({ status: 'canceling', cancelsAt: new Date(at(10)).toISOString() })), /^Ends /);

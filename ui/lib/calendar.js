@@ -1,4 +1,4 @@
-import { paidBtn, pmChip } from './chips.js';
+import { paidBtn, pmChip, whoBlock, whoOf } from './chips.js';
 import { blk, h, ic, sectionHead, shLink } from './dom.js';
 import { approx, fmtDate, fmtMoney, fmtRep, monName, now, reportCurrency, wdName } from './format.js';
 import { t, tn } from './i18n.js';
@@ -141,7 +141,7 @@ function dayRow(e) {
   if (e.kind === 'trial_ends') money = '<span class="muted cd-tr">' + ic('clock') + h(t('cal.mk_trial')) + '</span>';
   else if (e.money && e.money.amount != null) money = '<b class="num">' + (e.varies ? '≈ ' : '') + h(fmtMoney(e.money)) + '</b>' + (e.money.currency !== reportCurrency() && e.amount != null ? '<small class="num">≈ ' + h(fmtRep(e.amount)) + '</small>' : '');
   else money = '<span class="muted">—</span>';
-  return '<div class="cd-r' + (e.kind === 'overdue' ? ' over' : '') + '" data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '">' + logo + '<div class="cd-m"><b class="nm" title="' + h(name) + '">' + h(name) + '</b>' + (g ? '<small>' + g + '</small>' : '') + '</div><div class="cd-v">' + money + paidBtn(e) + '</div></div>';
+  return '<div class="cd-r' + (e.kind === 'overdue' ? ' over' : '') + '" data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '">' + logo + whoBlock(whoOf(s || d, !s), { chip: g }) + '<div class="cd-v">' + money + paidBtn(e) + '</div></div>';
 }
 function paidRow(r) {
   var name = r.label || '—', ref = (r.fromInvoice ? 'invoices:' : 'transactions:') + r.src.id;

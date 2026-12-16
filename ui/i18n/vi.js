@@ -1149,7 +1149,8 @@ export default {
   'dom.by_expiry': 'Domain theo tháng hết hạn',
   'dom.open_website': 'Mở website',
   'dom.web_empty': 'Chưa có website. Ví dụ: lunabakery.example → hosting nào → CMS WordPress.',
-  'dom.web_hosting': 'Website & hosting',
+  'dom.web_hosting': 'Hosting & website',
+  'dom.no_price': 'chưa có giá',
 
   // ledger
   'led.no_cat': 'Chưa phân nhóm',

@@ -1,19 +1,20 @@
 import { h, ic } from './dom.js';
 import { cap, dayDiff, fmtDate, now, whenText } from './format.js';
 import { t, tn } from './i18n.js';
-import { decisionOf, get, nextDateOf } from './records.js';
+import { decisionOf, get, nextDateOf, planWho } from './records.js';
 import { L, S } from '../state.js';
 
 // one colour per urgency, each with an icon, so colour is never the only signal: red = overdue (exclamation), amber = within 3 days (clock), green = fine (check), neutral = later (calendar)
 var TONE_IC = { red: 'alert', amber: 'clock', green: 'check', '': 'cal' };
 export function statusChip(tone, text, title) { return '<span class="chip ' + (tone || '') + '"' + (title ? ' title="' + h(title) + '"' : '') + '>' + ic(TONE_IC[tone || '']) + '<span>' + text + '</span></span>'; }
-// What happens on a day and when, in one chip: "Renews Thursday 17/12 \u00b7 Tomorrow". kind is the kind of a core.renewals entry; near = no weekday (a narrow column).
+// What happens on a day and when, in one chip: "Renews Thursday 17/12 \u00b7 Tomorrow". kind is the kind of a core.renewals entry; near = the date alone, so that a narrow column keeps its three lines.
 export function renewChip(ms, kind, near) {
   if (ms == null) return '';
   var d = dayDiff(ms), date = fmtDate(ms, core.vn(ms).y !== core.vn(now()).y);
   if (kind === 'overdue' || (d < 0 && kind === 'charge')) return statusChip('red', h(tn('rn.over', Math.max(1, -d))), date);
   if (d < 0 || d > 3) return statusChip('', h(t('rn.' + kind, { when: date })));
-  var day = near ? date : t('when.day.' + core.vn(ms).wd).replace(/^Th\u1ee9/, 'th\u1ee9') + ' ' + date;
+  if (near) return statusChip('amber', h(t('rn.' + kind, { when: date })), cap(d > 1 ? tn('today.left', d) : whenText(ms)));
+  var day = t('when.day.' + core.vn(ms).wd).replace(/^Th\u1ee9/, 'th\u1ee9') + ' ' + date;
   return statusChip('amber', h(t('rn.' + kind, { when: day }) + ' \u00b7 ' + cap(d > 1 ? tn('today.left', d) : whenText(ms))));
 }
 // The same for a plan: its next charge, or the day it ends once its renewal is canceled.
@@ -21,6 +22,21 @@ export function planChip(s, near) {
   if (!s || ['canceled', 'expired'].indexOf(s.status) >= 0) return '';
   var next = core.parseT(s.nextRenewalAt), end = core.parseT(s.cancelsAt), trial = s.status === 'trial' && core.parseT(s.trialEndsAt);
   return s.status === 'canceling' ? renewChip(end != null ? end : next, 'cancels', near) : trial ? renewChip(trial, 'trial_ends', near) : renewChip(next, 'charge', near);
+}
+// THE card of an account, a plan or a domain. Always the same three lines, on every page:
+//   1 the name (login before the @, or what the plan is called)   2 what happens when, then which plan   3 the login email
+// A table with a date column of its own leaves the chip out. open: the record the name links to.
+export function whoBlock(w, o) {
+  o = o || {};
+  var name = '<b class="nm" title="' + h(w.title || w.name) + '">' + h(w.name).replace(/(\w)\.(?=\w)/g, '$1.<wbr>') + (o.mark || '') + '</b>';
+  return '<div class="w3">' + (o.open ? '<a href="#" data-open="' + h(o.open) + '">' + name + '</a>' : name) +
+    (o.chip || w.plan ? '<div class="w3-p">' + (o.chip || '') + (w.plan ? '<span>' + h(w.plan) + '</span>' : '') + '</div>' : '') +
+    (w.email && w.email !== w.name ? '<div class="w3-e" title="' + h(w.email) + '">' + h(w.email) + '</div>' : '') + (o.more || '') + '</div>';
+}
+// The three lines of a plan or a domain; one without an AI account says its provider where the AI plan would stand.
+export function whoOf(rec, domain) {
+  var w = domain ? { name: rec.name, plan: '', email: '' } : planWho(rec), p = get('providers', domain ? rec.registrarId : rec.providerId);
+  return Object.assign({}, w, { title: rec.name, plan: w.plan || (p && p.name !== w.name ? p.name.replace(' Registrar', '') : '') });
 }
 export function dueChip(ms) {
   var d = dayDiff(ms);

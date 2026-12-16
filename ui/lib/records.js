@@ -34,6 +34,8 @@ export function get(c, id) { return id ? ix()[c][id] : null; }
 export const accountName = a => core.accountName(S.db, a, ix());
 export const planWho = s => core.planWho(S.db, s, ix());
 export const planTitle = s => core.planTitle(S.db, s, ix());
+// A plan on its way out, or gone: shown faded wherever it is listed.
+export const leaving = s => !!s && ['canceling', 'canceled', 'expired'].includes(s.status);
 export const aiPlan = (a, s) => core.aiPlan(S.db, a, s, ix());
 // A registrar or a shop account keeps the name typed for it, shared or not: the brand beside it tells them apart.
 const accountTitle = a => a.platform === 'claude' || a.platform === 'chatgpt' ? accountName(a) : a.handle || accountName(a);

@@ -1,9 +1,9 @@
-import { dueChip, statusChip } from './chips.js';
+import { dueChip, planChip, statusChip, whoBlock } from './chips.js';
 import { blk, h, ic, lrow, okLine, sectionHead, shLink } from './dom.js';
 import { d2, fmtDate, fmtShort, now, wdName } from './format.js';
 import { has, locale, t as tr, tn } from './i18n.js';
 import { logoImg, logoOf, pmLogo, provTile } from './logos.js';
-import { accountName, aiPlan, cardExp, get } from './records.js';
+import { accountName, aiPlan, cardExp, get, leaving } from './records.js';
 import { startedBlock } from './started.js';
 import { groupOn } from './tracking.js';
 import { L, S } from '../state.js';
@@ -131,18 +131,18 @@ export const followsLogin = rows => rows.some(needsSignin) ? '<p class="rw-note"
 export const accountLogo = a => a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
 export const isOld = r => ['old', 'unknown', 'blank'].includes(kind(r));
 // One account on Today: its name, what to do with it, then both of its quotas.
+const face = r => whoBlock(r, { chip: planChip(r.sub, true) });
 function quotaRow(r) {
   const k = kind(r), a = r.a;
   const back = k === 'limit' && Math.max(0, ...r.u.windows.filter(x => x.state === 'limit').map(x => x.resetsAt || 0));
   const say = k === 'limit' ? h(back > now() ? tr('ai.back_at', { when: dayTime(back) }) : tr('chat.no_quota')) : '';
-  return '<div class="aq-r" data-st="' + k + '" data-open="accounts:' + h(a.id) + '">' + accountLogo(a) +
-    '<div class="aq-m"><div class="aq-t"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b>' + accountActs(r) + '</div>' +
-    (r.plan ? '<small class="aq-ai">' + h(r.plan) + '</small>' : '') + meters(r.u) + (say ? '<small class="aq-say">' + say + '</small>' : '') + '</div></div>';
+  return '<div class="aq-r' + (leaving(r.sub) ? ' dim' : '') + '" data-st="' + k + '" data-open="accounts:' + h(a.id) + '">' + accountLogo(a) +
+    '<div class="aq-m"><div class="aq-t">' + face(r) + accountActs(r) + '</div>' + meters(r.u) + (say ? '<small class="aq-say">' + say + '</small>' : '') + '</div></div>';
 }
 // An old number is one thin grey line, so it never looks like one you can act on.
 function oldRow(r) {
   const w = known(r);
-  return '<div class="rw slim" data-st="old" data-open="accounts:' + h(r.a.id) + '">' + accountLogo(r.a) + '<div class="tw"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b></div>' +
+  return '<div class="rw old3' + (leaving(r.sub) ? ' dim' : '') + '" data-st="old" data-open="accounts:' + h(r.a.id) + '">' + accountLogo(r.a) + face(r) +
     (w ? '<b class="num" title="' + h(ago(w.observedAt)) + '">' + h(usedLine(r.u)) + '</b>' : '<span class="rw-w">' + h(tr('ai.no_number')) + '</span>') + '</div>';
 }
 const ROW_ORDER = ['ready', 'low', 'limit', 'old', 'unknown', 'blank'];

@@ -1,11 +1,11 @@
 import { arrange } from '../arrange.js';
-import { decideSeg, dueChip, pmChip, unvDot, whenCell } from '../lib/chips.js';
+import { decideSeg, dueChip, pmChip, unvDot, whenCell, whoBlock, whoOf } from '../lib/chips.js';
 import { blk, figures, h, ic, kpi, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
 import { fmtDate, fmtMoney, fmtRep, fmtShort, now, reportCurrency, approx } from '../lib/format.js';
 import { logoOf } from '../lib/logos.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { hintRow } from '../lib/hints.js';
-import { get, inQueue, label, origCell, planMonthly, planTitle, planWho, pmOpts, repCell, totalText } from '../lib/records.js';
+import { get, inQueue, label, leaving, origCell, planMonthly, planTitle, planWho, pmOpts, repCell, totalText } from '../lib/records.js';
 import { applyChips, bulkCommon, bulkDelete, bulkSelect, fchip, tbState, tbl, toolbar, utabs } from '../lib/table.js';
 import { emptyPlans } from '../lib/empty.js';
 import { groupIcon, groupName, groupOn, groupTone, groupsOn } from '../lib/tracking.js';
@@ -14,14 +14,12 @@ import { L, S } from '../state.js';
 // ---------- subscriptions ----------
 export function subsTable(key, subs) {
   var q = inQueue(), pm = {}, conv = {};
-  // under the name: which AI and plan, then the login that pays for it; else the provider, unless it is the plan's own name
-  var who = function (s) { var a = get('accounts', s.accountId), w = planWho(s), p = (get('providers', s.providerId) || {}).name || ''; return w.plan || w.email ? [w.plan, w.email].filter(Boolean).join(' \u00b7 ') : a ? label('accounts', a) : p === s.name ? '' : p; };
   subs.forEach(function (s) { pm[s.id] = planMonthly(s); });
   core.convertColumn(S.db, subs.map(function (s) { return pm[s.id].entry; }), reportCurrency(), null).rows.forEach(function (r, i) { conv[subs[i].id] = r; });
-  return tbl({ key: key, cls: 't-plans', rows: subs, pick: true, csv: 'subscriptions', id: function (s) { return s.id; }, open: function (s) { return 'subscriptions:' + s.id; },
+  return tbl({ key: key, cls: 't-plans', rows: subs, pick: key === 'subs', csv: 'subscriptions', rowCls: function (s) { return leaving(s) ? 'dim' : ''; }, id: function (s) { return s.id; }, open: function (s) { return 'subscriptions:' + s.id; },
     text: function (s) { var a = get('accounts', s.accountId), e = a && get('emails', a.loginEmailId); return [planTitle(s), s.name, s.plan, (get('providers', s.providerId) || {}).name, e && e.address, L.cat[s.category], L.sub[s.status]].join(' '); },
     cols: [
-      { k: 'name', h: 'col.plan', cls: 'first', sort: function (s) { return planWho(s).name.toLowerCase(); }, cell: function (s) { return '<div class="row" style="gap:10px;flex-wrap:nowrap">' + logoOf('subscriptions', s) + '<div style="min-width:0"><span class="nm" title="' + h(s.name) + '">' + h(planWho(s).name) + unvDot('subscriptions', s, q) + '</span><small class="sm2">' + (s.status !== 'active' ? '<span class="chip ' + (s.status === 'canceling' ? 'amber' : s.status === 'unknown' ? 'red' : '') + '">' + h(L.sub[s.status] || s.status) + '</span>' : '') + '<span class="sm2t">' + h(who(s)) + '</span></small></div></div>'; } },
+      { k: 'name', h: 'col.plan', cls: 'first', sort: function (s) { return planWho(s).name.toLowerCase(); }, cell: function (s) { return '<div class="row" style="gap:10px;flex-wrap:nowrap">' + logoOf('subscriptions', s) + whoBlock(whoOf(s), { mark: unvDot('subscriptions', s, q), chip: s.status === 'active' || s.status === 'canceling' ? '' : '<span class="chip ' + (s.status === 'unknown' ? 'red' : '') + '">' + h(L.sub[s.status] || s.status) + '</span>' }) + '</div>'; } },
       { k: 'next', h: 'col.renewal', cls: 'when', sort: function (s) { return core.parseT(s.nextRenewalAt) || core.parseT(s.cancelsAt); }, cell: function (s) { var nr = core.parseT(s.nextRenewalAt), cn = core.parseT(s.cancelsAt); if (s.status === 'canceled') return '<span class="muted">' + h(L.sub.canceled || '—') + '</span>'; if (s.status === 'canceling' && (cn || nr)) return '<b class="num">' + fmtDate(cn || nr) + '</b><small>' + tr('cancel.ends_on') + '</small>'; return nr && ['active', 'trial'].indexOf(s.status) >= 0 ? whenCell(nr) : nr ? '<b class="num">' + fmtDate(nr) + '</b>' : cn ? '<b class="num">' + fmtDate(cn) + '</b><small>' + tr('subs.cancels_from') + '</small>' : '<span class="muted">—</span>'; } },
       { k: 'pm', h: 'today.col_from', cls: 'card', sort: function (s) { return s.paymentMethodId; }, cell: function (s) { return pmChip(s.paymentMethodId, true); } },
       { k: 'price', h: 'col.original', cls: 'r c-price', sort: function (s) { return core.monthlyCost(S.db, s).amount || null; }, cell: function (s) { var m = s.expectedRenewal || s.price; return origCell(m, s.priceVaries === true) + (m && m.amount != null && s.cycle ? '<small>/' + h(s.cycle === 'term' ? tn('fmt.months', s.termMonths) : L.cycle[s.cycle] || s.cycle) + '</small>' : ''); } },

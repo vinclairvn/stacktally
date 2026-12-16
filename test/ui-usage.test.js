@@ -140,7 +140,7 @@ test('the sign-in window lists every account once, opens the row in progress and
   const rows = signinRows();
   assert.deepEqual(rows.map(r => [r.a.id, r.adapter, r.state]), [['acct_home', 'codex', 'ok'], ['acct_work', 'codex', 'go'], ['acct_c', 'claude-code', 'go']]);
   const html = signinBody(rows);
-  assert.match(html, /home.*Connected.*data-go="acct_work".*claude &lt;one&gt;.*data-go="acct_c".*data-other="claude-code".*data-other="codex"/);
+  assert.match(html, /home.*Connected.*data-go="acct_work".*<b>c<\/b>.*data-go="acct_c".*data-other="claude-code".*data-other="codex"/);
   assert.doesNotMatch(html, /data-stop|sg-t/);
   const busy = signinBody(rows, { wait: 'acct_c' });
   assert.match(busy, /sg-r on.*c@example.com.*Claude page opened.*class="now".*data-stop/);

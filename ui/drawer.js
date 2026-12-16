@@ -1,11 +1,11 @@
-import { autoChip, dueChip, fieldChip, metaChip } from './lib/chips.js';
+import { autoChip, dueChip, fieldChip, metaChip, planChip, whoBlock, whoOf } from './lib/chips.js';
 import { claudeCard } from './lib/claude.js';
 import { cardFace } from './lib/cardface.js';
 import { copyable, extBtn, h, ic, sectionHead } from './lib/dom.js';
 import { fmtD, fmtDT, fmtDate, fmtMoney, fmtRep, isEmpty, now, reportCurrency } from './lib/format.js';
 import { has, t, tn } from './lib/i18n.js';
 import { logoOf, pmLogo, provTile } from './lib/logos.js';
-import { RES_IC, get, label, link, planTitle, subUrl, whyText } from './lib/records.js';
+import { RES_IC, accountName, aiPlan, get, label, link, planTitle, subUrl, whyText } from './lib/records.js';
 import { groupName } from './lib/tracking.js';
 import { COLL_NAME, L, S } from './state.js';
 
@@ -61,6 +61,13 @@ export function groupsOf(c) { if (GROUPS[c]) return GROUPS[c]; return [['grp.inf
 export function restOf(c) { var used = {}; groupsOf(c).forEach(function (g) { g[3].forEach(function (k) { used[k] = 1; }); }); return (FIELDS[c] || []).filter(function (f) { return !used[f[0]]; }); }
 export function fieldOf(c, k) { return (FIELDS[c] || []).find(function (f) { return f[0] === k; }); }
 var STATUS_L = { subscriptions: 'sub', domains: 'dom', accounts: 'acct', emails: 'acct', projects: 'proj', invoices: 'inv' };
+// The head of a plan or an account is the same three-line card as everywhere else; the price line below a plan already has its date.
+function headName(c, r, status) {
+  if (c !== 'subscriptions' && c !== 'accounts') return '<h2>' + h(label(c, r)) + status + '</h2>';
+  var sub = c === 'accounts' && S.db.subscriptions.find(function (s) { return s.accountId === r.id && s.category === 'ai' && ['active', 'trial', 'canceling'].indexOf(s.status) >= 0; });
+  var w = c === 'subscriptions' ? whoOf(r) : { name: accountName(r), plan: aiPlan(r, sub || null), email: (get('emails', r.loginEmailId) || {}).address };
+  return '<h2 class="dh-w">' + whoBlock(w, { chip: status + (sub ? planChip(sub) : '') }) + '</h2>';
+}
 function drawerHead(c, r) {
   var logo = ['subscriptions', 'domains', 'accounts', 'hostings', 'providers', 'invoices'].indexOf(c) >= 0 && (c === 'domains' ? r.registrarId : r.providerId) ? logoOf(c, r) : c === 'paymentMethods' ? '<span class="logo">' + pmLogo(r) + '</span>' : c === 'accounts' && r.platform ? provTile(r.providerId, r.platform) : '<span class="tile" style="background:var(--navy)">' + ic(RES_IC[c] || 'list') + '</span>';
   var sl = L[STATUS_L[c]], stc = r.status && sl ? '<span class="chip ' + (['active', 'paid', 'on'].indexOf(r.status) >= 0 ? 'green' : ['canceling', 'unknown'].indexOf(r.status) >= 0 ? 'amber' : ['restricted', 'suspended', 'expired'].indexOf(r.status) >= 0 ? 'red' : '') + '">' + h(sl[r.status] || r.status) + '</span>' : '';
@@ -70,7 +77,7 @@ function drawerHead(c, r) {
   if (c === 'domains') { var e = core.parseT(r.expiresAt); price = (r.renewalPrice ? '<b class="num">' + h(fmtMoney(r.renewalPrice)) + '</b><small>' + t('dr.per_year') + '</small>' : '<small>' + t('dr.no_price') + '</small>') + (e ? '<span class="chip teal">' + t('dr.expires', { date: fmtDate(e) }) + '</span>' + dueChip(e) : '') + autoChip(r); }
   if (c === 'transactions') price = (r.original ? '<b class="num">' + h(fmtMoney(r.original)) + '</b>' : '') + (r.chargedVND != null ? '<small>' + t('dr.bank_charged', { v: h(fmtMoney({ amount: r.chargedVND, currency: 'VND' })) }) + '</small>' : '');
   if (c === 'invoices') price = r.total ? '<b class="num">' + h(fmtMoney(r.total)) + '</b>' : '';
-  return '<div class="dh">' + logo + '<div class="kind">' + h(COLL_NAME[c]) + '</div><h2>' + h(label(c, r)) + stc + '</h2></div>' + (price ? '<div class="dprice">' + price + '</div>' : '');
+  return '<div class="dh">' + logo + '<div class="kind">' + h(COLL_NAME[c]) + '</div>' + headName(c, r, stc) + '</div>' + (price ? '<div class="dprice">' + price + '</div>' : '');
 }
 export function drawer() {
   var d = S.drawer; if (!d) return '';

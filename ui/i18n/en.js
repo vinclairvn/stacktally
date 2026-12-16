@@ -1149,7 +1149,8 @@ export default {
   'dom.by_expiry': 'Domains by expiry month',
   'dom.open_website': 'Open the website',
   'dom.web_empty': 'No websites yet. Example: lunabakery.example → which hosting → CMS WordPress.',
-  'dom.web_hosting': 'Websites & hosting',
+  'dom.web_hosting': 'Hosting & websites',
+  'dom.no_price': 'no price yet',
 
   // ledger
   'led.no_cat': 'No category',

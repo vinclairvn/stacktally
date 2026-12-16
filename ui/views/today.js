@@ -1,8 +1,8 @@
 import { arrange } from '../arrange.js';
 import { calendarBlock } from '../lib/calendar.js';
-import { paidBtn, pmChip } from '../lib/chips.js';
+import { paidBtn, pmChip, renewChip, whoBlock, whoOf } from '../lib/chips.js';
 import { blk, figures, h, ic, kpi, okLine, pageHead, sectionHead, shLink } from '../lib/dom.js';
-import { approx, cap, dayDiff, fmtDate, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
+import { approx, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { savedFor } from '../lib/layout.js';
 import { logoOf } from '../lib/logos.js';
@@ -112,12 +112,10 @@ function sumText(items) {
   return c.rows.some(function (r) { return r.amount != null; }) ? approx(c.total) + fmtRep(c.total.amount) : tr('today.no_price_yet');
 }
 function upCaption(name, sum, cls) { return '<div class="up-cap ' + cls + '"><span>' + h(name) + '</span><span class="num">' + h(sum) + '</span></div>'; }
-// a domain-like name may break after a dot, never in the middle of a word
-function nameHtml(name) { return h(name).replace(/(\w)\.(?=\w)/g, '$1.<wbr>'); }
 function parts(e) {
   var r = e.sub || e.domain, c = e.sub ? 'subscriptions' : 'domains', cv = e.money ? core.convertColumn(S.db, [moneyOf(e)], reportCurrency(), null).rows[0] : null;
   return { r: r, open: ' data-open="' + c + ':' + h(r.id) + '"', logo: logoOf(c, r),
-    name: '<a class="nm" href="#/today" data-open="' + c + ':' + h(r.id) + '" title="' + h(r.name) + '">' + nameHtml(r.name) + '</a>' + (e.kind === 'domain_expires' ? '<small>' + h(tr('today.r_dom_expires')) + '</small>' : ''),
+    who: function (o) { return whoBlock(whoOf(r, !e.sub), Object.assign({ open: c + ':' + r.id, chip: renewChip(e.at, e.kind) }, o)); },
     // the amount that leaves, in the report currency; the billed amount is in its title and in the detail panel
     price: !e.money ? '<span class="muted">' + (e.sub && e.sub.cycle === 'usage' ? L.cycle.usage : h(tr('today.no_price_yet'))) + '</span>' : cv.amount == null ? origCell(e.money, e.varies) + '<small>' + repCell(cv) + '</small>' :
       e.money.currency === reportCurrency() ? origCell(e.money, e.varies) : '<span title="' + h(fmtMoney(e.money)) + '">' + repCell(cv) + '</span>' };
@@ -129,16 +127,14 @@ function cardEnds(e) {
   if (!ended || warned[pm.id]) return ''; warned[pm.id] = true;
   return '<small class="late">' + h(tr('today.card_ends', { last4: pm.last4 || '????' })) + '</small>';
 }
-function upDay(ms) { return h(tr('when.day.' + core.vn(ms).wd) + ' ' + fmtDate(ms, core.vn(ms).y !== core.vn(now()).y)); }
-function upLeft(ms) { var d = dayDiff(ms); return d > 3 ? '' : '<small class="' + (d < 0 ? 'late' : 'soon') + '">' + h(cap(d > 1 ? tn('today.left', d) : whenText(ms))) + '</small>'; }
 function nextCharge(e) {
-  var x = parts(e), left = dayDiff(e.at), rec = e.sub || e.domain;
-  return '<div class="up-next"' + x.open + '>' + x.logo + '<div class="up-who">' + x.name + '<span>' + upDay(e.at) + '</span>' + (upLeft(e.at) || '<small>' + h(cap(tn('today.left', left))) + '</small>') + cardEnds(e) + '</div>' +
+  var x = parts(e), rec = e.sub || e.domain;
+  return '<div class="up-next"' + x.open + '>' + x.logo + x.who({ more: cardEnds(e) }) +
     '<div class="up-amt">' + x.price + (rec.paymentMethodId ? pmChip(rec.paymentMethodId) : '') + paidBtn(e) + '</div></div>';
 }
 function upRow(e, cls) {
   var x = parts(e);
-  return '<li class="' + cls + '"' + x.open + '>' + x.logo + '<div class="up-who">' + x.name + cardEnds(e) + '</div><div class="up-day"><span>' + h(fmtDate(e.at, core.vn(e.at).y !== core.vn(now()).y)) + '</span>' + upLeft(e.at) + '</div><div class="up-amt">' + x.price + paidBtn(e) + '</div></li>';
+  return '<li class="' + cls + '"' + x.open + '>' + x.logo + x.who({ more: cardEnds(e) }) + '<div class="up-amt">' + x.price + paidBtn(e) + '</div></li>';
 }
 // Not counted in the total above, so it looks like another kind of thing: dashed, grey and folded (the ledger chart draws its forecast the same way).
 function laterStrip(items) {

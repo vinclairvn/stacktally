@@ -932,13 +932,13 @@ var core = (function () {
   function claudeStatus(db, accountId, nowMs) { var u = usageStatus(db, accountId, nowMs); u.state = u.detail; return u; }
   // Accounts that have at least one usage reading, in the order they are stored.
   // ---------- one way of naming accounts and plans ----------
-  // The name of an account: the name the person gave it, unless another account has the same one; else its login before the @; else the whole login.
+  // The name of an account is its login before the @ (the whole login when two would look the same), so one person has one name on every service.
+  // A name typed by hand or given by the provider only stands in when no login is known; it is shown in the account's own panel.
   function accountName(db, a, ix) {
     if (!a) return '';
     ix = ix || index(db);
     var email = ix.emails[a.loginEmailId];
     function before(address) { return String(address).replace(/@.*/, ''); }
-    if (a.handle && !db.accounts.some(function (o) { return o !== a && o.handle === a.handle; })) return a.handle;
     if (!email || !email.address) return a.handle || a.id;
     var clash = db.accounts.some(function (o) { var e = ix.emails[o.loginEmailId]; return e && e.address && e.address !== email.address && before(e.address) === before(email.address); });
     return clash ? email.address : before(email.address);
@@ -1198,11 +1198,10 @@ var core = (function () {
       return l4 && label.indexOf(l4) < 0 ? (label + ' •' + l4).trim() : label;
     }
     function provider(id) { return clean(ix.providers[id] && ix.providers[id].name); }
-    // The name the app shows: a handle nobody else has, else the login before the @; two the same get a number.
+    // The name the app shows: the login before the @, else the handle; two the same get a number.
     function base(a) {
       var em = ix.emails[a.loginEmailId], local = em ? String(em.address || '').split('@')[0] : '';
-      var mine = a.handle && !db.accounts.some(function (o) { return o !== a && o.handle === a.handle; });
-      return clean(mine ? a.handle : local || a.handle || a.displayName) || '?';
+      return clean(local || a.handle || a.displayName) || '?';
     }
     function who(a, all) {
       var same = all.filter(function (o) { return base(o) === base(a); });

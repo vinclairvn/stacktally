@@ -145,6 +145,7 @@ h3{font-size:var(--fs);font-weight:900;margin:0}
 /* three logo sizes, set by the place and by nothing else: 24 in a slim row or a chip, 40 in a normal row, 64 once on a page */
 .logo,.tile{--ts:var(--logo-s)}
 .lr .logo,.trow .logo,.cd-r .logo,.t td.first .logo,.aq-r .logo,.es-tile .logo,.ai-tool .logo,.clr .logo,.lr .tile,.trow .tile,.logo.lg{--ts:var(--logo)}
+.upl li>.logo,.upl li>.tile,.rw.old3 .logo{--ts:var(--logo)}
 .dh .logo,.dh .tile,.up-next>.logo,.up-next>.tile,.ai-now .logo{--ts:var(--logo-lg)}
 .slim .logo,.logo.xs,.logo.sm{--ts:var(--logo-s)}
 .tile{width:var(--ts);height:var(--ts);border-radius:calc(var(--ts) * .25);display:grid;place-items:center;font-weight:900;color:#fff;flex:none}
@@ -442,7 +443,7 @@ body,.main,.top{background:var(--page)}
 .blk.red{--lip-c:#E5484D}.blk.amber{--lip-c:var(--amber)}.blk.green{--lip-c:var(--green-lip)}
 .blk.flat{padding:0;overflow:hidden}
 .blk.flat>.sh{padding:14px 18px 0}
-.blk.flat>.tb{padding:0 18px}
+.blk.flat>.tb{padding:0 18px}.blk.flat>.lr{margin:0 18px}
 .blk>.sh,.blk.flat>.sh{margin:0 0 12px;min-height:0}
 .blk .tbl-wrap{border:0;box-shadow:none;border-radius:0;background:transparent}
 .blk.flat .tbl-wrap{padding-bottom:6px}
@@ -537,7 +538,7 @@ details.dsec:not([open])>summary>.sh{margin-bottom:0}
 .blk .cstat{border:0;padding:0}
 .drawer-b>.sec{border:var(--outline);border-radius:var(--r);background:var(--card);box-shadow:inset 0 -5px 0 var(--lip);padding:12px 14px 16px;margin-top:14px}
 .g3>.s3>.sh{margin:0}
-.lr.dim{opacity:.55}
+.lr.dim,.aq-r.dim,.rw.dim{opacity:.55}
 .sh .utabs{margin-left:auto}
 /* layout fixes, part 1 */
 .g3{align-items:stretch}.g3.start{align-items:start}
@@ -1302,10 +1303,7 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .ai-plans .row{gap:6px}
 .ai-hero,.ai-plans{container-type:inline-size}
 .ai-now{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.2fr) auto;gap:var(--gap-4);align-items:center;cursor:pointer}
-.ai-now .nm{display:block;font-size:var(--fs-h2);font-weight:900;line-height:1.2;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
-.ai-now .nm:hover{text-decoration:underline}
 .ai-now .who{display:grid;gap:var(--gap-1);justify-items:start;min-width:0}
-.ai-now .who small{font-size:var(--fs);font-weight:700;color:var(--text-2)}
 .ai-now .lvl{border-left:1px solid var(--groove);box-shadow:inset 1px 0 0 var(--groove-hi);padding-left:var(--gap-4);min-width:0}
 .t-ai .grp td{padding:var(--gap-3) 0 var(--gap-1);border-bottom:1.5px solid var(--line-2);background:transparent}
 .t-ai .grp .rw-cap{border:0;padding:0;min-height:32px;color:var(--text-2)}
@@ -1313,7 +1311,6 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .t-ai td.first{width:35%;max-width:0}.t-ai td.first small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.t-ai td.used{width:34%;min-width:250px}.t-ai td.used>small{margin-top:var(--gap-1)}
 .t-ai td.when{font-weight:700}.t-ai td.when{white-space:nowrap}
 .ai-plans .tbl-wrap{margin-top:var(--gap-2)}
-.t-ai .who-l{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 .t-ai td.act{text-align:right;white-space:nowrap;width:1%}
 @container (max-width:760px){
   .ai-now{grid-template-columns:auto minmax(0,1fr);gap:var(--gap-3)}.ai-now .lvl{grid-column:1/-1;border:0;box-shadow:none;padding:0;min-width:0}.ai-now>.btn{grid-column:1/-1}
@@ -1419,7 +1416,7 @@ body:has(.ai-dialog[open]) #ai-refresh{background:var(--card);color:var(--text);
 /* Chat: one assistant for the app, opened from the corner button (bản phác 9C) */
 .chat-fab{position:fixed;right:24px;bottom:24px;z-index:40;display:inline-flex;align-items:center;gap:var(--gap-2);height:52px;padding:0 20px 0 8px;border:var(--outline);border-radius:999px;background:var(--card);color:var(--text);font:inherit;font-size:var(--fs-btn);font-weight:900;cursor:pointer;box-shadow:inset 0 -4px 0 var(--lip)}
 .chat-fab:hover{background:var(--hover)}
-body:has(dialog.chat[open]) .chat-fab{display:none}
+body:has(dialog.chat[open],.drawer) .chat-fab{display:none}
 .chat-ic{display:inline-grid;place-items:center;width:36px;height:36px;flex:none;border-radius:999px;background:var(--teal);color:#fff}
 .chat-ic .ic{width:20px;height:20px}
 .chat-h .chat-ic{border-radius:var(--r-sm)}
@@ -1458,20 +1455,18 @@ body:has(dialog.chat[open]) .chat-fab{display:none}
 .upt-hero .card-chip{border:0;background:transparent;padding:0;gap:4px;color:var(--text-2)}
 .up-next{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:16px;align-items:center;padding:4px 0 20px;border-bottom:1.5px solid var(--line-2);cursor:pointer}
 
-.up-next .nm{display:block;font-size:var(--fs-h2);font-weight:900;line-height:1.2}
-.up-next .up-who>span{display:block;color:var(--text-2);font-weight:700}.up-next .up-who>span,.up-next .up-who small{font-size:var(--fs)}.up-next .card-chip{font-size:var(--fs)}.up-next .card-chip img{height:16px;width:auto}
+.up-next .card-chip{font-size:var(--fs)}.up-next .card-chip img{height:16px;width:auto}
 .up-next .up-amt{align-self:stretch;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;gap:4px;padding-left:24px;border-left:1px solid var(--groove);box-shadow:inset 1px 0 0 var(--groove-hi)}
 .up-next .up-amt .num{font-size:var(--fs-h2);font-weight:900;line-height:1.2}
 .up-cap{display:flex;justify-content:space-between;gap:12px;padding:16px 0 4px;color:var(--text-2);font-weight:700}
 .up-cap.over{padding-top:0;color:var(--red)}.up-cap.over+.upl{margin-bottom:16px;border-bottom:1.5px solid var(--line-2)}
 .upl{list-style:none;margin:0;padding:0}
-.upl li{display:grid;grid-template-columns:24px minmax(0,1fr) 156px 132px;gap:12px;align-items:center;min-height:var(--h-row-s);padding:var(--gap-1) 0;cursor:pointer}
-.upl.rest{flex:1;display:flex;flex-direction:column}.upl.rest li{flex:1 0 auto;max-height:var(--h-row)}
-@container (min-width:601px){.upl li.over{grid-template-columns:24px minmax(0,1fr) 156px auto}.upl li.over .up-amt{display:flex;align-items:center;gap:14px}}
-.upl li+li{border-top:1px solid var(--line)}
+.upl li{display:grid;grid-template-columns:var(--logo) minmax(0,1fr) auto;gap:12px;align-items:center;min-height:var(--h-row-s);padding:var(--gap-1) 0;cursor:pointer}
+.upl.rest{flex:1;display:flex;flex-direction:column}.upl.rest li{flex:0 0 auto}
+@container (min-width:601px){.upl li.over .up-amt{display:flex;align-items:center;gap:14px}}
+.upl li{padding:var(--gap-2) 0}.upl li+li{border-top:1px solid var(--line)}
 .upl li:hover,.up-next:hover{background:var(--hover)}
 
-.up-day{display:flex;align-items:baseline;gap:var(--gap-2);white-space:nowrap}.up-day>span{color:var(--text-2);font-weight:700}
 .upt-hero>.linkbtn{align-self:flex-start;margin-top:6px}
 .up-end{margin-top:auto;padding-top:16px;display:grid;gap:10px}
 .up-later{border:1.5px dashed color-mix(in srgb,var(--muted) 70%,transparent);border-radius:var(--r)}
@@ -1485,8 +1480,6 @@ body:has(dialog.chat[open]) .chat-fab{display:none}
 @container (max-width:600px){
   .up-next{grid-template-columns:64px minmax(0,1fr);gap:8px 12px}
   .up-next .up-amt{grid-column:2;border:0;box-shadow:none;padding:0;flex-direction:row;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
-  .upl li{grid-template-columns:24px minmax(0,1fr) auto;gap:2px 12px}.upl li>.logo,.upl li>.tile{grid-row:span 2}
-  .upl.rest li{flex:0 0 auto;max-height:none}.upl .up-day{grid-column:2;grid-row:2;display:flex;gap:8px;align-items:baseline}.upl .up-amt{grid-column:3;grid-row:1/span 2}
   .up-later button{flex-wrap:wrap;gap:4px 10px}.up-later .up-txt{flex:1 1 55%}.up-later button>.num{margin-left:auto}
 }
 /* ROWS. One thing of a list is one row, and there are three sizes, the same on every page:
@@ -1504,7 +1497,7 @@ body:has(dialog.chat[open]) .chat-fab{display:none}
 .rw.slim .tw b{display:block;white-space:nowrap;text-overflow:ellipsis}
 .lr.slim{min-height:var(--h-row-s);padding:var(--gap-1) 0;gap:12px}
 .lr.slim .tw{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.lr.slim .tw b{display:block;white-space:nowrap;text-overflow:ellipsis;min-width:0}.lr.slim .tw small{display:block;flex:none;white-space:nowrap}
-@media (max-width:560px){.lr.slim .tw{display:block}}
+@media (max-width:560px){.lr.slim .tw{display:block}.lr.slim .tw small{white-space:normal}}
 .rw .tw small,.lr .tw small,.trow .tw small,.cd-m small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted);font-weight:700;font-size:var(--fs-sm)}
 .trow .acts,.rw .acts{display:flex;align-items:center;gap:var(--gap-2);flex:none}
 .rw>.num,.lr .r{text-align:right;white-space:nowrap;font-weight:900}
@@ -1517,15 +1510,24 @@ body:has(dialog.chat[open]) .chat-fab{display:none}
 .rw[data-st=old]>.num{color:var(--muted)}.rw[data-st=old] .logo img{opacity:.75}
 .work-in{padding:0 0 var(--gap-2) var(--gap-3);border-left:3px solid var(--line-2);margin-bottom:var(--gap-2)}
 .hint-n{margin:var(--gap-2) 0 0;color:var(--muted);font-weight:700;font-size:var(--fs-sm)}
+/* THE card of an account, a plan or a domain: name / date chip and plan / email. One look in lists, tables and panels; the big one only in a hero. */
+.w3{flex:1;min-width:0;display:grid;gap:2px;line-height:1.3;text-align:left}
+.w3 a{min-width:0;color:inherit;text-decoration:none}.w3 a:hover{text-decoration:underline}
+.w3 .nm{display:block;max-width:none;min-width:0;color:var(--text);font-size:var(--fs);font-weight:800;overflow-wrap:anywhere;white-space:normal}
+.w3-p{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--gap-2);color:var(--text-2);font-size:var(--fs-sm);font-weight:700}
+.w3-p .chip{max-width:100%;min-width:0;height:auto;min-height:22px;line-height:1.25;white-space:normal}
+.w3-e{color:var(--muted);font-size:var(--fs-sm);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.up-next .w3,.ai-now .w3,.dh .w3{gap:var(--gap-1)}
+.up-next .w3 .nm,.ai-now .w3 .nm{font-size:var(--fs-h2);font-weight:900;line-height:1.2}.dh .w3 .nm{font-size:var(--fs-h3);font-weight:900}
+.up-next .w3-p,.up-next .w3-e,.ai-now .w3-p,.ai-now .w3-e{font-size:var(--fs)}
+.rw.old3{align-items:flex-start;padding:12px 0}
 /* AI quota: name and action, then one line per quota */
 .aq-r{align-items:flex-start;padding:12px 0}.aq-body .aq-r:first-child{padding-top:var(--gap-1)}
-.aq-t{display:flex;align-items:baseline;justify-content:space-between;gap:var(--gap-2)}
-.aq-t b{font-weight:800;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aq-t{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--gap-2)}
 .aq-t .btn{flex:none}
 /* One quota: name, bar, number; when it starts again sits under the bar. The same in the list, on Today and in the account's panel. */
 .mts{display:grid;gap:var(--gap-2);min-width:0}
-.aq-t+.mts,.aq-ai+.mts{margin-top:var(--gap-2)}
-.aq-ai{display:block;color:var(--muted);font-size:var(--fs-sm);font-weight:700;line-height:1.3}
+.aq-t+.mts{margin-top:var(--gap-2)}
 .qm{display:grid;grid-template-columns:52px minmax(0,1fr) 48px;column-gap:var(--gap-2);align-items:center;min-width:0}
 .qm-n{font-size:var(--fs-sm);font-weight:800;overflow-wrap:anywhere}
 .qm-b{position:relative}.qm-b .bar{height:8px}
