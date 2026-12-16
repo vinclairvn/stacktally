@@ -38,7 +38,7 @@ function read(service, chat, after = 0) {
   });
 }
 const said = events => events.filter(e => e.type === 'text').map(e => e.text).join('');
-const ask = (chat, text, extra) => ({ chat, text, model: 'model-a', request: 'request-' + text.length + text, ...extra });
+const ask = (chat, text, extra) => ({ chat, text, model: 'model-a', request: 'request-' + text.length + text.replace(/\W/g, '-'), ...extra });
 const code = expected => e => e.code === expected;
 
 test('two turns run in one conversation, are counted once each, and a replay sends nothing', async t => {
