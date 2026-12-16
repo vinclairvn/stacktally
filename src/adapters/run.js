@@ -58,18 +58,46 @@ async function terminate(child, options) {
   try { await execute(system('taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], options); } catch { child.kill(); }
 }
 
-export async function run(tool, args = [], { input = '', home, timeout = 15000, protocol, passthrough, signal } = {}) {
+export async function startProgram(tool, args, { home, passthrough, signal } = {}) {
   if (!tool) return { ok: false, code: 'not_installed' };
   if (!path.isAbsolute(tool.file)) return { ok: false, code: 'unavailable' };
   let cwd;
   try {
     if (!passthrough) cwd = await mkdtemp(path.join(tmpdir(), 'stacktally-run-'));
-    if (signal?.aborted) return { ok: false, code: 'cancelled' };
+    if (signal?.aborted) throw new Error();
     const options = passthrough ? { windowsHide: true } : { cwd, env: environment(home), windowsHide: true };
+    const child = spawn(tool.file, [...tool.args, ...args], {
+      ...options, detached: !windows, stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    const exited = new Promise(resolve => {
+      child.once('exit', resolve);
+      child.once('error', resolve);
+    });
+    child.stdin.on('error', () => {}); // Early exit can close the pipe.
+    let closing;
+    function close(endTree = true) {
+      return closing ??= (async () => {
+        // Keep stdin open until taskkill has enumerated descendants on Windows.
+        if (endTree) await terminate(child, { windowsHide: true, timeout: 3000 });
+        child.stdin.destroy();
+        child.stdout.destroy();
+        await exited;
+        if (cwd) await rm(cwd, { recursive: true, force: true, maxRetries: 3 });
+      })();
+    }
+    return { ok: true, child, cwd, close };
+  } catch {
+    if (cwd) await rm(cwd, { recursive: true, force: true, maxRetries: 3 });
+    return { ok: false, code: signal?.aborted ? 'cancelled' : 'unavailable' };
+  }
+}
+
+export async function run(tool, args = [], { input = '', home, timeout = 15000, protocol, passthrough, signal } = {}) {
+  const program = await startProgram(tool, args, { home, passthrough, signal });
+  if (!program.ok) return program;
+  const { child } = program;
+  try {
     return await new Promise(resolve => {
-      const child = spawn(tool.file, [...tool.args, ...args], {
-        ...options, detached: !windows, stdio: ['pipe', 'pipe', 'ignore'],
-      });
       let done = false, drain;
       const timer = setTimeout(() => fail('timeout'), Math.min(timeout, 15000));
       async function finish(result) {
@@ -78,10 +106,8 @@ export async function run(tool, args = [], { input = '', home, timeout = 15000, 
         clearTimeout(timer);
         clearTimeout(drain);
         signal?.removeEventListener('abort', abort);
-        child.stdin.end();
-        child.stdout.destroy();
         // A status line command may leave its own background refresh running: that is the user's, so only a failed run is ended.
-        if (!passthrough || !result.ok) await terminate(child, { windowsHide: true, timeout: 3000 });
+        await program.close(!passthrough || !result.ok).catch(() => {});
         resolve(result);
       }
       const fail = code => finish({ ok: false, code });
@@ -92,7 +118,6 @@ export async function run(tool, args = [], { input = '', home, timeout = 15000, 
       let size = 0;
       let pending = '';
       child.on('error', () => fail('unavailable'));
-      child.stdin.on('error', () => {}); // Early exit can close stdin before consuming input.
       child.stdout.on('error', () => fail('unavailable'));
       child.stdout.on('data', chunk => {
         if (done) return;
@@ -122,15 +147,16 @@ export async function run(tool, args = [], { input = '', home, timeout = 15000, 
         if (!done) drain = setTimeout(() => completed(code), 100);
       });
       function send(message) { child.stdin.write(JSON.stringify(message) + '\n'); }
-      if (protocol) protocol(null, send);
+      if (signal?.aborted) abort();
+      else if (protocol) protocol(null, send);
       else if (passthrough && input?.pipe) {
         input.once('error', () => fail('unavailable'));
         input.pipe(child.stdin);
       } else child.stdin.end(input);
     });
-  } catch { return { ok: false, code: 'unavailable' }; }
-  finally {
-    if (cwd) await rm(cwd, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  } catch {
+    await program.close().catch(() => {});
+    return { ok: false, code: 'unavailable' };
   }
 }
 
@@ -171,8 +197,8 @@ export async function runCommand(command, input) {
     [script], options);
 }
 
-export async function detect(name, minimum, { tool = resolveTool(name), signal } = {}) {
-  const result = await run(tool, ['--version'], { signal });
+export async function detect(name, minimum, { tool = resolveTool(name), signal, home, timeout } = {}) {
+  const result = await run(tool, ['--version'], { signal, home, timeout });
   const version = result.ok && result.exitCode === 0
     ? result.stdout.toString().match(/\b\d+\.\d+\.\d+\b/)?.[0] ?? null : null;
   const parts = version?.split('.').map(Number);

@@ -13,7 +13,7 @@ const error = code => ({ ok: false, code });
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 function check(valid) { if (!valid) throw new Error(); }
 
-function accountInfo(result) {
+export function accountInfo(result) {
   const { account, userId = null } = result;
   if (account === null || (account === undefined && result.requiresOpenaiAuth === true)) return error('logged_out');
   check(object(account) && typeof account.type === 'string');
@@ -26,7 +26,7 @@ function accountInfo(result) {
   return { ok: true, userId, signature: JSON.stringify([userId, email, workspaceName]), display };
 }
 
-function reading(result, expectedIdentity, { userId, display }) {
+export function reading(result, expectedIdentity, { userId, display }) {
   const { accountId = null, ordinaryUsageAllowed: allowed = null, rateLimitsByLimitId: map, rateLimits } = result;
   check(accountId === null || (typeof accountId === 'string' && accountId.trim()));
   check(allowed === null || typeof allowed === 'boolean');
