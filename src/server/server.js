@@ -10,6 +10,7 @@ import { translator } from '../i18n/cli.js';
 import { reminderService } from './reminders.js';
 import { usageService } from './usage.js';
 import { chatService } from './chat.js';
+import { shortcutService } from './shortcut.js';
 import { core } from '../core/index.js';
 import { findLogo, listLogos, validateSvg } from './logos.js';
 import { protectEntry, readPrivateFile, removePrivateFile, writePrivateFile } from './private-fs.js';
@@ -143,6 +144,7 @@ export function createServer(dir, opts = {}) {
   const usage = usageService(dir, opts.usage);
   const reminders = reminderService(dir, VERSION, { live: usage.live, ...opts.reminders });
   const chat = chatService(dir, usage, opts.chat);
+  const shortcut = shortcutService(dir, opts.shortcut);
   let port = null;
   const okHost = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;
 
@@ -320,6 +322,13 @@ export function createServer(dir, opts = {}) {
             const code = e instanceof StoreError ? e.code : 'invalid';
             return send(res, code === 'chat_gone' ? 404 : ['busy', 'share_changed', 'link_changed', 'identity_changed'].includes(code) ? 409 : 422, { code });
           }
+        }
+        // The desktop icon: whether one is there, and make it. Only a browser tab asks; the CLI has `stacktally shortcut`.
+        if (p === '/api/shortcut' && req.method === 'GET') return send(res, 200, await shortcut.status());
+        if (p === '/api/shortcut' && req.method === 'POST') {
+          if (control) return send(res, 403, { error: t('srvSession') });
+          try { return send(res, 200, await shortcut.make()); }
+          catch (e) { return send(res, 422, { code: e.code || 'failed', error: t('shortcutFailed') }); }
         }
         if (p === '/api/shutdown' && req.method === 'POST') {
           if (!control) {
