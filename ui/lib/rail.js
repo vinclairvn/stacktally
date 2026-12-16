@@ -44,7 +44,7 @@ export function usageRows(includeEmpty = false) {
     const sub = plans.find(s => s.category === 'ai') || plans[0];
     const state = u.stale || tight?.expected ? 'unknown' : u.state;
     const text = tight?.expected || u.stale ? tr('ai.old') : L.cl[u.detail];
-    return { a, u, tight, state, name: accountName(a), plan: sub?.tier || sub?.plan || sub?.name,
+    return { a, u, tight, state, name: accountName(a), email: get('emails', a.loginEmailId)?.address || '', plan: sub?.tier || sub?.plan || sub?.name,
       chip: statusChip(tone(state), h(text)) };
   });
 }

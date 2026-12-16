@@ -195,7 +195,7 @@ export function usageService(dir, options = {}) {
   function liveRow(accountId, { adapter: source, observedAt, windows, allowed }) {
     return { accountId, source, observedAt, windows, allowed };
   }
-  function reconcile(source, reading, assignedAccountId, baseRev, unverifiedInbox = false) {
+  function reconcile(source, reading, assignedAccountId, baseRev, unverifiedInbox = false, loginAccountId) {
     const id = source.id;
     for (let attempt = 0; ; attempt++) {
       const db = baseRev === undefined ? readDb(dir).db : current(baseRev);
@@ -204,7 +204,7 @@ export function usageService(dir, options = {}) {
       const entries = local(), entry = entries[id];
       if (entry?.binding !== binding(source)) return { code: 'unlinked' };
       const { ops, outcomes: [outcome] } = core.reconcile(db, [reading], { now: now(), sourceId: id, assignedAccountId,
-        unverifiedInbox, live: liveReadings(db, entries) });
+        loginAccountId, unverifiedInbox, live: liveReadings(db, entries) });
       if (assignedAccountId !== undefined && outcome.accountId !== assignedAccountId) fail('invalid_account');
       try {
         const out = ops.length ? write(dir, ops, 'collector', db.meta.revision) : { db };
@@ -237,38 +237,54 @@ export function usageService(dir, options = {}) {
     });
     return { source: id, ...result };
   }
+  // One status line serves every Claude login on this computer. The login's email says which account is in use now.
+  function accountOf(source, email) {
+    const { db } = readDb(dir), linked = db.accounts.find(a => a.id === source.accountId), address = email.trim().toLowerCase();
+    const found = db.accounts.filter(a => a.status !== 'closed' && a.providerId === linked?.providerId &&
+      db.emails.find(e => e.id === a.loginEmailId)?.address?.trim().toLowerCase() === address);
+    return found.length === 1 ? found[0].id : undefined;
+  }
   async function collect(source, entry) {
     const { id, adapter, identity } = source;
     if (entry?.binding !== binding(source) || (adapter === codex.id && !path.isAbsolute(entry.home || ''))) return { source: id, code: 'unlinked' };
-    let result, sample, unverifiedInbox = false;
+    let result, sample, loginAccountId, unverifiedInbox = false;
     try {
       sample = adapter === codex.id ? await codex.collect({ ...opts(adapter), home: entry.home, expectedIdentity: identity })
         : inboxReading(state, id);
       if (stop.signal.aborted) return { source: id, code: 'cancelled' };
       if (!active(readDb(dir).db, id)) return { source: id, code: 'unknown_account' };
-      if (adapter === claudeCode.id && identity) {
+      if (adapter === claudeCode.id) {
         const login = await claudeCode.login(opts(adapter));
-        const verified = login.ok && login.identity === identity;
-        const previous = entry.verifiedAt;
+        const own = login.ok && !!identity && login.identity === identity;
+        loginAccountId = own || !login.ok ? undefined : accountOf(source, login.display.email);
+        const verified = own || loginAccountId !== undefined;
+        // Only a reading between two checks that saw the same login belongs to that login.
+        const previous = (entry.verifiedLogin ?? identity) === login.identity ? entry.verifiedAt : null;
         const verifiedAt = now();
         changeSidecar(file, {}, entries => {
           if (entries[id]?.binding !== binding(source)) return;
           entries[id].verifiedAt = verified ? verifiedAt : null;
+          entries[id].verifiedLogin = verified ? login.identity : undefined;
           return entries;
         });
-        if (!verified) result = { code: login.ok ? 'identity_changed' : login.code };
+        if (loginAccountId !== undefined) {
+          const at = Date.parse(sample.reading?.observedAt);
+          if (sample.reading && (previous == null || !(at > previous && at <= verifiedAt))) result = { code: 'waiting' };
+        } else if (!identity) { /* linked before logins were checked: the weekly reset decides, or a person does */ }
+        else if (!verified) result = { code: login.ok ? 'identity_changed' : login.code };
         else if (sample.reading) {
           const at = Date.parse(sample.reading.observedAt);
           unverifiedInbox = previous == null || !(at > previous && at <= verifiedAt);
-          if (!unverifiedInbox) sample.reading = { ...sample.reading, identity };
+          if (!unverifiedInbox) loginAccountId = source.accountId;
         }
       }
-      result ??= sample.reading ? reconcile(source, sample.reading, undefined, undefined, unverifiedInbox) : { code: sample.code };
+      result ??= sample.reading ? reconcile(source, sample.reading, undefined, undefined, unverifiedInbox, loginAccountId) : { code: sample.code };
       if (result.code === 'account_unsure' && offline) sample.retry?.();
       else if (result.code === 'account_unsure') {
         forget(id);
         pending.set(randomUUID(), {
-          sourceId: id, binding: entry.binding, reading: sample.reading, accountIds: result.accountIds, unverifiedInbox
+          sourceId: id, binding: entry.binding, reading: sample.reading, accountIds: result.accountIds,
+          unverifiedInbox: unverifiedInbox || loginAccountId !== undefined
         });
       }
     } catch (e) {

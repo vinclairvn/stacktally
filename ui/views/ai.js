@@ -59,7 +59,8 @@ function accountCard(r, pick, title, full) {
     '" title="' + h(tr('ai.enter')) + '" aria-label="' + h(tr('ai.enter')) + '">' + ic('pen') + '</button></div>';
   return '<article class="cl ai-card' + (lead ? ' lead' + (full ? ' full' : '') : '') + '" data-st="' + (k === 'limit' ? 'limited' : k) + '" aria-label="' + h(lead ? title : r.name) + '" data-open="accounts:' + h(a.id) + '">' +
     '<div class="top-row">' + chip + '</div><div class="who">' + logo + '<div><a class="em" href="#/ai" data-open="accounts:' + h(a.id) + '" title="' + h(r.name) + '">' + h(r.name) + '</a>' +
-    (r.plan ? '<small class="plan" title="' + h(r.plan) + '">' + h(r.plan) + '</small>' : '') + '</div></div>' + level + foot + '</article>';
+    (r.plan ? '<small class="plan" title="' + h(r.plan) + '">' + h(r.plan) + '</small>' : '') +
+    (r.email && r.email !== r.name ? '<small class="plan mail" title="' + h(r.email) + '">' + h(r.email) + '</small>' : '') + '</div></div>' + level + foot + '</article>';
 }
 // An image or voice service nobody ever recorded is not waiting for a number: one quiet button instead of a card.
 const untracked = r => !r.u.obs && !['claude', 'chatgpt'].includes(r.a.platform) && !S.usage?.sources.some(s => s.accountId === r.a.id);

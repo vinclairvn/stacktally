@@ -65,8 +65,8 @@ test('Claude inbox needs two matching checks around the observation', async t =>
   const { source } = svc.link((await svc.preview('claude-code')).previewId, accounts[0], 1);
   const folder = path.join(state, 'usage-inbox');
   fs.mkdirSync(folder, { recursive: true });
-  const push = at => fs.writeFileSync(path.join(folder, source + '.json'), JSON.stringify({ sourceId: source,
-    reading: { ...claudeCode.collect({ input: payload(1900000000) }).reading, observedAt: new Date(at).toISOString() } }));
+  const push = (at, reset = 1900000000) => fs.writeFileSync(path.join(folder, source + '.json'), JSON.stringify({ sourceId: source,
+    reading: { ...claudeCode.collect({ input: payload(reset) }).reading, observedAt: new Date(at).toISOString() } }));
   const check = async () => (await svc.refresh(source))[0].code;
   const tool = options.tools['claude-code'];
   clock += 12000;
@@ -82,9 +82,43 @@ test('Claude inbox needs two matching checks around the observation', async t =>
   assert.deepEqual(question.accountIds, accounts);
   assert.equal(svc.assign(question.id, accounts[1], db().meta.revision).accountId, accounts[1]);
   clock += 12000;
-  push(clock - 100);
+  push(clock - 100, 1900200000); // not the reset of the account chosen above
   assert.equal(await check(), 'new');
   assert.equal(db().usageObs.at(-1).accountId, accounts[0]);
+});
+
+test('one status line follows the Claude login: each account gets its own number, and a number that does not fit is asked about', async t => {
+  const { dir, state, options, db } = workspace(t);
+  const mail = id => id + '@example.invalid';
+  applyAndWrite(dir, accounts.slice(0, 2).flatMap(id => [{ op: 'upsert', c: 'emails', id: 'em' + id.slice(4), set: { address: mail(id) } },
+    { op: 'upsert', c: 'accounts', id, set: { loginEmailId: 'em' + id.slice(4) } }]), 'test', 1);
+  let clock = Date.UTC(2026, 0, 1);
+  options.now = () => clock;
+  const base = options.tools['claude-code'];
+  const login = who => { options.tools['claude-code'] = { ...base, args: base.args.map(a => a.replace('fake@example.invalid', who)) }; };
+  login(mail('acct_a'));
+  const svc = usageService(dir, options); t.after(() => svc.close());
+  const { source } = svc.link((await svc.preview('claude-code')).previewId, 'acct_a', db().meta.revision);
+  const folder = path.join(state, 'usage-inbox'); fs.mkdirSync(folder, { recursive: true });
+  const day = 86400, A = 1900000000, B = A + 2 * day;
+  const check = async reset => {
+    clock += 12000;
+    fs.writeFileSync(path.join(folder, source + '.json'), JSON.stringify({ sourceId: source,
+      reading: { ...claudeCode.collect({ input: payload(reset) }).reading, observedAt: new Date(clock - 100).toISOString() } }));
+    const [r] = await svc.refresh(source); return [r.code, r.accountId];
+  };
+  assert.deepEqual(await check(A), ['new', 'acct_a']);
+  login(mail('acct_b'));
+  assert.deepEqual(await check(B), ['waiting', undefined], 'the number may be from before the switch');
+  assert.deepEqual(await check(B), ['new', 'acct_b']);
+  assert.equal((await check(A))[0], 'account_unsure', 'a window still open on the first login');
+  const [question] = (await svc.status()).unsure;
+  assert.equal(svc.assign(question.id, 'acct_a', db().meta.revision).accountId, 'acct_a');
+  login(mail('acct_a'));
+  assert.equal((await check(A))[0], 'account_unsure', 'this login has not been seen before the number');
+  login('stranger@example.invalid');
+  assert.deepEqual(await check(B), ['identity_changed', undefined]);
+  assert.deepEqual([...new Set(db().usageObs.map(o => o.accountId))].sort(), ['acct_a', 'acct_b']);
 });
 
 function workspace(t) {

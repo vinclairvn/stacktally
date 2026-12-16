@@ -810,11 +810,11 @@ var core = (function () {
       ops.push({ op: 'delete', c: 'usageObs', id: o.id });
     });
   }
-  function reconcile(db, readings, { now, sourceId, assignedAccountId, live = [], unverifiedInbox = false }) {
+  function reconcile(db, readings, { now, sourceId, assignedAccountId, loginAccountId, live = [], unverifiedInbox = false }) {
     var tm = parseT(now), ops = [], outcomes = [], pending = [];
     var source = (db.settings.sources || []).find(function (s) { return s.id === sourceId && s.on; });
     var linked = source && db.accounts.find(function (a) { return a.id === source.accountId && a.status !== 'closed'; });
-    var unidentified = source?.identity === null || unverifiedInbox;
+    var unidentified = source?.identity === null || unverifiedInbox || loginAccountId !== undefined;
     var candidates = linked && unidentified ?
       db.accounts.filter(function (a) { return a.status !== 'closed' && a.providerId === linked.providerId; }) : [];
     var histories = new Map();
@@ -825,7 +825,7 @@ var core = (function () {
     readings.forEach(function (r, i) {
       if (!Number.isFinite(tm) || !validReading(r, tm)) outcomes[i] = { code: 'invalid' };
       else if (!linked || source.adapter !== r.adapter) outcomes[i] = { code: 'unknown_account' };
-      else if ((unverifiedInbox ? null : source.identity) !== r.identity) outcomes[i] = { code: 'identity_changed', accountId: linked.id };
+      else if ((unverifiedInbox || loginAccountId !== undefined ? null : source.identity) !== r.identity) outcomes[i] = { code: 'identity_changed', accountId: linked.id };
       else pending.push({ r, i, at: parseT(r.observedAt) });
     });
     // Decisions see earlier operations in this batch, but outcomes follow the caller's order.
@@ -833,12 +833,19 @@ var core = (function () {
     pending.sort(function (a, b) { return a.at - b.at; }).forEach(function ({ r, i, at }) {
       var account = linked;
       if (unidentified) {
-        var known = parseT(usageHistory(db, linked.id, live).current.get('week')?.w.resetsAt);
         var reset = parseT(r.windows.find(w => w.key === 'week')?.resetsAt);
-        var delta = known === null || reset === null ? 0 : Math.abs(known - reset) % (7 * DAY);
-        var disagrees = Math.min(delta, 7 * DAY - delta) > 600000;
+        // true, false, or null when there is nothing to compare
+        var fits = function (id) {
+          var known = parseT(usageHistory(db, id, live).current.get('week')?.w.resetsAt);
+          if (known === null || reset === null) return null;
+          var delta = Math.abs(known - reset) % (7 * DAY);
+          return Math.min(delta, 7 * DAY - delta) <= 600000;
+        };
+        // A login names its account. Ask only when the weekly reset is another account's: that number came from a window still open on the other login.
+        var disagrees = loginAccountId === undefined ? fits(linked.id) === false :
+          !fits(loginAccountId) && candidates.some(a => a.id !== loginAccountId && fits(a.id));
         if (unverifiedInbox || candidates.length > 1 || disagrees) {
-          account = candidates.find(a => a.id === assignedAccountId);
+          account = candidates.find(a => a.id === (assignedAccountId ?? (disagrees ? undefined : loginAccountId)));
           if (!account) {
             outcomes[i] = { code: 'account_unsure', accountIds: candidates.map(a => a.id) };
             return;
