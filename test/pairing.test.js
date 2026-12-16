@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer, findRunning, serverFile } from '../src/server/server.js';
 import { ensureWorkspace } from '../src/server/store.js';
 import { core } from '../src/core/index.js';
+import { browserCommand } from '../src/browser.js';
 
 const cli = fileURLToPath(new URL('../bin/stacktally.js', import.meta.url));
 const exec = promisify(execFile);
@@ -299,4 +300,12 @@ test('browser wrapper scrubs the fragment, scopes authentication to relative API
   await apiRequest('/api/db');
   assert.equal(disconnected, true);
   assert.equal(storage.size, 0);
+});
+
+test('the pairing link reaches the browser whole on every system', () => {
+  const url = 'http://127.0.0.1:4747/#pair=abc';
+  assert.deepEqual(browserCommand(url, 'win32', { SystemRoot: 'D:\\Win' }), ['D:\\Win\\System32\\rundll32.exe', ['url.dll,FileProtocolHandler', url]]);
+  assert.equal(browserCommand(url, 'win32', {})[0], 'C:\\Windows\\System32\\rundll32.exe');
+  assert.deepEqual(browserCommand(url, 'darwin'), ['open', [url]]);
+  assert.deepEqual(browserCommand(url, 'linux'), ['xdg-open', [url]]);
 });

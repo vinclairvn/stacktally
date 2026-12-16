@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { browserCommand } from './browser.js';
 const argv = process.argv.slice(2);
 const wrapped = argv[0] === 'usage' && argv[1] === 'statusline' && argv.includes('--');
 // On the status line's hot path, load workspace code only after returning the user's output.
@@ -59,11 +60,9 @@ function parse(argv) {
 
 // A missing xdg-open or open must never crash the CLI: the address is printed instead.
 function openBrowser(url, onFail) {
-  // explorer.exe loses the #pair= part of a link, so the page opened unconnected. The Windows URL handler passes it on whole.
-  const [cmd, ...args] = process.platform === 'win32' ? [path.join(process.env.SystemRoot, 'System32', 'rundll32.exe'), 'url.dll,FileProtocolHandler'] :
-    [process.platform === 'darwin' ? 'open' : 'xdg-open'];
+  const [cmd, args] = browserCommand(url);
   try {
-    const child = spawn(cmd, [...args, url], { shell: false, detached: true, windowsHide: true, stdio: 'ignore' });
+    const child = spawn(cmd, args, { shell: false, detached: true, windowsHide: true, stdio: 'ignore' });
     child.on('error', onFail);
     child.unref();
   } catch { onFail(); }
