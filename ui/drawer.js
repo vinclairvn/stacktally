@@ -5,7 +5,7 @@ import { copyable, extBtn, h, ic, sectionHead } from './lib/dom.js';
 import { fmtD, fmtDT, fmtDate, fmtMoney, fmtRep, isEmpty, now, reportCurrency } from './lib/format.js';
 import { has, t, tn } from './lib/i18n.js';
 import { logoOf, pmLogo, provTile } from './lib/logos.js';
-import { RES_IC, get, label, link, subUrl, whyText } from './lib/records.js';
+import { RES_IC, get, label, link, planTitle, subUrl, whyText } from './lib/records.js';
 import { groupName } from './lib/tracking.js';
 import { COLL_NAME, L, S } from './state.js';
 
@@ -107,7 +107,7 @@ function planActs(c, r, d) {
 function cancelAsk(c, r, d) {
   if (c !== 'subscriptions' || !d.ask || ['active', 'trial'].indexOf(r.status) < 0) return '';
   var nr = core.parseT(r.nextRenewalAt);
-  return '<div class="ask" role="group" aria-label="' + h(t('cancel.ask', { name: r.name })) + '"><b>' + h(t('cancel.ask', { name: r.name })) + '</b>' +
+  return '<div class="ask" role="group" aria-label="' + h(t('cancel.ask', { name: planTitle(r) })) + '"><b>' + h(t('cancel.ask', { name: planTitle(r) })) + '</b>' +
     (nr ? '<button class="btn opt" data-act="cancel-go" data-s="' + h(r.id) + '" data-v="end"><span><b>' + h(t('cancel.use_until', { date: fmtDate(nr) })) + '</b><small>' + h(t('cancel.use_until_sub')) + '</small></span></button>' : '') +
     '<button class="btn opt danger" data-act="cancel-go" data-s="' + h(r.id) + '" data-v="now"><span><b>' + h(t('cancel.stop_now')) + '</b></span></button><button class="btn sm txt" data-act="cancel-no">' + h(t('cancel.keep')) + '</button></div>';
 }
@@ -135,7 +135,7 @@ function related(c, r) {
   if (c === 'providers') { out += list(t('grp.account'), 'accounts', db.accounts.filter(function (a) { return a.providerId === r.id; })); out += list(t('grp.plan'), 'subscriptions', db.subscriptions.filter(function (s) { return s.providerId === r.id; })); }
   if (c === 'evidence') { COLLECTIONS_UI.forEach(function (cc) { out += list(t('dr.rel_uses_source', { name: COLL_NAME[cc] }), cc, db[cc].filter(function (x) { return x._meta && (x._meta.sources || []).indexOf(r.id) >= 0; })); }); }
   if (c === 'hostings') out += list(t('grp.website'), 'websites', db.websites.filter(function (w) { return w.hostingId === r.id; }));
-  if (c === 'transactions' && r.recon !== 'matched') { var cand = core.matchCandidates(db, r); if (cand.length) out += '<div class="sec"><h3>' + t('dr.suggest') + '</h3><ul class="mini">' + cand.map(function (x) { return '<li><button class="btn sm" data-act="match" data-t="' + h(r.id) + '" data-s="' + h(x.sub.id) + '">' + t('dr.match') + '</button><b>' + h(x.sub.name) + '</b><small>' + h(t('dr.score', { n: x.score, why: whyText(x.why) })) + '</small></li>'; }).join('') + '</ul></div>'; }
+  if (c === 'transactions' && r.recon !== 'matched') { var cand = core.matchCandidates(db, r); if (cand.length) out += '<div class="sec"><h3>' + t('dr.suggest') + '</h3><ul class="mini">' + cand.map(function (x) { return '<li><button class="btn sm" data-act="match" data-t="' + h(r.id) + '" data-s="' + h(x.sub.id) + '">' + t('dr.match') + '</button><b>' + h(planTitle(x.sub)) + '</b><small>' + h(t('dr.score', { n: x.score, why: whyText(x.why) })) + '</small></li>'; }).join('') + '</ul></div>'; }
   return out;
 }
 var COLLECTIONS_UI = ['providers', 'emails', 'accounts', 'paymentMethods', 'subscriptions', 'invoices', 'transactions', 'usageObs', 'domains', 'websites', 'hostings', 'projects'];

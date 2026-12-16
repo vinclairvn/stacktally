@@ -6,7 +6,7 @@ import { groupSlices, spendDonut } from '../lib/donut.js';
 import { approx, fmtD, fmtDate, fmtMoney, fmtRep, fmtShort, monthText, now, partialNote, reportCurrency } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { pmLogo, provTile } from '../lib/logos.js';
-import { get, label, repCell, totalText, whyText } from '../lib/records.js';
+import { get, label, planTitle, repCell, totalText, whyText } from '../lib/records.js';
 import { bulkSelect, tbl, toolbar } from '../lib/table.js';
 import { L, S, lfState } from '../state.js';
 
@@ -63,7 +63,7 @@ export function vLedger() {
   var um = sectionHead('txns', L.recon.unmatched, unm.length || null, unm.length ? 'amber' : 'green', unm.length ? '<button class="linkbtn" data-act="lf" data-k="unm" data-v="1">' + tr(f.unm ? 'led.show_all' : 'led.show_unmatched') + '</button>' : '', null, 'money') +
     (unm.length ? unm.slice(0, 5).map(function (x) {
       var cand = core.matchCandidates(S.db, x, mp)[0], m = x.original || (x.chargedVND != null ? { amount: x.chargedVND, currency: 'VND' } : null);
-      return lrow('<span class="tile" style="background:var(--well);color:var(--muted)">' + ic('txns') + '</span>', h(x.merchant || '—'), h(fmtD(x.postedAt || x.txnAt)) + (cand ? '' : ' · ' + tr('led.no_guess')), (m ? h(fmtMoney(m)) : '—') + (cand ? '<small><button class="btn sm" data-act="match" data-t="' + h(x.id) + '" data-s="' + h(cand.sub.id) + '" title="' + h(tr('led.match_with', { name: cand.sub.name, why: whyText(cand.why) })) + '">' + tr('match.match_to', { name: clip(cand.sub.name) }) + '</button></small>' : ''), 'transactions:' + x.id);
+      return lrow('<span class="tile" style="background:var(--well);color:var(--muted)">' + ic('txns') + '</span>', h(x.merchant || '—'), h(fmtD(x.postedAt || x.txnAt)) + (cand ? '' : ' · ' + tr('led.no_guess')), (m ? h(fmtMoney(m)) : '—') + (cand ? '<small><button class="btn sm" data-act="match" data-t="' + h(x.id) + '" data-s="' + h(cand.sub.id) + '" title="' + h(tr('led.match_with', { name: planTitle(cand.sub), why: whyText(cand.why) })) + '">' + tr('match.match_to', { name: clip(planTitle(cand.sub)) }) + '</button></small>' : ''), 'transactions:' + x.id);
     }).join('') + (unm.length > 5 ? '<p class="muted" style="margin:10px 0 0;font-weight:700">' + tn('led.more_below', unm.length - 5) + '</p>' : '') : okLine(tr('led.all_matched')));
   // bank charges that repeat like a subscription and belong to no plan; the owner adds a plan or says it is not one (nothing is created on its own)
   var sus = core.recurringSuspects(S.db, t);
@@ -101,7 +101,7 @@ export function vLedger() {
         if (r.fromInvoice) return '<span class="chip" title="' + h(tr('led.inv_title')) + '">' + tr('led.no_statement') + '</span>';
         if (r.recon === 'matched') return '<span class="chip green">' + ic('check') + L.recon.matched + '</span>';
         var cand = core.matchCandidates(S.db, r.src, mp)[0];
-        return '<span class="chip ' + (r.recon === 'disputed' ? 'red' : 'amber') + '">' + (L.recon[r.recon] || L.recon.unmatched) + '</span>' + (cand ? '<div style="margin-top:4px"><button class="btn sm" data-act="match" data-t="' + h(r.src.id) + '" data-s="' + h(cand.sub.id) + '" title="' + h(tr('led.match_with', { name: cand.sub.name, why: whyText(cand.why) })) + '">' + tr('match.match_to', { name: clip(cand.sub.name) }) + '</button></div>' : ''); } }],
+        return '<span class="chip ' + (r.recon === 'disputed' ? 'red' : 'amber') + '">' + (L.recon[r.recon] || L.recon.unmatched) + '</span>' + (cand ? '<div style="margin-top:4px"><button class="btn sm" data-act="match" data-t="' + h(r.src.id) + '" data-s="' + h(cand.sub.id) + '" title="' + h(tr('led.match_with', { name: planTitle(cand.sub), why: whyText(cand.why) })) + '">' + tr('match.match_to', { name: clip(planTitle(cand.sub)) }) + '</button></div>' : ''); } }],
     total: function (rs) { var c = ledgerColumn(rs); return { what: '<b>' + tr('led.total') + '</b> <small>' + tn('tb.u.item', rs.length) + '</small>', rep: '<b class="num">' + h(totalText(c.total)) + '</b>' + (c.total.partial ? '<small>' + h(partialNote(c.total)) + '</small>' : '') + (c.total.unknown ? '<small>' + tn('chart.tip_nofx', c.total.unknown) + '</small>' : '') }; },
     bulk: [bulkSelect('ledger', 'scope', tr('bulk.scope'), [['business', L.scope.business], ['personal', L.scope.personal]])],
     empty: S.db.transactions.length || S.db.invoices.length ? 'led.empty_filter' : 'led.empty' });

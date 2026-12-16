@@ -6,7 +6,7 @@ import { t as tr } from '../lib/i18n.js';
 import { logoOf } from '../lib/logos.js';
 import { accountActs, accountLogo, ago, byUse, chatBlocked, followsLogin, isOld, kind, known, meters, oldAction, percent, resetTime, tokensToday, usageRows, windowLabel } from '../lib/rail.js';
 import { fmtDate, reportCurrency } from '../lib/format.js';
-import { get, planMonthly, repCell, totalText } from '../lib/records.js';
+import { aiPlan, get, planMonthly, planWho, repCell, totalText } from '../lib/records.js';
 import { spendBlock } from '../lib/spend.js';
 import { tbl, tbState, toolbar } from '../lib/table.js';
 import { L, S } from '../state.js';
@@ -68,16 +68,13 @@ function accountList(list) {
   const month = new Map(), conv = new Map();
   list.forEach(x => { if (x.sub) month.set(x, planMonthly(x.sub)); });
   const priced = [...month.keys()]; core.convertColumn(S.db, priced.map(x => month.get(x).entry), reportCurrency(), null).rows.forEach((v, i) => conv.set(priced[i], v));
-  // an account with a quota goes by its own name; anything else by the name of its plan
-  const who = x => x.r && (x.group !== 'none' || !x.sub) ? x.r.name : x.name;
-  // "Claude Pro \u2014 work" beside work@example.com says the login twice
-  const short = x => (x.sub?.name || '').replace(/\s+[\u2014\u2013-]\s+(\S+)$/, (m, login) => x.r && [x.r.name, x.r.email].some(v => v && v.toLowerCase().replace(/[^a-z0-9]/g, '').includes(login.toLowerCase().replace(/[^a-z0-9]/g, ''))) ? '' : m);
-  const plan = x => [x.group === 'none' ? x.sub?.name : short(x), x.r?.email || ''].filter(v => v && v !== who(x));
+  const of = x => x.r ? { name: x.r.name, plan: aiPlan(x.r.a, x.sub), email: x.r.email } : planWho(x.sub), who = x => of(x).name;
+  const plan = x => [of(x).plan, of(x).email].filter(v => v && v !== who(x));
   const old = list.filter(x => x.group === 'old').map(x => x.r);
   const acts = new Map(list.map(x => [x, (x.group === 'new' ? accountActs(x.r, 'new-obs') : '') + (x.sub && ['active', 'trial'].includes(x.sub.status) && ['yearly', 'term', 'quarterly'].includes(x.sub.cycle) ? decideSeg('subscriptions', x.sub) : '')]));
   return tbl({ key: 'ai', cls: 't-ai', rows: list, csv: 'subscriptions', csvOnly: x => x.sub, id: x => x.id, open: x => x.r ? 'accounts:' + x.r.a.id : 'subscriptions:' + x.sub.id,
     rowCls: x => x.group === 'old' ? 'st-old' : x.r && kind(x.r) === 'limit' ? 'st-limit' : '',
-    text: x => [who(x), ...plan(x), x.sub?.plan, get('providers', x.sub?.providerId || x.r?.a.providerId)?.name].join(' '),
+    text: x => [who(x), ...plan(x), x.sub?.name, x.sub?.plan, get('providers', x.sub?.providerId || x.r?.a.providerId)?.name].join(' '),
     group: x => ({ k: x.group, html: '<div class="rw-cap"><span>' + h(tr('ai.g.' + x.group)) + '</span>' + (x.group === 'old' ? oldAction(old) : '') + '</div>' + (x.group === 'old' ? followsLogin(old) : '') }),
     cols: [
       { k: 'name', h: 'col.account', cls: 'first', sort: x => who(x).toLowerCase(), cell: x => '<div class="row" style="gap:12px;flex-wrap:nowrap">' + (x.r ? accountLogo(x.r.a) : logoOf('subscriptions', x.sub)) + '<div style="min-width:0;flex:1"><div class="who-l"><span class="nm" title="' + h(who(x)) + '">' + h(who(x)) + '</span>' +

@@ -931,6 +931,39 @@ var core = (function () {
   // Kept for one release: the same answer with the Claude-era state names (no_data | no_pct | ready | low | limited | likely_reset).
   function claudeStatus(db, accountId, nowMs) { var u = usageStatus(db, accountId, nowMs); u.state = u.detail; return u; }
   // Accounts that have at least one usage reading, in the order they are stored.
+  // ---------- one way of naming accounts and plans ----------
+  // The name of an account: the name the person gave it, unless another account has the same one; else its login before the @; else the whole login.
+  function accountName(db, a, ix) {
+    if (!a) return '';
+    ix = ix || index(db);
+    var email = ix.emails[a.loginEmailId];
+    function before(address) { return String(address).replace(/@.*/, ''); }
+    if (a.handle && !db.accounts.some(function (o) { return o !== a && o.handle === a.handle; })) return a.handle;
+    if (!email || !email.address) return a.handle || a.id;
+    var clash = db.accounts.some(function (o) { var e = ix.emails[o.loginEmailId]; return e && e.address && e.address !== email.address && before(e.address) === before(email.address); });
+    return clash ? email.address : before(email.address);
+  }
+  var AI_NAME = { chatgpt: 'ChatGPT', claude: 'Claude' };
+  // Which AI an account is and its plan: "Claude Max 5x"; the AI alone when the plan is not known.
+  function aiPlan(db, a, s, ix) {
+    ix = ix || index(db);
+    var p = ix.providers[(a && a.providerId) || (s && s.providerId)], email = a && ix.emails[a.loginEmailId];
+    var brand = (a && AI_NAME[a.platform]) || String((p && p.name) || '').replace(/\s*\([^)]*\)/g, '').trim(), tier = s ? s.tier || s.plan || '' : '';
+    if (s && !tier && s.name) { // "ChatGPT Plus \u2014 work": the login at the end is already the name of the account
+      var plain = function (v) { return String(v || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
+      return s.name.replace(/\s+[\u2014\u2013-]\s+(\S+)$/, function (m, login) { return plain(login) && a && [a.handle, email && email.address].some(function (v) { return plain(v).indexOf(plain(login)) >= 0; }) ? '' : m; });
+    }
+    return tier.toLowerCase().indexOf(brand.toLowerCase()) === 0 ? tier || brand : [brand, tier].filter(Boolean).join(' ');
+  }
+  // Who a plan belongs to, the same on every screen. An AI plan goes by its account; any other plan by its own name.
+  function planWho(db, s, ix) {
+    ix = ix || index(db);
+    var a = ix.accounts[s.accountId], email = a && ix.emails[a.loginEmailId], address = (email && email.address) || '';
+    if (s.category === 'ai' && a && (a.handle || address)) return { name: accountName(db, a, ix), plan: aiPlan(db, a, s, ix), email: address, account: a };
+    return { name: s.name || s.id, plan: '', email: address, account: null };
+  }
+  // The same on one line: "work \u00b7 Claude Max 5x".
+  function planTitle(db, s, ix) { var w = planWho(db, s, ix); return [w.name, w.plan].filter(Boolean).join(' \u00b7 '); }
   function usageAccounts(db, live = []) {
     var seen = new Set();
     for (var o of db.usageObs.concat(live)) if (o._meta?.status !== 'superseded') seen.add(o.accountId);
@@ -1002,7 +1035,7 @@ var core = (function () {
       p.domainId = domainId || null; p.websiteId = w ? w.id : null;
       p.projectIds = (s && s.projectIds && s.projectIds.length) ? s.projectIds.slice() : (d && d.projectId) ? [d.projectId] : (w && w.projectId) ? [w.projectId] : [];
       if (!p.paymentMethodId && s && s.paymentMethodId) { p.paymentMethodId = s.paymentMethodId; p.pmFromPlan = true; }
-      p.original = original || null; p.label = label || (s && s.name) || (d && d.name) || null;
+      p.original = original || null; p.label = label || (s && planTitle(db, s, ix)) || (d && d.name) || null;
       return p;
     }
     function hasCharge(t) {
@@ -1175,6 +1208,7 @@ var core = (function () {
       var same = all.filter(function (o) { return base(o) === base(a); });
       return same.length > 1 ? base(a) + ' #' + (same.indexOf(a) + 1) : base(a);
     }
+    function plan(s) { var w = planWho(db, s, ix); return w.account ? [who(w.account, db.accounts), clean(w.plan)].filter(Boolean).join(' · ') : clean(w.name); }
     var lines = [text('ctxHead', { date: day(nowMs), currency: cur })];
     function list(key, rows) {
       lines.push('', text(key, { n: rows.length }));
@@ -1189,7 +1223,7 @@ var core = (function () {
       .sort(function (a, b) { return (parseT(a.nextRenewalAt) || Infinity) - (parseT(b.nextRenewalAt) || Infinity); })
       .map(function (s) {
         var m = s.price || s.expectedRenewal;
-        return [clean(s.name), provider(s.providerId), money(m) + (m && s.cycle ? ' / ' + s.cycle : ''), s.status === 'active' ? '' : s.status,
+        return [plan(s), provider(s.providerId), money(m) + (m && s.cycle ? ' / ' + s.cycle : ''), s.status === 'active' ? '' : s.status,
           s.nextRenewalAt ? text('ctxNext', { date: day(parseT(s.nextRenewalAt)) }) : '', card(s.paymentMethodId)];
       }));
     list('ctxDomains', db.domains.filter(function (d) { return ['closed', 'expired'].indexOf(d.status) < 0; }).map(function (d) {
@@ -1201,17 +1235,17 @@ var core = (function () {
       return [card(c.id), c.expMonth && c.expYear ? text('ctxCardExp', { date: c.expMonth + '/' + c.expYear }) : '', c.status === 'active' ? '' : c.status];
     }));
     list('ctxDue', renewals(db, nowMs, nowMs + 30 * DAY, nowMs).map(function (e) {
-      return [day(e.at), text('ctxKind_' + e.kind), clean(e.sub ? e.sub.name : e.domain ? e.domain.name : ''), money(e.money)];
+      return [day(e.at), text('ctxKind_' + e.kind), e.sub ? plan(e.sub) : clean(e.domain ? e.domain.name : ''), money(e.money)];
     }));
     var rises = priceRises(db, nowMs);
-    if (rises.length) list('ctxRises', rises.map(function (x) { return [clean(x.rec.name), money(x.old) + ' → ' + money(x.new), '+' + x.percent + '%', day(x.at)]; }));
+    if (rises.length) list('ctxRises', rises.map(function (x) { return [x.c === 'domains' ? clean(x.rec.name) : plan(x.rec), money(x.old) + ' → ' + money(x.new), '+' + x.percent + '%', day(x.at)]; }));
     var quota = usageAccounts(db);
     list('ctxQuota', quota.map(function (a) {
-      var u = usageStatus(db, a.id, nowMs), plan = db.subscriptions.find(function (s) { return s.accountId === a.id && live.indexOf(s.status) >= 0; });
+      var u = usageStatus(db, a.id, nowMs), owned = db.subscriptions.find(function (s) { return s.accountId === a.id && live.indexOf(s.status) >= 0; });
       var windows = u.windows.map(function (w) {
         return text('ctxWindow', { key: text('ctxWin_' + w.key) || w.key, pct: w.value, reset: w.resetsAt ? time(w.resetsAt) : '?' }) + (w.stale || w.expected ? ' ' + text('ctxOld') : '');
       });
-      return [who(a, quota), provider(a.providerId), plan ? clean(plan.tier || plan.plan || plan.name) : '', windows.join('; ') || text('ctxNoNumber')];
+      return [who(a, db.accounts), provider(a.providerId), owned ? clean(aiPlan(db, a, owned, ix)) : '', windows.join('; ') || text('ctxNoNumber')];
     }));
     return lines.join('\n');
   }
@@ -2167,7 +2201,7 @@ var core = (function () {
     }
     function provName(id) { var p = id && ix.providers[id]; return p ? clean(p.name) : ''; }
     db.subscriptions.forEach(function (s) {
-      var name = clean(s.name), money = s.expectedRenewal || s.price || null, amt = amountText(money, s.priceVaries === true), prov = provName(s.providerId);
+      var name = clean(planTitle(db, s, ix)), money = s.expectedRenewal || s.price || null, amt = amountText(money, s.priceVaries === true), prov = provName(s.providerId);
       if (!name || ['active', 'trial', 'canceling'].indexOf(s.status) < 0) return;
       var next = parseT(s.nextRenewalAt), stop = parseT(s.cancelsAt), descr = prov;
       if (s.status === 'canceling') {
@@ -2476,7 +2510,7 @@ var core = (function () {
       if (trial ? e.late || e.decision : !['charge', 'domain_autorenew'].includes(e.kind)) return;
       var rec = e.sub || e.domain, threshold = days.find(function (d) { return d >= Math.ceil((e.at - tm) / DAY); }) || win;
       // Free-form plan and domain names sometimes contain account addresses or payment identifiers.
-      var name = String(rec.name || '').replace(/\S*@\S*|\S*\d{4,}\S*|https?:\/\/\S+/gi, '').replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 80);
+      var name = String(e.sub ? planTitle(db, e.sub) : rec.name || '').replace(/\S*@\S*|\S*\d{4,}\S*|https?:\/\/\S+/gi, '').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/^[\s\u00b7]+|[\s\u00b7]+$/g, '').slice(0, 80);
       out.push({ key: (trial ? 'trial:' : 'renew:') + rec.id + ':' + e.at + ':' + threshold,
         kind: e.kind, name: name || 'StackTally', at: e.at, money: trial ? e.after : e.money,
         estimate: e.estimated && e.amount != null ? { amount: e.amount, currency: reportCurrencyOf(db) } : null });
@@ -2543,7 +2577,7 @@ var core = (function () {
     exampleReminder: exampleReminder, exportJson: exportJson, SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets, maskCardNumbers: maskCardNumbers,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageHistory: usageHistory, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
-    aiSpend, aiSpendText, chatContext, currentMonth,
+    accountName, aiPlan, planWho, planTitle, aiSpend, aiSpendText, chatContext, currentMonth,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, canUndo: canUndo, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
     detectImportFormat: detectImportFormat, wallosToOps: wallosToOps, wallosBatches: wallosBatches, mergeOps: mergeOps,

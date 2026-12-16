@@ -3,7 +3,7 @@ import { blk, h, ic, lrow, pageHead, sectionHead } from '../lib/dom.js';
 import { fmtRep } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { logoOf } from '../lib/logos.js';
-import { hintText } from '../lib/records.js';
+import { hintText, planTitle } from '../lib/records.js';
 import { L, S } from '../state.js';
 
 // ---------- projects ----------
@@ -16,6 +16,6 @@ export function vProjects() {
     return { id: 'p:' + p.id, w: 1, stretch: true, html: blk(1, '<div class="row" style="gap:8px"><h3 style="font-size:18px">' + h(p.name) + '</h3><span class="chip ' + (p.status === 'active' ? 'green' : p.status === 'building' ? 'teal' : '') + '">' + h(L.proj[p.status] || p.status || '—') + '</span></div><div class="v num">' + fmtRep(c.monthly || 0) + '<span class="muted" style="font-size:14px;font-weight:800"> ' + tr('proj.per_month') + '</span></div><div class="muted" style="font-weight:700">' + tr('proj.counts', { items: c.items.length, acc: nAcc, web: nWeb, dom: nDom }) + '</div>', 'pc', ' data-open="projects:' + h(p.id) + '" style="cursor:pointer"') };
   }));
   var hints = core.savingsHints(S.db).filter(function (x) { return x.kind === 'closed_projects'; });
-  if (hints.length) B.push({ id: 'can_cut', w: 3, html: blk(3, sectionHead('trend', tr('proj.can_cut'), hints.length, 'amber', null, null, 'save') + hints.map(function (x) { return lrow(logoOf('subscriptions', x.sub), h(x.sub.name), h(hintText(x)), fmtRep(x.monthly) + '<small>' + tr('today.per_month') + '</small>', 'subscriptions:' + x.sub.id); }).join('')) });
+  if (hints.length) B.push({ id: 'can_cut', w: 3, html: blk(3, sectionHead('trend', tr('proj.can_cut'), hints.length, 'amber', null, null, 'save') + hints.map(function (x) { return lrow(logoOf('subscriptions', x.sub), h(planTitle(x.sub)), h(hintText(x)), fmtRep(x.monthly) + '<small>' + tr('today.per_month') + '</small>', 'subscriptions:' + x.sub.id); }).join('')) });
   return html + arrange('projects', B);
 }

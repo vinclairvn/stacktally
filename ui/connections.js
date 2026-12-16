@@ -4,8 +4,8 @@ import { statusChip } from './lib/chips.js';
 import { h, ic, openDialog, sectionHead } from './lib/dom.js';
 import { has, t } from './lib/i18n.js';
 import { logoImg } from './lib/logos.js';
-import { SIGN_IN, accountLogo, accountName, ago, usedLine, windowLabel } from './lib/rail.js';
-import { get, label } from './lib/records.js';
+import { SIGN_IN, accountLogo, ago, usedLine, windowLabel } from './lib/rail.js';
+import { accountName, get, label } from './lib/records.js';
 import { render } from './render.js';
 import { S } from './state.js';
 

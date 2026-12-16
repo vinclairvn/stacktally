@@ -11,7 +11,7 @@ import { networkLogo } from './lib/logos.js';
 import { ask, copyText, toast } from './lib/dom.js';
 import { fmtDate, now, reportCurrency, slug } from './lib/format.js';
 import { getLang, t, tn } from './lib/i18n.js';
-import { get, label, nextDateOf } from './lib/records.js';
+import { get, label, nextDateOf, planTitle } from './lib/records.js';
 import { bulkSet, collOf, csvDownload, pickedIds, tbSave, tbState } from './lib/table.js';
 import { findTemplate } from './lib/templates.js';
 import { render, route } from './render.js';
@@ -36,7 +36,7 @@ function cancelPlan(subId, mode) {
 }
 function resumePlan(subId) {
   var s = get('subscriptions', subId), was = s && s.status, r = core.resumeOps(S.db, subId, { ev: 'ev_ui_manual', note: t(was === 'canceled' ? 'cancel.note_reactivate' : 'cancel.note_resume') });
-  if (r.ok) undoable(r.ops, t(was === 'canceled' ? 'cancel.reactivated' : 'cancel.resumed', { name: s.name }));
+  if (r.ok) undoable(r.ops, t(was === 'canceled' ? 'cancel.reactivated' : 'cancel.resumed', { name: planTitle(s) }));
 }
 // ---------- events ----------
 $app.addEventListener('click', function (e) {
@@ -90,7 +90,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'showcanc') { S.showCanc = S.showCanc || {}; S.showCanc[v] = !S.showCanc[v]; render(); }
   else if (act === 'paid') { e.stopPropagation(); markPaid(a.dataset.s); }
   else if (act === 'match') { e.stopPropagation(); var tx = get('transactions', a.dataset.t), sb = get('subscriptions', a.dataset.s), mo = core.matchOps(S.db, tx.id, sb.id, { ev: 'ev_ui_manual', note: t('ev.note_match') }), adv = mo.advance ? fmtDate(mo.advance.to) : '';
-    ask({ title: mo.advance ? t('paid.confirm_match_adv', { txn: label('transactions', tx), plan: sb.name, date: adv }) : t('ev.confirm_match', { txn: label('transactions', tx), plan: sb.name }), yes: t('ask.confirm') }, () => undoable(mo.ops, mo.advance ? t('paid.matched_adv', { name: sb.name, date: adv }) : t('ev.matched'))); }
+    ask({ title: mo.advance ? t('paid.confirm_match_adv', { txn: label('transactions', tx), plan: planTitle(sb), date: adv }) : t('ev.confirm_match', { txn: label('transactions', tx), plan: planTitle(sb) }), yes: t('ask.confirm') }, () => undoable(mo.ops, mo.advance ? t('paid.matched_adv', { name: sb.name, date: adv }) : t('ev.matched'))); }
   else if (act === 'sort') { var ts = tbState(a.dataset.t); if (ts.sort === a.dataset.k) { if (ts.dir > 0) ts.dir = -1; else { ts.sort = null; ts.dir = 1; } } else { ts.sort = a.dataset.k; ts.dir = 1; } tbSave(); render(); }
   else if (act === 'chip') { var tc = tbState(a.dataset.t); tc.chips[a.dataset.k] = !tc.chips[a.dataset.k]; tbSave(); render(); }
   else if (act === 'tbclear') { var tz = tbState(a.dataset.t); tz.chips = {}; (a.dataset.also || '').split(',').filter(Boolean).forEach(function (f) { tz[f] = ''; }); tbSave(); render(); }

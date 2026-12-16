@@ -8,6 +8,7 @@ import { errText, getLang, t, tn } from './lib/i18n.js';
 import { render } from './render.js';
 import { previewStacktally } from './views/settings.js';
 import { $app, S } from './state.js';
+import { planTitle } from './lib/records.js';
 
 const PREVIEW_ROWS = 6, BATCH_BYTES = 1000000, BATCH_OPS = 2000, MAX_BYTES = 40 * 1024 * 1024;
 
@@ -187,9 +188,9 @@ function questionBlock(qs) {
   }
   if (row) {
     const { tx, candidates } = row, one = candidates.length === 1;
-    title = t(one ? 'add.same' : 'add.which', { merchant: tx.merchant || t('add.charge'), plan: candidates[0].sub.name });
+    title = t(one ? 'add.same' : 'add.which', { merchant: tx.merchant || t('add.charge'), plan: planTitle(candidates[0].sub) });
     detail = '<b>' + h(fmtD(tx.txnAt) + ' · ' + fmtMoney(tx.original)) + '</b>';
-    controls = candidates.map((x, i) => button('plan', one ? t('add.yes') : x.sub.name, row.index + ':' + i)).join('') +
+    controls = candidates.map((x, i) => button('plan', one ? t('add.yes') : planTitle(x.sub), row.index + ':' + i)).join('') +
       button('plan', t('add.leave'), row.index + ':-1');
   }
   return blk(3, sectionHead('help', t('add.needs'), qs.length, '', null, null, 'up') +

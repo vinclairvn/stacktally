@@ -30,12 +30,21 @@ export function planMonthly(s) {
 export function totalText(total) { return approx(total) + fmtRep(total.amount); }
 function ix() { return S._ix || (S._ix = core.index(S.db)); }
 export function get(c, id) { return id ? ix()[c][id] : null; }
+// One way of naming accounts and plans on every screen; the rules are in the core.
+export const accountName = a => core.accountName(S.db, a, ix());
+export const planWho = s => core.planWho(S.db, s, ix());
+export const planTitle = s => core.planTitle(S.db, s, ix());
+export const aiPlan = (a, s) => core.aiPlan(S.db, a, s, ix());
+// A registrar or a shop account keeps the name typed for it, shared or not: the brand beside it tells them apart.
+const accountTitle = a => a.platform === 'claude' || a.platform === 'chatgpt' ? accountName(a) : a.handle || accountName(a);
+const accountBrand = a => aiPlan(a) || (a.platform ? cap(a.platform) : '');
 export function label(c, r) {
   if (!r) return '—';
   switch (c) {
-    case 'providers': case 'projects': case 'subscriptions': case 'domains': case 'websites': case 'hostings': return r.name || r.id;
+    case 'subscriptions': return planTitle(r);
+    case 'providers': case 'projects': case 'domains': case 'websites': case 'hostings': return r.name || r.id;
     case 'emails': return r.address;
-    case 'accounts': var e = get('emails', r.loginEmailId); return (r.platform ? cap(r.platform) + ' · ' : '') + (r.handle && r.platform !== 'claude' && r.platform !== 'chatgpt' ? r.handle : e ? e.address : r.handle || r.id);
+    case 'accounts': return [accountTitle(r), accountBrand(r)].filter(Boolean).join(' \u00b7 ');
     case 'paymentMethods': return r.label;
     case 'transactions': return fmtD(r.postedAt || r.txnAt) + ' · ' + (r.merchant || '');
     case 'invoices': return fmtD(r.date) + ' · ' + fmtMoney(r.total) + (r.plan ? ' · ' + r.plan : '');

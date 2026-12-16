@@ -3,7 +3,7 @@ import { blk, h, ic, lrow, okLine, sectionHead, shLink } from './dom.js';
 import { d2, fmtDate, fmtShort, now, wdName } from './format.js';
 import { has, locale, t as tr, tn } from './i18n.js';
 import { logoImg, logoOf, pmLogo, provTile } from './logos.js';
-import { cardExp, get } from './records.js';
+import { accountName, aiPlan, cardExp, get } from './records.js';
 import { startedBlock } from './started.js';
 import { groupOn } from './tracking.js';
 import { L, S } from '../state.js';
@@ -22,15 +22,6 @@ export function windowLabel(key) {
     /^m\d+$/.test(duration) ? tr('ai.minutes', { n: Number(duration.slice(1)) }) : tr('ai.unknown_window');
   return [model, label].filter(Boolean).join(' · ');
 }
-const before = address => address.replace(/@.*/, '');
-export function accountName(a) {
-  const email = get('emails', a.loginEmailId);
-  if (a.handle && !S.db.accounts.some(other => other !== a && other.handle === a.handle)) return a.handle;
-  if (!email) return a.handle || a.id;
-  // work@one.example and work@two.example are two logins: then the whole address is the name.
-  const clash = S.db.accounts.some(o => { const e = get('emails', o.loginEmailId); return e && e.address !== email.address && before(e.address) === before(email.address); });
-  return clash ? email.address : before(email.address);
-}
 // The core orders windows by severity and usage. A separate denial may have no window at all.
 export function usageRows(includeEmpty = false) {
   const at = now(), seen = new Set(core.usageAccounts(S.db, S.usage?.live).map(a => a.id));
@@ -44,7 +35,7 @@ export function usageRows(includeEmpty = false) {
     const sub = plans.find(s => s.category === 'ai') || plans[0];
     const state = u.stale || tight?.expected ? 'unknown' : u.state;
     const text = tight?.expected || u.stale ? tr('ai.old') : L.cl[u.detail];
-    return { a, u, tight, state, name: accountName(a), email: get('emails', a.loginEmailId)?.address || '', plan: sub?.tier || sub?.plan || sub?.name, tier: sub?.tier || sub?.plan || '',
+    return { a, u, tight, state, sub, name: accountName(a), email: get('emails', a.loginEmailId)?.address || '', plan: aiPlan(a, sub),
       chip: statusChip(tone(state), h(text)) };
   });
 }
@@ -140,19 +131,13 @@ export const followsLogin = rows => rows.some(needsSignin) ? '<p class="rw-note"
 export const accountLogo = a => a.platform === 'claude' ? logoImg('claude') : provTile(a.providerId, a.platform);
 export const isOld = r => ['old', 'unknown', 'blank'].includes(kind(r));
 // One account on Today: its name, what to do with it, then both of its quotas.
-// Which AI the account is, and its plan: "ChatGPT · Plus". The name alone does not say it when one person has several.
-const AI_NAME = { chatgpt: 'ChatGPT', claude: 'Claude' };
-export function aiLabel(r) {
-  const brand = AI_NAME[r.a.platform] || String(get('providers', r.a.providerId)?.name || '').replace(/\s*\([^)]*\)/g, '').trim();
-  return [brand, r.tier].filter(Boolean).join(' · ');
-}
 function quotaRow(r) {
   const k = kind(r), a = r.a;
   const back = k === 'limit' && Math.max(0, ...r.u.windows.filter(x => x.state === 'limit').map(x => x.resetsAt || 0));
   const say = k === 'limit' ? h(back > now() ? tr('ai.back_at', { when: dayTime(back) }) : tr('chat.no_quota')) : '';
   return '<div class="aq-r" data-st="' + k + '" data-open="accounts:' + h(a.id) + '">' + accountLogo(a) +
     '<div class="aq-m"><div class="aq-t"><b title="' + h([r.name, r.plan].filter(Boolean).join(' · ')) + '">' + h(r.name) + '</b>' + accountActs(r) + '</div>' +
-    (aiLabel(r) ? '<small class="aq-ai">' + h(aiLabel(r)) + '</small>' : '') + meters(r.u) + (say ? '<small class="aq-say">' + say + '</small>' : '') + '</div></div>';
+    (r.plan ? '<small class="aq-ai">' + h(r.plan) + '</small>' : '') + meters(r.u) + (say ? '<small class="aq-say">' + say + '</small>' : '') + '</div></div>';
 }
 // An old number is one thin grey line, so it never looks like one you can act on.
 function oldRow(r) {

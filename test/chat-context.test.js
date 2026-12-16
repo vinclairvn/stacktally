@@ -29,7 +29,7 @@ test('the chat context lists plans, domains, cards and quota without an address,
     assert.match(text, /ChatGPT Pro/);
     assert.match(text, /Travel card •4242/);
     assert.match(text, /example\.com/);
-    assert.match(text, /OpenAI \(ChatGPT\) \| Pro \| /, 'the quota row names the provider and the plan');
+    assert.match(text, /OpenAI \(ChatGPT\) \| ChatGPT Pro \| /, 'the quota row names the provider and the plan');
     assert.match(text, /\b40%/);
   }
 });

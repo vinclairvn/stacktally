@@ -4,7 +4,7 @@ import { approx, fmtDate, fmtMoney, fmtRep, monName, now, reportCurrency, wdName
 import { t, tn } from './i18n.js';
 import { logoOf, provTile } from './logos.js';
 import { savedFor } from './layout.js';
-import { moneyOf } from './records.js';
+import { moneyOf, planTitle } from './records.js';
 import { isEmptyWorkspace } from './setup.js';
 import { groupChip, groupsOn } from './tracking.js';
 import { S } from '../state.js';
@@ -129,14 +129,14 @@ function cell(c, md, sel, cur) {
   if (!n && !p && c.expires.length) logos = chargeLogo(c.expires[0]);
   var more = n + p - MAX_LOGOS;
   if (more > 0) logos += '<span class="cal-more">+' + more + '</span>';
-  var name = n + p === 1 ? (p ? c.paid[0].label || '' : (c.charges[0].sub || c.charges[0].domain).name) : n + p ? tn('cal.n_charges', n + p) : c.expires.length ? c.expires[0].domain.name : '';
+  var name = n + p === 1 ? (p ? c.paid[0].label || '' : (c.charges[0].sub ? planTitle(c.charges[0].sub) : c.charges[0].domain.name)) : n + p ? tn('cal.n_charges', n + p) : c.expires.length ? c.expires[0].domain.name : '';
   var marks = (p && !n ? '<span class="cal-mk green" title="' + h(tn('cal.n_paid', p)) + '">' + ic('check') + '</span>' : '') + (c.overdue.length ? '<span class="cal-mk red" title="' + h(t('cal.mk_overdue')) + '">' + ic('alert') + '</span>' : '') + (c.trials.length ? '<span class="cal-mk amber" title="' + h(t('cal.mk_trial')) + '">' + ic('clock') + '</span>' : '') + (c.expires.length ? '<span class="cal-mk amber" title="' + h(t('today.r_dom_expires')) + '">' + ic('domains') + '</span>' : '');
   var label = dayText(c) + (p ? ', ' + tn('cal.n_paid', p) : '') + (n ? ', ' + tn('cal.n_charges', n) : '') + (c.trials.length ? ', ' + t('cal.mk_trial') : '') + (c.overdue.length ? ', ' + t('cal.mk_overdue') : '') + (c.expires.length ? ', ' + t('today.r_dom_expires') : '');
   return '<button type="button" class="cal-d' + (today ? ' today' : '') + (on ? ' sel' : '') + (n ? ' due' : p ? ' paid' : '') + (c.key < md.todayKey ? ' gone' : '') + '" role="gridcell" data-act="cal-sel" data-v="' + c.key + '" data-cal-day="' + c.key + '" tabindex="' + (c.key === cur ? 0 : -1) + '" aria-selected="' + on + '"' + (today ? ' aria-current="date"' : '') + ' aria-label="' + h(label) + '"><span class="cal-n">' + c.d + '</span>' + (marks ? '<span class="cal-mks">' + marks + '</span>' : '') +
     (logos ? '<span class="cal-l">' + logos + '</span><span class="cal-nm">' + h(name) + '</span>' + (!sum ? '' : '<b class="num">' + h(brief(sum)) + '</b>') : '') + '</button>';
 }
 function dayRow(e) {
-  var s = e.sub, d = e.domain, name = s ? s.name : d.name, g = groupsOn().length > 1 ? groupChip(s ? core.groupOfPlan(s) : 'domains') : '';
+  var s = e.sub, d = e.domain, name = s ? planTitle(s) : d.name, g = groupsOn().length > 1 ? groupChip(s ? core.groupOfPlan(s) : 'domains') : '';
   var logo = chargeLogo(e), money = '';
   if (e.kind === 'trial_ends') money = '<span class="muted cd-tr">' + ic('clock') + h(t('cal.mk_trial')) + '</span>';
   else if (e.money && e.money.amount != null) money = '<b class="num">' + (e.varies ? '≈ ' : '') + h(fmtMoney(e.money)) + '</b>' + (e.money.currency !== reportCurrency() && e.amount != null ? '<small class="num">≈ ' + h(fmtRep(e.amount)) + '</small>' : '');

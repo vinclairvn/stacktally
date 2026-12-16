@@ -302,6 +302,13 @@ export default {
   'hint.no_website_only': 'chưa có website',
 
   // chips-claude
+  'rn.charge': 'Gia hạn {when}',
+  'rn.domain_autorenew': 'Gia hạn {when}',
+  'rn.domain_expires': 'Domain hết hạn {when}',
+  'rn.cancels': 'Hết hạn {when}',
+  'rn.trial_ends': 'Hết dùng thử {when}',
+  'rn.over.one': 'Quá hạn {n} ngày',
+  'rn.over.other': 'Quá hạn {n} ngày',
   'due.over.one': 'quá {n} ngày',
   'due.over.other': 'quá {n} ngày',
   'due.left.one': 'còn {n} ngày',

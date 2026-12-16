@@ -3,8 +3,8 @@ import { api, apiRequest, loadFromServer } from './lib/api.js';
 import { h, ic, openDialog } from './lib/dom.js';
 import { t } from './lib/i18n.js';
 import { logoOf, provTile } from './lib/logos.js';
-import { accountName, aiLabel, chatBlocked, chatMessage as message, chatSource, dayTime, usageRows } from './lib/rail.js';
-import { get } from './lib/records.js';
+import { chatBlocked, chatMessage as message, chatSource, dayTime, usageRows } from './lib/rail.js';
+import { accountName, aiPlan, get, planTitle, planWho } from './lib/records.js';
 import { S } from './state.js';
 
 // ---------- chat: one assistant for the whole app, opened from the corner button ----------
@@ -206,8 +206,8 @@ function frame(c) {
 }
 const leftText = x => x.left == null ? t('chat.no_number') : t('chat.left', { n: x.left });
 function accountChip(x, attrs, more) {
-  const a = x.row.a, brand = x.row.tier !== undefined ? aiLabel({ ...x.row, tier: '' }) : '';
-  return '<button type="button" class="chat-acct" ' + attrs + '>' + provTile(a.providerId, a.platform) + '<b>' + h([brand, accountName(a)].filter(Boolean).join(' · ')) + '</b><small>' + h(leftText(x)) + '</small>' +
+  const a = x.row.a;
+  return '<button type="button" class="chat-acct" ' + attrs + '>' + provTile(a.providerId, a.platform) + '<b>' + h([accountName(a), aiPlan(a)].filter(Boolean).join(' · ')) + '</b><small>' + h(leftText(x)) + '</small>' +
     (more ? ic('chev_d') : '') + '</button>';
 }
 export function whoHtml(c) {
@@ -222,15 +222,18 @@ export function whoHtml(c) {
 // Plans and domains named in an answer, in the order they appear: at most three, matched on this computer.
 export function recordsIn(text) {
   const low = String(text || '').toLowerCase(), found = [];
-  const add = (col, rec, name) => { const at = name && name.length >= 4 ? low.indexOf(name.toLowerCase()) : -1; if (at >= 0) found.push({ col, rec, name, at }); };
-  S.db.subscriptions.forEach(s => { if (s.status !== 'canceled') add('subscriptions', s, s.name); });
-  S.db.domains.forEach(d => add('domains', d, d.name));
+  const add = (col, rec, name, label) => { const at = name && name.length >= 4 ? low.indexOf(name.toLowerCase()) : -1; if (at >= 0) found.push({ col, rec, name, label, at }); };
+  const plans = S.db.subscriptions.filter(s => s.status !== 'canceled').map(s => ({ s, w: planWho(s), title: planTitle(s) }));
+  // An answer may name the plan in full, or only its account or its AI when no other plan shares that.
+  plans.forEach(({ s, w, title }) => [title, s.name, ...['name', 'plan'].filter(k => plans.filter(p => p.w[k] === w[k]).length === 1).map(k => w[k])]
+    .forEach(name => add('subscriptions', s, name, title)));
+  S.db.domains.forEach(d => add('domains', d, d.name, d.name));
   // A longer name that contains a shorter one wins the place ("ChatGPT Pro" over "ChatGPT").
   return found.sort((x, y) => x.at - y.at || y.name.length - x.name.length)
     .filter((x, i, all) => !all.some((o, j) => j !== i && o.at <= x.at && o.at + o.name.length >= x.at + x.name.length && o.name.length > x.name.length))
     .filter((x, i, all) => all.findIndex(o => o.rec === x.rec) === i).slice(0, 3);
 }
-const recChip = x => '<button type="button" class="chat-rec" data-rec="' + h(x.col + ':' + x.rec.id) + '">' + logoOf(x.col, x.rec) + '<span>' + h(x.name) + '</span></button>';
+const recChip = x => '<button type="button" class="chat-rec" data-rec="' + h(x.col + ':' + x.rec.id) + '">' + logoOf(x.col, x.rec) + '<span>' + h(x.label) + '</span></button>';
 const count = n => Number(n).toLocaleString(document.documentElement.lang || undefined);
 function turnHtml(turn, last, c) {
   const { end } = turn, running = last && c.busy && !end;

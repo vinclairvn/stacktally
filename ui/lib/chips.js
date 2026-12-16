@@ -7,6 +7,21 @@ import { L, S } from '../state.js';
 // one colour per urgency, each with an icon, so colour is never the only signal: red = overdue (exclamation), amber = within 3 days (clock), green = fine (check), neutral = later (calendar)
 var TONE_IC = { red: 'alert', amber: 'clock', green: 'check', '': 'cal' };
 export function statusChip(tone, text, title) { return '<span class="chip ' + (tone || '') + '"' + (title ? ' title="' + h(title) + '"' : '') + '>' + ic(TONE_IC[tone || '']) + '<span>' + text + '</span></span>'; }
+// What happens on a day and when, in one chip: "Renews Thursday 17/12 \u00b7 Tomorrow". kind is the kind of a core.renewals entry; near = no weekday (a narrow column).
+export function renewChip(ms, kind, near) {
+  if (ms == null) return '';
+  var d = dayDiff(ms), date = fmtDate(ms, core.vn(ms).y !== core.vn(now()).y);
+  if (kind === 'overdue' || (d < 0 && kind === 'charge')) return statusChip('red', h(tn('rn.over', Math.max(1, -d))), date);
+  if (d < 0 || d > 3) return statusChip('', h(t('rn.' + kind, { when: date })));
+  var day = near ? date : t('when.day.' + core.vn(ms).wd).replace(/^Th\u1ee9/, 'th\u1ee9') + ' ' + date;
+  return statusChip('amber', h(t('rn.' + kind, { when: day }) + ' \u00b7 ' + cap(d > 1 ? tn('today.left', d) : whenText(ms))));
+}
+// The same for a plan: its next charge, or the day it ends once its renewal is canceled.
+export function planChip(s, near) {
+  if (!s || ['canceled', 'expired'].indexOf(s.status) >= 0) return '';
+  var next = core.parseT(s.nextRenewalAt), end = core.parseT(s.cancelsAt), trial = s.status === 'trial' && core.parseT(s.trialEndsAt);
+  return s.status === 'canceling' ? renewChip(end != null ? end : next, 'cancels', near) : trial ? renewChip(trial, 'trial_ends', near) : renewChip(next, 'charge', near);
+}
 export function dueChip(ms) {
   var d = dayDiff(ms);
   if (d < 0) return statusChip('red', tn('due.over', -d));

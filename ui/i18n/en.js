@@ -302,6 +302,13 @@ export default {
   'hint.no_website_only': 'no website',
 
   // chips-claude
+  'rn.charge': 'Renews {when}',
+  'rn.domain_autorenew': 'Renews {when}',
+  'rn.domain_expires': 'Domain expires {when}',
+  'rn.cancels': 'Ends {when}',
+  'rn.trial_ends': 'Trial ends {when}',
+  'rn.over.one': '{n} day overdue',
+  'rn.over.other': '{n} days overdue',
   'due.over.one': '{n} day overdue',
   'due.over.other': '{n} days overdue',
   'due.left.one': '{n} day left',
