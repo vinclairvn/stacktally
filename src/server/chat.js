@@ -3,6 +3,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { openChat as openCodex } from '../adapters/codex-chat.js';
 import { core } from '../core/index.js';
+import { pickLang, translator } from '../i18n/cli.js';
 import { readDb, StoreError } from './store.js';
 
 const MAX_CHATS = 3, MAX_TEXT = 32000, MAX_LOG = 4 * 1024 * 1024, IDLE = 15 * 60000, KEEP_ENDED = 60000;
@@ -59,9 +60,9 @@ export function chatService(dir, usage, { openers = { codex: openCodex }, now = 
 
   // The exact text that would leave the computer. Sending it needs the digest of the text the user was shown.
   function share() {
-    const { db } = readDb(dir), month = core.currentMonth(now());
+    const { db } = readDb(dir), month = core.currentMonth(now()), lang = pickLang(db.settings.lang);
     const summary = core.aiSpend(db, month.from, month.to);
-    const text = core.aiSpendText(summary, db.settings.lang === 'vi' ? 'vi' : 'en');
+    const text = core.aiSpendText(summary, lang, translator(lang));
     return { text, digest: digest(text) };
   }
 
