@@ -137,7 +137,8 @@ export async function openChat({ home, expectedIdentity, tool = resolveTool('cod
         delta[key] = n - (t.baseline[key] ?? 0);
       }
       totals = next;
-      t.tokens = delta;
+      // A stopped turn repeats the old total: what it used is unknown, not zero.
+      t.tokens = delta.total ? delta : null;
     } else if (method === 'error' && params.error?.codexErrorInfo === 'usageLimitExceeded') {
       t.error = 'limit_reached';
     } else if (method === 'turn/completed') {
@@ -173,14 +174,15 @@ export async function openChat({ home, expectedIdentity, tool = resolveTool('cod
   deadline.addEventListener('abort', expired, { once: true });
 
   async function account() {
-    const a = accountInfo(await rpc('account/read', { refreshToken: false }));
+    // Codex announces the login it just loaded right before its first answer. Only a notice after the answer is a change.
+    let seen;
+    const a = accountInfo(await rpc('account/read', { refreshToken: false }, r => { seen = generation; return r; }));
     if (!a.ok) fail(a.code);
     if (signature !== undefined && a.signature !== signature) fail('identity_changed');
-    return a;
+    return { ...a, seen };
   }
   async function snapshot() {
-    const checked = generation;
-    const a = await account();
+    const a = await account(), checked = a.seen;
     const limits = await rpc('account/rateLimits/read', { excludeResetCreditDetails: true });
     const r = reading(limits, undefined, a).reading;
     if (!r.identity || expectedIdentity == null) fail('identity_unknown');

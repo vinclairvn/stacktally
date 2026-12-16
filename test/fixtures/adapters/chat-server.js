@@ -13,10 +13,13 @@ assert.equal(command, 'app-server');
 assert.ok(flags.includes('code_mode_host') && flags.includes('shell_tool'));
 const data = name => path.join(process.env.CODEX_HOME, name);
 const send = m => process.stdout.write(JSON.stringify(m) + '\n');
-let turn = 0;
+let turn = 0, announced = false;
 const threadId = 'thread';
 const turnId = () => 'turn-' + turn;
 const event = (method, params) => send({ method, params: { threadId, turnId: turnId(), ...params } });
+const used = n => event('thread/tokenUsage/updated', { tokenUsage: { total: {
+  inputTokens: 50 * n, cachedInputTokens: 30 * n, outputTokens: 5 * n, reasoningOutputTokens: 2 * n, totalTokens: 55 * n,
+} } });
 const finish = (status, error) => event('turn/completed', { turn: { id: turnId(), status, error } });
 function answer() {
   if (mode === 'lost') return process.exit(0);
@@ -33,11 +36,7 @@ function answer() {
   }
   if (mode !== 'fallback') event('item/agentMessage/delta', { itemId: 'a', delta: 'Hello' });
   event('item/completed', { item: { type: 'agentMessage', id: 'a', text: 'Hello' } });
-  for (const n of [turn * 2 - 1, turn * 2, turn * 2]) {
-    event('thread/tokenUsage/updated', { tokenUsage: { total: {
-      inputTokens: 50 * n, cachedInputTokens: 30 * n, outputTokens: 5 * n, reasoningOutputTokens: 2 * n, totalTokens: 55 * n,
-    } } });
-  }
+  for (const n of [turn * 2 - 1, turn * 2, turn * 2]) used(n);
   finish('completed');
 }
 
@@ -52,6 +51,8 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
       break;
     case 'initialized': break;
     case 'account/read':
+      // The real CLI announces the login it loads before its first answer.
+      if (!announced) { announced = true; event('account/updated', {}); }
       reply({ account: { type: 'chatgpt', workspaceName: existsSync(data('switch')) ? 'other' : 'demo' } });
       break;
     case 'account/rateLimits/read':
@@ -101,6 +102,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     case 'turn/interrupt':
       assert.equal(params.turnId, turnId());
       reply({});
+      used(turn * 2 - 2); // the real CLI repeats the total from before the stopped turn
       if (mode !== 'ignore-stop') finish('interrupted');
       break;
     default: throw Error('Unexpected request');

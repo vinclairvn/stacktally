@@ -95,7 +95,9 @@ for (const before of [true, false]) {
     if (!before) await ready.promise;
     await session.stop();
     await session.stop();
-    assert.equal((await result).status, 'interrupted');
+    const end = await result;
+    assert.equal(end.status, 'interrupted');
+    assert.equal(end.tokens, null, 'what a stopped turn used is unknown, not zero');
     assert.equal(methods(home).filter(m => m === 'turn/interrupt').length, 1);
   });
 }
