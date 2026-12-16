@@ -43,7 +43,7 @@ export function autoChip(d) { var a = core.parseT(d.autoRenewAt); return (d.auto
 export function fieldChip(r, f) { var m = r._meta && r._meta.fields && r._meta.fields[f]; return m && m.status !== 'verified' ? '<span class="chip ' + (m.status === 'inferred' ? 'teal' : 'amber') + '">' + t(m.status === 'inferred' ? 'chip.guessed' : 'chip.not_seen') + '</span>' : ''; }
 // "Paid" sits on the plan's own next bill only (an overdue one, or the first charge); the repeats after it are forecasts, and the muted rows are not due yet.
 // The button waits for the day itself, so a row a week away does not ask for anything; paying early is in the detail panel.
-export function paidBtn(e, later) {
-  var s = e.sub; if (!s || later || dayDiff(e.at) > 0 || (e.kind !== 'overdue' && e.kind !== 'charge') || e.at !== core.parseT(s.nextRenewalAt) || !core.payOps(S.db, s.id, {}).ok) return '';
+export function paidBtn(e) {
+  var s = e.sub; if (!s || dayDiff(e.at) > 0 || (e.kind !== 'overdue' && e.kind !== 'charge') || e.at !== core.parseT(s.nextRenewalAt) || !core.payOps(S.db, s.id, {}).ok) return '';
   return '<div class="paidw"><button class="btn sm quiet" data-act="paid" data-s="' + h(s.id) + '" title="' + h(t('paid.paid_title')) + '">' + t('paid.paid') + '</button></div>';
 }

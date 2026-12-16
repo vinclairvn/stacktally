@@ -61,7 +61,7 @@ test('status chips: one colour per urgency and always an icon', () => {
 });
 
 test('chips, bars and charts read tokens: no hex colour in the group and chart code', () => {
-  for (const f of ['tracking', 'chips', 'rail', 'chart', 'calendar', 'dategroups']) {
+  for (const f of ['tracking', 'chips', 'rail', 'chart', 'calendar']) {
     const src = fs.readFileSync(new URL('../ui/lib/' + f + '.js', import.meta.url), 'utf8');
     assert.doesNotMatch(src, /#[0-9A-Fa-f]{6}\b/, f + '.js');
   }

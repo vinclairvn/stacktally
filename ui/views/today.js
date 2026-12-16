@@ -1,9 +1,8 @@
 import { arrange } from '../arrange.js';
 import { calendarBlock } from '../lib/calendar.js';
-import { paidBtn, pmChip, whenCell } from '../lib/chips.js';
-import { dateGroups } from '../lib/dategroups.js';
+import { paidBtn, pmChip } from '../lib/chips.js';
 import { blk, h, ic, kpi, lrow, okLine, pageHead, sectionHead, shLink } from '../lib/dom.js';
-import { approx, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
+import { approx, cap, dayDiff, fmtDate, fmtMoney, fmtRep, fmtShort, monName, now, partialNote, reportCurrency, whenText } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { savedFor } from '../lib/layout.js';
 import { logoOf, provTile } from '../lib/logos.js';
@@ -16,9 +15,12 @@ import { L, S } from '../state.js';
 
 // ---------- Today: row 1 = upcoming charges (hero, 2) + AI quota (1); row 2 = 3 money tiles; row 3 = to-do (2) + savings (1) ----------
 // Each block has an id and a default width; "Arrange page" can re-order, resize or hide them (ui/arrange.js).
-var LIMIT = 6; // rows of the hero table shown before "See more"
+var LIMIT = 5; // compact rows of the hero shown before "See more"
+var AHEAD = 30; // days after the chosen window that the dashed strip sums up
+var warned = {}; // cards already named as expiring in this drawing of the page: one card is one thing to do, said at its first charge
 var FEW = 6; // a workspace with this many live plans and domains or fewer is "few": the calendar and the hints take the bottom row
 export function vToday() {
+  warned = {};
   var t = now(), p = core.vn(t), fm = core.forecastMonth(S.db, p.y, p.m, t), rec = core.recurring(S.db);
   var mr = core.monthRange(p.y, p.m), sp = core.spend(S.db, mr.from, t + 1), lm = p.m === 1 ? core.monthRange(p.y - 1, 12) : core.monthRange(p.y, p.m - 1), spl = core.spend(S.db, lm.from, lm.to);
   var c = counts();
@@ -28,18 +30,19 @@ export function vToday() {
   var vq = c.vq, tasks = nTodo + (vq.length ? 1 : 0) + (c.unmatched ? 1 : 0);
   var lede = (tasks ? tn('today.lede_tasks', tasks) : tr('today.lede_none')) + ' · ' + (nx ? tr('today.lede_next', { when: whenText(nx.at) }) : tr('today.lede_no_charge', { n: S.upDays }));
   var html = pageHead(tr('nav.today'), h(lede), '<button class="btn pri" id="add-stack" data-act="csv-open">' + ic('plus') + tr('add.open') + '</button>'), blocks = [], chain = railBlocks();
-  // hero: the total coming out in the next 7/14/30 days and its weeks, then one row per charge; the name of the week stands in the left margin
+  // hero, near is large and far is small: the total, anything overdue, the next charge, the rest of the window one line each, then one dashed strip for what is only expected
   var tabs = utabs([7, 14, 30].map(function (d) { return { attrs: 'data-act="updays" data-v="' + d + '"', label: tn('today.days', d), on: S.upDays === d }; }), tr('today.upcoming'));
   var hero = sectionHead('cal', tr('today.upcoming'), null, '', tabs);
-  var col = core.convertColumn(S.db, future.map(moneyOf), reportCurrency(), null);
-  var rows = over.concat(future), shown = S.upAll ? rows : rows.slice(0, LIMIT), weeks = dateGroups(rows, t);
-  if (future.length) hero += upcomingStrip(weeks, col, over.length);
-  // The charges after the chosen window (muted, up to 8; ui/lib/rail.js drops the last ones until the hero is as tall as the column beside it) fill the hero's lower part with real data.
-  var winEnd = t + S.upDays * core.DAY, later = core.renewals(S.db, t, t + 400 * core.DAY).filter(function (e) { return e.at >= winEnd && e.kind !== 'overdue' && e.kind !== 'cancels' && e.kind !== 'trial_ends' && !(e.money && e.money.amount === 0); }).slice(0, 8);
-  var body = weeks.map(function (g) { return week(tr('dg.' + g.key), tn('dg.n', g.items.length), g.items.filter(function (e) { return shown.indexOf(e) >= 0; }), g.key === 'overdue' ? 'over' : ''); }).join('');
-  if (rows.length > LIMIT) body += '<tbody><tr><td class="more" colspan="5"><button class="linkbtn" data-act="upall">' + (S.upAll ? tr('today.collapse') : tn('today.see_more', rows.length - LIMIT)) + '</button></td></tr></tbody>';
-  if (later.length) body += week(tr('today.after_days', { d: S.upDays }), '', later, 'upt-later', true);
-  hero += (rows.length ? '' : okLine(tr('today.none_in', { n: S.upDays }))) + (body ? '<table class="upt-t"><colgroup><col style="width:104px"><col><col style="width:128px"><col style="width:96px"><col style="width:128px"></colgroup><thead><tr><td></td><th scope="col">' + tr('col.item') + '</th><th scope="col">' + tr('today.col_when') + '</th><th scope="col">' + tr('today.col_from') + '</th><th scope="col" class="r">' + tr('col.amount') + '</th></tr></thead>' + body + '</table>' : '');
+  if (future.length) hero += '<div class="upt"><span>' + h(tr('today.total_in', { d: S.upDays })) + '</span><b class="num">' + h(sumText(future)) + '</b></div>';
+  else if (!over.length) hero += okLine(tr('today.none_in', { n: S.upDays }));
+  if (over.length) hero += upCaption(tr('today.overdue'), sumText(over), 'over') + '<ul class="upl">' + over.map(function (e) { return upRow(e, 'over'); }).join('') + '</ul>';
+  if (nx) hero += nextCharge(nx);
+  var rest = future.slice(1), shown = S.upAll ? rest : rest.slice(0, LIMIT);
+  if (rest.length) hero += upCaption(tr('today.then'), sumText(rest), '') + '<ul class="upl rest">' + shown.map(function (e) { return upRow(e, ''); }).join('') + '</ul>' +
+    (rest.length > LIMIT ? '<button class="linkbtn" data-act="upall">' + (S.upAll ? tr('today.collapse') : tn('today.see_more', rest.length - LIMIT)) + '</button>' : '');
+  var winEnd = t + S.upDays * core.DAY, later = core.renewals(S.db, winEnd, winEnd + AHEAD * core.DAY, t).filter(function (e) { return e.at >= winEnd && ['overdue', 'cancels', 'trial_ends'].indexOf(e.kind) < 0 && !(e.money && e.money.amount === 0); });
+  var end = (later.length ? laterStrip(later) : '') + paidLine(t);
+  if (end) hero += '<div class="up-end">' + end + '</div>';
   // row 2: three money tiles
   var bs = core.budgetStatus(S.db, p.y, p.m), bud = bs.length ? '<div class="budget">' + bs.map(function (b) { var pc = b.pct || 0; return '<div><div class="bl"><span>' + h(budgetName(b.budget)) + '</span><span class="num">' + (b.partial ? '<small>' + h(partialNote(b)) + '</small> ' : '') + h(approx({ partial: b.partial, unknown: b.unknown }) + fmtShort(b.used)) + ' / ' + (b.limit == null ? '—' : fmtShort(b.limit)) + '</span></div><div class="bar ' + (pc >= 100 ? 'red' : pc >= 80 ? 'amber' : 'green') + '"><i style="width:' + Math.min(100, pc) + '%"></i></div></div>'; }).join('') + '</div>' : '';
   var over100 = bs.some(function (b) { return (b.pct || 0) >= 100; });
@@ -100,28 +103,51 @@ export function vToday() {
   chain.slice(2).forEach(function (d) { if (d !== saveBlock) { d.hidden = true; blocks.push(d); } });
   return html + arrange('today', blocks);
 }
-// The strip under the hero title: the total (the biggest number on the page), then what each week takes of it.
-function upcomingStrip(weeks, col, nOver) {
-  var sum = function (items) { var c = core.convertColumn(S.db, items.map(moneyOf), reportCurrency(), null); return c.rows.some(function (r) { return r.amount != null; }) ? fmtRep(c.total.amount) : tr('today.no_price_yet'); }; // the mark for a converted figure stands on the total only
-  var list = weeks.filter(function (g) { return g.key !== 'overdue'; }), cells = list.length > 3 ? list.slice(0, 2).concat({ key: 'later', items: list.slice(2).flatMap(function (g) { return g.items; }) }) : list;
-  return '<div class="upt"><div><span>' + h(tr('today.total_in', { d: S.upDays })) + '</span><b class="upt-v num">' + h(col.rows.some(function (r) { return r.amount != null; }) ? approx(col.total) + fmtRep(col.total.amount) : tr('today.no_price_yet')) + '</b>' + (nOver ? '<small>' + h(tr('today.over_note')) + '</small>' : '') + '</div>' +
-    (cells.length > 1 ? cells.map(function (g) { return '<div><span>' + h(tr('dg.' + g.key)) + '</span><b class="num">' + h(sum(g.items)) + '</b></div>'; }).join('') : '') + '</div>';
+// What a list of charges comes to, in the report currency; about, when a rate or a changing price is in it.
+function sumText(items) {
+  var c = core.convertColumn(S.db, items.map(moneyOf), reportCurrency(), null);
+  return c.rows.some(function (r) { return r.amount != null; }) ? approx(c.total) + fmtRep(c.total.amount) : tr('today.no_price_yet');
 }
-// One week of the list: its name and how many charges it holds in the margin, its rows beside them.
-function week(name, count, items, cls, later) {
-  return items.length ? '<tbody class="' + cls + '">' + items.map(function (e, i) { return renewalRow(e, i ? '' : '<th scope="rowgroup" rowspan="' + items.length + '">' + h(name) + (count ? '<small>' + h(count) + '</small>' : '') + '</th>', later); }).join('') + '</tbody>' : '';
-}
+function upCaption(name, sum, cls) { return '<div class="up-cap ' + cls + '"><span>' + h(name) + '</span><span class="num">' + h(sum) + '</span></div>'; }
 // a domain-like name may break after a dot, never in the middle of a word
 function nameHtml(name) { return h(name).replace(/(\w)\.(?=\w)/g, '$1.<wbr>'); }
-// Four facts, one per column. The amount is what leaves in the report currency; the billed amount is in the title and in the detail panel.
-function renewalRow(e, margin, later) {
-  var s = e.sub, d = e.domain, name = s ? s.name : d.name;
-  var cv = e.money ? core.convertColumn(S.db, [moneyOf(e)], reportCurrency(), null).rows[0] : null;
-  var price = !e.money ? '<span class="muted">' + (s && s.cycle === 'usage' ? L.cycle.usage : h(tr('today.no_price_yet'))) + '</span>' : e.money.currency === reportCurrency() ? origCell(e.money, e.varies) :
-    cv.amount == null ? origCell(e.money, e.varies) + '<small>' + repCell(cv) + '</small>' : '<span title="' + h(fmtMoney(e.money)) + '">' + repCell(cv) + '</span>';
-  return '<tr data-open="' + (s ? 'subscriptions:' + h(s.id) : 'domains:' + h(d.id)) + '">' + margin + '<td class="first"><div class="row">' + (s ? logoOf('subscriptions', s) : logoOf('domains', d)) + '<div style="min-width:0"><span class="nm" title="' + h(name) + '">' + nameHtml(name) + '</span>' + (e.kind === 'domain_expires' ? '<small>' + h(tr('today.r_dom_expires')) + '</small>' : '') + '</div></div></td>' +
-    '<td class="when">' + whenCell(e.at) + '</td>' +
-    '<td class="card">' + pmChip(s ? s.paymentMethodId : d.paymentMethodId, true) + '</td><td class="r">' + price + paidBtn(e, later) + '</td></tr>';
+function parts(e) {
+  var r = e.sub || e.domain, c = e.sub ? 'subscriptions' : 'domains', cv = e.money ? core.convertColumn(S.db, [moneyOf(e)], reportCurrency(), null).rows[0] : null;
+  return { r: r, open: ' data-open="' + c + ':' + h(r.id) + '"', logo: logoOf(c, r),
+    name: '<a class="nm" href="#/today" data-open="' + c + ':' + h(r.id) + '" title="' + h(r.name) + '">' + nameHtml(r.name) + '</a>' + (e.kind === 'domain_expires' ? '<small>' + h(tr('today.r_dom_expires')) + '</small>' : ''),
+    // the amount that leaves, in the report currency; the billed amount is in its title and in the detail panel
+    price: !e.money ? '<span class="muted">' + (e.sub && e.sub.cycle === 'usage' ? L.cycle.usage : h(tr('today.no_price_yet'))) + '</span>' : cv.amount == null ? origCell(e.money, e.varies) + '<small>' + repCell(cv) + '</small>' :
+      e.money.currency === reportCurrency() ? origCell(e.money, e.varies) : '<span title="' + h(fmtMoney(e.money)) + '">' + repCell(cv) + '</span>' };
+}
+// A card that is no longer valid on the day of the charge: the one thing here that will fail unless somebody acts.
+function cardEnds(e) {
+  var pm = get('paymentMethods', (e.sub || e.domain).paymentMethodId); if (!pm) return '';
+  var ended = pm.status === 'expired' || pm.status === 'closed' || (pm.expYear && pm.expMonth && e.at >= core.monthRange(pm.expYear, pm.expMonth).to);
+  if (!ended || warned[pm.id]) return ''; warned[pm.id] = true;
+  return '<small class="late">' + h(tr('today.card_ends', { last4: pm.last4 || '????' })) + '</small>';
+}
+function upDay(ms) { return h(tr('when.day.' + core.vn(ms).wd) + ' ' + fmtDate(ms, core.vn(ms).y !== core.vn(now()).y)); }
+function upLeft(ms) { var d = dayDiff(ms); return d > 3 ? '' : '<small class="' + (d < 0 ? 'late' : 'soon') + '">' + h(cap(d > 1 ? tn('today.left', d) : whenText(ms))) + '</small>'; }
+function nextCharge(e) {
+  var x = parts(e), left = dayDiff(e.at), rec = e.sub || e.domain;
+  return '<div class="up-next"' + x.open + '>' + x.logo + '<div class="up-who">' + x.name + '<span>' + upDay(e.at) + '</span>' + (upLeft(e.at) || '<small>' + h(cap(tn('today.left', left))) + '</small>') + cardEnds(e) + '</div>' +
+    '<div class="up-amt">' + x.price + (rec.paymentMethodId ? pmChip(rec.paymentMethodId) : '') + paidBtn(e) + '</div></div>';
+}
+function upRow(e, cls) {
+  var x = parts(e);
+  return '<li class="' + cls + '"' + x.open + '>' + x.logo + '<div class="up-who">' + x.name + cardEnds(e) + '</div><div class="up-day"><span>' + h(fmtDate(e.at, core.vn(e.at).y !== core.vn(now()).y)) + '</span>' + upLeft(e.at) + '</div><div class="up-amt">' + x.price + paidBtn(e) + '</div></li>';
+}
+// Not counted in the total above, so it looks like another kind of thing: dashed, grey and folded (the ledger chart draws its forecast the same way).
+function laterStrip(items) {
+  var seen = {}, logos = items.filter(function (e) { var id = (e.sub || e.domain).id; return seen[id] ? false : (seen[id] = true); }).slice(0, 3).map(function (e) { return parts(e).logo; }).join(''), sum = sumText(items);
+  return '<div class="up-later"><button data-act="uplater" aria-expanded="' + (S.upLater ? 'true' : 'false') + '"><span class="up-logos" aria-hidden="true">' + logos + '</span><span class="up-txt">' + h(tn('today.later', items.length, { d: AHEAD })) + '</span>' +
+    '<span class="num">' + h((/^[\u2248\u2265]/.test(sum) ? '' : '\u2248 ') + sum) + '</span>' + ic('chev_r') + '</button>' + (S.upLater ? '<ul class="upl">' + items.map(function (e) { return upRow(e, 'far'); }).join('') + '</ul>' : '') + '</div>';
+}
+// What went well: charges recorded in the last week.
+function paidLine(t) {
+  var paid = function (p) { return p.fromInvoice || p.src.type === 'charge'; }, from = t - 7 * core.DAY, n = core.ledger(S.db, from, t + 1).filter(paid).length; if (!n) return '';
+  var s = core.spend(S.db, from, t + 1, paid);
+  return '<a class="up-paid" href="#/ledger">' + ic('check') + '<span>' + h(tn('today.paid_week', n)) + '</span><span class="num">' + h(approx(s) + fmtRep(s.total)) + '</span></a>';
 }
 // a hint that was dismissed stays hidden (settings.ui.hintsDismissed, a list of "kind:id")
 export function hintKey(x) { return x.kind + ':' + (x.sub || x.domain).id; }

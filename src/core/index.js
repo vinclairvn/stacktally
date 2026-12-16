@@ -723,6 +723,11 @@ var core = (function () {
     return !percent(pct) ? 'unknown' : pct >= (settings.usageReadyMaxPct ?? 90) ? 'limit' :
       pct >= (settings.usageLowPct ?? 75) ? 'low' : 'ready';
   }
+  // usageReadyMaxPct is where the warning goes out. An account is out of quota only when all of it is used, or when its provider says no (allowed: false).
+  function usageNow(settings, pct) {
+    var level = usageLevel(settings, pct);
+    return level === 'limit' && pct < 100 ? 'low' : level;
+  }
   // Keep the original observation alongside each window. Missing windows never acquire a newer timestamp.
   function usageHistory(db, accountId, live = []) {
     var current = new Map(), latest = null, lastWindows = new Map();
@@ -891,7 +896,7 @@ var core = (function () {
     function priority(w) { return w.stale && w.state !== 'limit' ? rank.unknown : rank[w.state]; }
     var windows = history.activeWindows().map(function ({ o, w, at }) {
       var resetsAt = parseT(w.resetsAt), expired = resetsAt != null && nowMs >= resetsAt;
-      var state = expired ? 'likely_reset' : usageLevel(db.settings, w.value);
+      var state = expired ? 'likely_reset' : usageNow(db.settings, w.value);
       var window = { key: w.key, value: w.value, resetsAt, observedAt: at, source: obsSource(o), state, expected: expired };
       if (nowMs - at > freshFor(w, db.settings)) window.stale = true;
       return window;

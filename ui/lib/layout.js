@@ -110,12 +110,5 @@ export function uiWith(ui, page, list) {
   if (list) out.layout[page] = copy(list); else delete out.layout[page];
   return out;
 }
-// How many of a list of rows to keep so a block is not taller than a target. heights = the rows' heights, hFull = the block's height with all of them,
-// target = the most the block may be. Returns the largest n with (hFull minus the rows after the first n) <= target; 0 when even no row is short enough.
-export function fitCount(heights, hFull, target) {
-  var after = 0, n = heights.length;
-  for (; n > 0; n--) { if (hFull - after <= target) return n; after += heights[n - 1]; }
-  return 0;
-}
 // A block's finished html carries its column class on the root element (s1, s2 or s3): the first one is swapped for the width the layout gives it.
 export function withWidth(html, w) { return html.replace(/(^|[^A-Za-z0-9_-])s[123](?![A-Za-z0-9_-])/, function (m, pre) { return pre + 's' + clampWidth(w, COLS); }); }

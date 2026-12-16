@@ -10,6 +10,7 @@ globalThis.window = { addEventListener: noop, dispatchEvent: noop, scrollTo: noo
 globalThis.localStorage = { getItem: () => null, setItem: noop };
 const { S } = await import('../ui/state.js');
 const { applyEvent, chatBlocked, chatSource, logHtml, noteHtml } = await import('../ui/chat.js');
+const { accountActs, usageRows } = await import('../ui/lib/rail.js');
 const { setLang } = await import('../ui/lib/i18n.js');
 
 const convo = () => ({ accountId: 'acct_1', id: 'k', models: [], seq: 0, turns: [], busy: true, over: null, error: null, share: null, shared: false, files: 0 });
@@ -51,6 +52,18 @@ test('each way a turn can end says something different, in both languages', () =
     }
     assert.equal(seen.size, 5);
   }
+});
+
+test('an account with 8% left can still chat; with nothing left, or when Codex says no, it cannot', () => {
+  S.usage.sources = [{ id: 's', accountId: 'acct_1', adapter: 'codex', on: true, code: 'duplicate' }];
+  const acts = (value, allowed) => {
+    S.usage.live = [{ accountId: 'acct_1', source: 'codex', observedAt: new Date().toISOString(), allowed, windows: [{ key: 'week', unit: 'percent', minutes: 10080, value, resetsAt: new Date(Date.now() + 864e5).toISOString() }] }];
+    return accountActs(usageRows().find(r => r.a.id === 'acct_1'));
+  };
+  assert.match(acts(92, true), /data-act="chat"/);
+  assert.equal(acts(100, true), '');
+  assert.equal(acts(92, false), '');
+  S.usage.live = [];
 });
 
 test('Chat is offered only on an account with an active Codex link, and says why not elsewhere', () => {

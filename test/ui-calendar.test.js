@@ -13,11 +13,9 @@ globalThis.localStorage = { getItem: () => null, setItem: noop };
 globalThis.fetch = async () => ({ status: 200, json: async () => ({}) });
 
 const { S } = await import('../ui/state.js');
-const { dateGroups, dateGroupKey, DATE_GROUPS } = await import('../ui/lib/dategroups.js');
 const { monthCells, monthModel, calendarBlock, calKey, calAct, shiftMonth } = await import('../ui/lib/calendar.js');
 const { setLang } = await import('../ui/lib/i18n.js');
 const { setReportCurrency } = await import('../ui/lib/format.js');
-const { moneyOf } = await import('../ui/lib/records.js');
 const { vToday, hintsDismissOps } = await import('../ui/views/today.js');
 
 const NOW = core.fromVN(2026, 12, 8, 10); // Tuesday 8 Dec 2026
@@ -35,38 +33,35 @@ function at(fn) { const real = Date.now; Date.now = () => NOW; try { return fn()
 
 // ---------- date groups ----------
 const GROUPED = [plan('sub_over', '2026-12-01', 5), plan('sub_tue', '2026-12-09', 10), plan('sub_sun', '2026-12-13', 20), plan('sub_mon', '2026-12-14', 40), plan('sub_sun2', '2026-12-20', 80),
-  plan('sub_late', '2026-12-21', 160), plan('sub_jan', '2027-01-05', 320), plan('sub_feb', '2027-02-10', 640)];
+  plan('sub_late', '2026-12-21', 160), plan('sub_jan', '2027-01-05', 320), plan('sub_exp', '2027-01-20', 15), plan('sub_feb', '2027-02-10', 640)];
 
-test('date groups: Monday-to-Sunday weeks, then the rest of the month, the next month, later; overdue first', () => {
-  const db = mk(GROUPED), ev = core.renewals(db, NOW, NOW + 90 * core.DAY, NOW);
-  const key = (id) => dateGroupKey(ev.find((e) => e.sub && e.sub.id === id), NOW);
-  assert.deepEqual(['sub_over', 'sub_tue', 'sub_sun', 'sub_mon', 'sub_sun2', 'sub_late', 'sub_jan', 'sub_feb'].map(key), ['overdue', 'week', 'week', 'next_week', 'next_week', 'month', 'next_month', 'later']);
-  const g = dateGroups(ev, NOW);
-  assert.deepEqual(g.map((x) => x.key), ['overdue', 'week', 'next_week', 'month', 'next_month', 'later']);
-  assert.deepEqual(g.map((x) => x.key), DATE_GROUPS, 'the fixed order');
-  assert.ok(g.every((x) => x.items.length), 'no empty group');
-});
-
-test('date groups: the group totals add up to the total of the block (the overdue ones are not in it)', () => {
-  const db = mk(GROUPED); load(db);
-  for (const days of [7, 14, 30, 90]) {
-    const ev = core.renewals(db, NOW, NOW + days * core.DAY, NOW).filter((e) => e.kind !== 'cancels' && e.kind !== 'trial_ends');
-    const future = ev.filter((e) => e.kind !== 'overdue'), all = core.convertColumn(db, future.map(moneyOf), 'USD', null).total.amount;
-    const sum = dateGroups(ev, NOW).filter((x) => x.key !== 'overdue').reduce((s, x) => s + core.convertColumn(db, x.items.map(moneyOf), 'USD', null).total.amount, 0);
-    assert.ok(Math.abs(all - sum) < 0.005, days + ' days: ' + all + ' vs ' + sum);
-  }
-});
-
-test('Today lists the charges by week: the name and the count once, in the margin; the total and each week in the strip', () => {
-  load(mk(GROUPED)); S.upDays = 30;
-  const html = at(() => vToday());
-  const heads = [...html.matchAll(/<th scope="rowgroup" rowspan="(\d+)">([^<]+)<small>([^<]+)<\/small>/g)].map((m) => [m[2], m[1], m[3]]);
-  assert.deepEqual(heads, [['Overdue', '1', '1 charge'], ['This week', '2', '2 charges'], ['Next week', '2', '2 charges'], ['Later this month', '1', '1 charge']]);
-  const strip = /<div class="upt">.*?<\/div><\/div>/s.exec(html)[0];
-  assert.deepEqual([...strip.matchAll(/<b class="[^"]*num">([^<]+)<\/b>/g)].map((m) => m[1]), ['$630.00', '$30.00', '$120.00', '$480.00'], 'the overdue charge is not in the total; what comes after next week is one sum (160 + 320)');
-  assert.match(strip, /Overdue/i, 'and the strip says so');
+test('Today: the total, the overdue charge apart, the next charge large, the rest one line each, and what is only expected in a closed strip', () => {
+  load(mk(GROUPED)); S.upDays = 30; S.upLater = false;
+  let html = at(() => vToday());
+  const hero = html.slice(html.indexOf('upt-hero'), html.indexOf('up-end'));
+  assert.match(hero, /<div class="upt">[\s\S]*?\$630\.00/, 'the overdue charge is not in the total');
+  assert.equal((hero.match(/class="up-next"/g) || []).length, 1);
+  assert.ok(hero.indexOf('up-cap over') < hero.indexOf('up-next') && hero.indexOf('up-next') < hero.indexOf('After that'));
+  const ids = [...hero.matchAll(/<(?:li|div) class="(over|up-next|)" data-open="subscriptions:(\w+)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(ids.slice(0, 2), [['over', 'sub_over'], ['up-next', 'sub_tue']]);
   assert.equal((html.match(/data-act="paid"/g) || []).length, 1, 'only the overdue charge asks to be marked as paid');
-  setLang('vi'); assert.match(at(() => vToday()), /Tuần này[\s\S]*Tuần sau[\s\S]*Cuối tháng/); setLang('en');
+  assert.match(html, /data-act="uplater" aria-expanded="false"[\s\S]*?\u2248 \$/, 'an expected sum is always marked as about');
+  assert.doesNotMatch(html, /class="far"/);
+  S.upLater = true; html = at(() => vToday()); assert.match(html, /aria-expanded="true"[\s\S]*class="far"/); S.upLater = false;
+});
+
+test('Today: the expected strip counts each repeat in the 30 days after the window, and no charge of the window itself', () => {
+  load(mk([plan('sub_m', '2026-12-10', 20, { cycle: 'monthly' })]));
+  const html = at(() => vToday());
+  assert.match(html, /Expected in the 30 days after: 1 charge</);
+  assert.match(html, /<b class="num">\$20\.00<\/b>/);
+});
+
+test('Today: a card that expires before the charge is the red line; a good card says nothing', () => {
+  const card = (y) => [{ op: 'upsert', c: 'paymentMethods', id: 'pm_a', ev: 'ev_t', set: { label: 'A', last4: '1111', expMonth: 11, expYear: y } }, plan('sub_m', '2026-12-10', 20, { paymentMethodId: 'pm_a' })];
+  load(mk(card(2026).concat(plan('sub_n', '2026-12-12', 20, { paymentMethodId: 'pm_a' }))));
+  assert.equal((at(() => vToday()).match(/class="late">Card \u20221111 expires before this day/g) || []).length, 1, 'said once for each card');
+  load(mk(card(2027))); assert.doesNotMatch(at(() => vToday()), /expires before this day/);
 });
 
 // ---------- the month grid ----------

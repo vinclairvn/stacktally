@@ -127,7 +127,7 @@ test('summary JSON preserves Claude membership and legacy quota states', (t) => 
       : { providerId: state === 'other' ? 'prov_other' : 'prov_anthropic' });
     if (state === 'no_data') continue;
     add('usageObs', 'uo_' + state, { accountId: id, observedAt: core.isoVN(now - (state === 'likely_reset' ? 10 * core.DAY : 0)),
-      resetWeekday: (core.vn(now).wd + 2) % 7, weekPct: state === 'no_pct' ? null : 99 });
+      resetWeekday: (core.vn(now).wd + 2) % 7, weekPct: state === 'no_pct' ? null : 100 });
   }
   applyAndWrite(dir, ops, 'test', 0);
   const r = spawnSync(process.execPath, [CLI, 'summary', '--json', '--data', dir], { encoding: 'utf8' });

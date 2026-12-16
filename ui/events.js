@@ -109,6 +109,7 @@ $app.addEventListener('click', function (e) {
   else if (act === 'suspect-add') { e.stopPropagation(); var sa = core.recurringSuspects(S.db, now()).filter(function (x) { return x.key === v; })[0]; if (sa) { S.modal = { c: 'subscriptions', preset: { name: sa.merchant, providerId: sa.providerId || NEW_PROV, newProvName: sa.merchant, status: 'active', cycle: sa.cycle, price: sa.money || { amount: sa.amount, currency: reportCurrency() }, paymentMethodId: sa.paymentMethodId, nextRenewalAt: core.dayKey(sa.next) } }; render(); } }
   else if (act === 'todo-done') { e.stopPropagation(); var ptd = a.dataset.ref.split(':'); commit(uiEvidence().concat([{ op: 'upsert', c: ptd[0], id: ptd.slice(1).join(':'), set: { todo: null, todoNote: null }, ev: 'ev_ui_manual', note: t('ev.note_todo') }]), t('ev.todo_done')); }
   else if (act === 'hints-dismiss') { commit(hintsDismissOps(), t('cal.dismissed')); }
+  else if (act === 'uplater') { S.upLater = !S.upLater; render(); document.querySelector('[data-act=uplater]')?.focus(); }
   else if (act === 'upall') { S.upAll = !S.upAll; render(); }
   else if (act === 'todoall') { S.todoAll[v] = !S.todoAll[v]; render(); }
   else if (act === 'hintsall') { S.hintsAll = !S.hintsAll; render(); }

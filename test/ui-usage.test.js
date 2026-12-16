@@ -83,10 +83,10 @@ test('headline picks a current ready account by the tightest window, then low, w
   assert.equal(choose().title, 'Use home now');
 });
 test('all blocked: wait for both limits, then choose the earliest account', () => {
-  read('work', [win('5h', 96, 1), win('week', 97, 5)]);
+  read('work', [win('5h', 100, 1), win('week', 100, 5)]);
   read('home', [win('week', 100, 2)]);
   assert.match(choose().title, /home comes back first at/);
-  assert.match(vAI(), /bar red"><i style="width:3%.*5-hour: 4% left/);
+  assert.match(vAI(), /bar red"><i style="width:0%.*5-hour: 0% left/);
 });
 test('nothing recorded, old and expired readings never recommend a ready account', () => {
   assert.match(choose().title, /No usage recorded/);
@@ -379,8 +379,9 @@ test('paired AI page links Codex and Claude Code, assigns a wrapper reading, res
   await page.submit();
   await act('refresh');
   assert.equal(S.usage.sources[0].code, 'new');
-  // The fake five-hour window reset in 1970. Only current numbers belong on the page.
-  assert.match(vAI(), /acct_codex.*At the limit.*10%<.*95% left.*100% left/);
+  // The fake five-hour window reset in 1970, so the card waits for an update; the weekly 10% that is left is not "at the limit".
+  assert.match(vAI(), /acct_codex.*Waiting for an update.*10% left.*95% left.*100% left/);
+  assert.doesNotMatch(vAI(), /At the limit/);
   assert.doesNotMatch(vAI(), /Could not check/);
 
   const linkClaude = async () => {

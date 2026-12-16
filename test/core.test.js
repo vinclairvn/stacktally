@@ -80,8 +80,9 @@ test('weekly reset: pending before the reset, likely_reset after, never guessed 
   assert.equal(after.state, 'likely_reset');
   assert.equal(after.pct, null);
   assert.equal(core.isoVN(after.resetAt), '2026-12-17T10:00:00+07:00');
+  const at = (pct) => { db.usageObs[0].weekPct = pct; return core.claudeStatus(db, 'acct_claude_x', T('2026-12-06T12:00:00+07:00')).state; };
   db.settings.usageReadyMaxPct = 80;
-  assert.equal(core.claudeStatus(db, 'acct_claude_x', T('2026-12-08T12:00:00+07:00')).state, 'limited');
+  assert.deepEqual([at(85), at(99.5), at(100)], ['low', 'low', 'limited'], 'past the reminder threshold there is still some left: out means all of it is used');
 });
 
 test('renewals: monthly repeat, overdue not rolled forward, cancel stops charges', () => {

@@ -118,7 +118,7 @@ test('usageStatus: Claude and a non-Claude account, same rules; claudeStatus kee
     { op: 'upsert', c: 'accounts', id: 'acct_g', set: { providerId: 'prov_openai', platform: 'chatgpt', handle: 'g' } },
     { op: 'upsert', c: 'accounts', id: 'acct_n', set: { providerId: 'prov_openai', platform: 'chatgpt', handle: 'n' } },
     { op: 'upsert', c: 'usageObs', id: 'uo_c', set: { accountId: 'acct_c', observedAt: '2026-12-06T09:00:00+07:00', weekPct: 40, resetWeekday: 4, resetTime: '10:00' } },
-    { op: 'upsert', c: 'usageObs', id: 'uo_g', set: { accountId: 'acct_g', observedAt: '2026-12-06T09:00:00+07:00', weekPct: 95, resetWeekday: 4, resetTime: '10:00' } },
+    { op: 'upsert', c: 'usageObs', id: 'uo_g', set: { accountId: 'acct_g', observedAt: '2026-12-06T09:00:00+07:00', weekPct: 100, resetWeekday: 4, resetTime: '10:00' } },
   ], 't').db;
   const now = T('2026-12-07T08:00:00+07:00'), later = T('2026-12-08T12:00:00+07:00');
   const c = core.usageStatus(db, 'acct_c', now), g = core.usageStatus(db, 'acct_g', now);
@@ -137,16 +137,6 @@ test('usageStatus: Claude and a non-Claude account, same rules; claudeStatus kee
   assert.equal(core.usageStatus(db, 'acct_c', T('2026-12-10T10:05:00+07:00')).state, 'unknown', 'past the reset: nothing is known until a new reading');
   assert.equal(core.usageStatus(db, 'acct_c', T('2026-12-10T10:05:00+07:00')).detail, 'likely_reset');
   assert.deepEqual(core.usageAccounts(db).map((a) => a.id), ['acct_c', 'acct_g']);
-});
-
-test('fitCount: keeps as many rows as fit under the target, drops from the end', async () => {
-  const { fitCount } = await import('../ui/lib/layout.js');
-  assert.equal(fitCount([50, 50, 50], 400, 500), 3, 'already short enough: keep all');
-  assert.equal(fitCount([50, 50, 50], 400, 320), 1, '400 -> 350 -> 300: two rows dropped');
-  assert.equal(fitCount([50, 50, 50], 400, 350), 2);
-  assert.equal(fitCount([50, 50, 50], 400, 200), 0, 'even with no row the block is taller: none');
-  assert.equal(fitCount([], 400, 300), 0);
-  assert.equal(fitCount([60, 30, 30], 300, 240), 1, 'rows of different height: 300 -> 270 -> 240');
 });
 
 test('withWidth: the first column class (s1, s2, s3) of a finished block is swapped for the saved width', async () => {

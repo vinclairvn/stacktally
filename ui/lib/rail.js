@@ -4,7 +4,6 @@ import { d2, fmtDate, fmtShort, now, wdName } from './format.js';
 import { has, locale, t as tr, tn } from './i18n.js';
 import { logoImg, logoOf, pmLogo, provTile } from './logos.js';
 import { cardExp, get } from './records.js';
-import { fitCount } from './layout.js';
 import { startedBlock } from './started.js';
 import { groupOn } from './tracking.js';
 import { L, S } from '../state.js';
@@ -161,20 +160,4 @@ export function railBlocks() {
   if (c) out.push({ id: 'cards', w: 1, stretch: true, html: blk(1, c.head + c.body, c.cls) });
   if (d) out.push({ id: 'domains_exp', w: 1, stretch: true, html: blk(1, d.head + d.body, d.cls) });
   return out;
-}
-// After each render of Today (and after a resize): balance the hero with the column next to it by dropping the last "after N days" rows,
-// never by stretching. Natural heights are read with both sides aligned to the top. Arrange mode balances the same way.
-export function balanceToday() {
-  var hero = document.querySelector('.upt-hero'), later = hero && hero.querySelector('.upt-later'), row = hero && hero.closest('.g3');
-  if (!later || !row) return;
-  var rows = Array.prototype.slice.call(later.querySelectorAll('tr'));
-  rows.forEach(function (r) { r.hidden = false; }); later.hidden = false;
-  var sibs = Array.prototype.filter.call(row.children, function (c) { return c !== hero; });
-  if (!sibs.length) return;
-  row.classList.add('measure');
-  var H = hero.offsetHeight, C = Math.max.apply(null, sibs.map(function (c) { return c.offsetHeight; })), hs = rows.map(function (x) { return x.offsetHeight; });
-  row.classList.remove('measure');
-  var n = fitCount(hs, H, C + 16);
-  rows.forEach(function (x, i) { x.hidden = i >= n; });
-  if (!n) later.hidden = true;
 }

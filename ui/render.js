@@ -1,7 +1,6 @@
 import { arrangeDrawer } from './arrange.js';
 import { csvModal, openCsv } from './csvimport.js';
 import { drawer } from './drawer.js';
-import { balanceToday } from './lib/rail.js';
 import { editor } from './editor.js';
 import { updateMeta } from './lib/pagemeta.js';
 import { afterWizard, currentFid, ensureWizard, wizard } from './wizard.js';
@@ -33,11 +32,8 @@ export function render() {
   // a scrollable chart opens at its right end (the current month and the forecast); a re-render keeps where the reader scrolled it
   document.querySelectorAll('[data-scroll-end]').forEach(function (e) { e.scrollLeft = csLeft != null ? csLeft : e.scrollWidth; });
   window.scrollTo(0, scrollY); var db = document.querySelector('.drawer-b'); if (db) db.scrollTop = dscroll;
-  balanceToday(); afterWizard(fid);
+  afterWizard(fid);
 }
-var balanceTimer = null;
-window.addEventListener('resize', function () { clearTimeout(balanceTimer); balanceTimer = setTimeout(balanceToday, 120); });
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { balanceToday(); });
 // #/<page> or #/<page>/<part>: for Plans the part is a group ('all' = every group); for Settings 'track' scrolls to "What you track"
 export function route() {
   var m = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = m[1], part = m[2];

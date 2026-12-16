@@ -77,7 +77,7 @@ test('only an active, unambiguous link with matching adapter and identity accept
 });
 
 test('replay, conflict, out-of-order batches and independent partial windows', () => {
-  const db = fixture(), now = start + hour, week = win(95, 10080);
+  const db = fixture(), now = start + hour, week = win(100, 10080);
   const a = reading(start, [week, win(20)]), b = reading(now, [win(30)]);
   const p = plan(db, [b, a, b], now);
   assert.deepEqual(p.outcomes.map(x => x.code), ['newer', 'new', 'duplicate']);
@@ -90,7 +90,7 @@ test('replay, conflict, out-of-order batches and independent partial windows', (
   assert.equal(st.state, 'limit');
   assert.equal(st.source, 'codex');
   assert.equal(st.observedAt, start);
-  assert.deepEqual(st.windows.map(w => [w.key, w.value, w.observedAt]), [['week', 95, start], ['5h', 30, now]]);
+  assert.deepEqual(st.windows.map(w => [w.key, w.value, w.observedAt]), [['week', 100, start], ['5h', 30, now]]);
   assert.equal(status(normal, start + 6 * hour + 1).windows.find(w => w.key === '5h').stale, true);
   assert.equal(status(normal, start + 25 * hour).stale, true);
   normal.settings.usageStaleHours = 1;
