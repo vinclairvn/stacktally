@@ -132,6 +132,10 @@ test('spending leaves only as the text that was shown, and the chat text never r
   await read(service, chat, after);
   assert.equal(fake.log.sent.length, 1);
   assert.ok(fake.log.sent[0].text.includes(shown.text) && fake.log.sent[0].text.endsWith('private question'));
+  // The next question goes alone unless the browser attaches the data again.
+  const second = await service.request('send', ask(chat, 'second question', {}));
+  await read(service, chat, second.after);
+  assert.equal(fake.log.sent[1].text, 'second question');
   const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile());
   for (const f of files) assert.equal(fs.readFileSync(path.join(f.parentPath, f.name), 'utf8').includes('private question'), false, f.name);
   for (const text of ['', ' ', 'x'.repeat(32001), 5]) await assert.rejects(service.request('send', { ...ask(chat, 'a'), text }), code('bad_message'));

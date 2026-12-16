@@ -4,7 +4,7 @@ import { decideSeg, statusChip, whenCell } from '../lib/chips.js';
 import { blk, h, ic, pageHead, sectionHead } from '../lib/dom.js';
 import { t as tr } from '../lib/i18n.js';
 import { logoOf } from '../lib/logos.js';
-import { accountActs, accountLogo, ago, byUse, chatBlocked, chatSource, followsLogin, isOld, kind, known, meters, oldAction, percent, resetTime, tokensToday, usageRows, windowLabel } from '../lib/rail.js';
+import { accountActs, accountLogo, ago, byUse, chatBlocked, followsLogin, isOld, kind, known, meters, oldAction, percent, resetTime, tokensToday, usageRows, windowLabel } from '../lib/rail.js';
 import { fmtDate, reportCurrency } from '../lib/format.js';
 import { get, planMonthly, repCell, totalText } from '../lib/records.js';
 import { spendBlock } from '../lib/spend.js';
@@ -40,11 +40,9 @@ function whyNoChat(r, k) {
 }
 // The page's one answer: the account to use now, both of its quotas, one button.
 function answer(r, title) {
-  const chat = chatSource(r.a.id) && !chatBlocked(r);
   return '<section class="blk s3 hero ai-hero" data-name="' + h(tr('ai.now')) + '" aria-label="' + h(title) + '"><div class="ai-now" data-open="accounts:' + h(r.a.id) + '">' + accountLogo(r.a) +
     '<div class="who">' + statusChip(r.state === 'low' ? 'amber' : 'green', h(tr('ai.now'))) + '<a class="nm" href="#/ai" data-open="accounts:' + h(r.a.id) + '">' + h(r.name) + '</a>' + (r.plan ? '<small>' + h(r.plan) + '</small>' : '') + '</div>' +
-    '<div class="lvl">' + meters(r.u, false, true) + '</div>' +
-    (chat ? '<button class="btn pri" data-act="chat" data-v="' + h(r.a.id) + '">' + h(tr('chat.open')) + '</button>' : '') + '</div></section>';
+    '<div class="lvl">' + meters(r.u, false, true) + '</div></div></section>';
 }
 // An image or voice service nobody ever recorded has no quota to show: it is listed for its price only.
 const untracked = r => !r.u.obs && !['claude', 'chatgpt'].includes(r.a.platform) && !S.usage?.sources.some(s => s.accountId === r.a.id);
@@ -94,7 +92,7 @@ function accountList(list) {
 
 export function vAI() {
   const rows = usageRows(true), { pick, title } = recommendation(rows);
-  const refresh = '<button id="ai-refresh" class="btn' + (S.pending.length || (pick && chatSource(pick.a.id) && !chatBlocked(pick)) ? '' : ' pri') + '" data-act="usage-refresh"' +
+  const refresh = '<button id="ai-refresh" class="btn' + (S.pending.length ? '' : ' pri') + '" data-act="usage-refresh"' +
     (S.usageBusy ? ' disabled' : '') + '>' + ic('refresh') + h(tr('ai.refresh')) + '</button>';
   const html = '<div class="ai-head">' + pageHead(tr('nav.ai'), '', refresh) +
     (pick || !rows.length ? '' : '<p role="status">' + h(title) + '</p>') + '</div>' + // the first block is the answer; a sentence stands in only when no account can be used

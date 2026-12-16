@@ -9,7 +9,7 @@ globalThis.document = { ...element(), documentElement: element(), getElementById
 globalThis.window = { addEventListener: noop, dispatchEvent: noop, scrollTo: noop };
 globalThis.localStorage = { getItem: () => null, setItem: noop };
 const { S } = await import('../ui/state.js');
-const { applyEvent, chatBlocked, chatSource, logHtml, noteHtml } = await import('../ui/chat.js');
+const { applyEvent, chatAccounts, chatBlocked, chatSource, logHtml, noteHtml, recordsIn, whoHtml } = await import('../ui/chat.js');
 const { accountActs, usageRows } = await import('../ui/lib/rail.js');
 const { setLang } = await import('../ui/lib/i18n.js');
 
@@ -54,16 +54,52 @@ test('each way a turn can end says something different, in both languages', () =
   }
 });
 
-test('an account with 8% left can still chat; with nothing left, or when Codex says no, it cannot', () => {
+test('an account with 8% left can still chat; with nothing left, or when Codex says no, it cannot; no row carries its own Chat button', () => {
   S.usage.sources = [{ id: 's', accountId: 'acct_1', adapter: 'codex', on: true, code: 'duplicate' }];
-  const acts = (value, allowed) => {
+  const can = (value, allowed) => {
     S.usage.live = [{ accountId: 'acct_1', source: 'codex', observedAt: new Date().toISOString(), allowed, windows: [{ key: 'week', unit: 'percent', minutes: 10080, value, resetsAt: new Date(Date.now() + 864e5).toISOString() }] }];
-    return accountActs(usageRows().find(r => r.a.id === 'acct_1'));
+    assert.doesNotMatch(accountActs(usageRows().find(r => r.a.id === 'acct_1')), /data-act="chat"/);
+    return chatAccounts().map(x => [x.row.a.id, x.left]);
   };
-  assert.match(acts(92, true), /data-act="chat"/);
-  assert.equal(acts(100, true), '');
-  assert.equal(acts(92, false), '');
+  assert.deepEqual(can(92, true), [['acct_1', 8]]);
+  assert.deepEqual(can(100, true), []);
+  assert.deepEqual(can(92, false), []);
   S.usage.live = [];
+});
+
+test('the chat runs on the account with the most quota left, and says why when none can', () => {
+  S.db.accounts.push({ id: 'acct_2', platform: 'chatgpt', providerId: 'prov_openai', handle: 'home' });
+  const obs = (accountId, value) => ({ accountId, source: 'codex', observedAt: new Date().toISOString(), windows: [{ key: '5h', unit: 'percent', minutes: 300, value, resetsAt: new Date(Date.now() + 36e5).toISOString() }] });
+  S.usage.sources = [{ id: 's1', accountId: 'acct_1', adapter: 'codex', on: true, code: 'newer' }, { id: 's2', accountId: 'acct_2', adapter: 'codex', on: true, code: 'newer' }];
+  S.usage.live = [obs('acct_1', 70), obs('acct_2', 20)];
+  assert.deepEqual(chatAccounts().map(x => x.source.id), ['s2', 's1']);
+  const c = { source: 's2', accountId: 'acct_2', picking: true, id: 'k' };
+  assert.match(whoHtml(c), /80% left/);
+  assert.match(whoHtml(c), /data-chat="use" data-v="s1"/, 'the other account can be picked');
+  S.usage.live = [obs('acct_1', 100), obs('acct_2', 100)];
+  assert.deepEqual(chatAccounts(), []);
+  assert.match(whoHtml({ source: null, accountId: null, id: null }), /out of quota\. Works again/, 'linked but all used up: says so, and when');
+  S.usage.sources = []; S.usage.live = [];
+  assert.match(whoHtml({ source: null, accountId: null, id: null }), /link Codex/);
+  assert.match(whoHtml({ source: null, accountId: null, id: null }), /data-chat="connect"/);
+});
+
+test('plans and domains named in an answer become at most three record chips, the longer name winning', () => {
+  S.db.subscriptions.push({ id: 'sub_a', name: 'ChatGPT Pro', status: 'active', providerId: 'prov_openai' }, { id: 'sub_b', name: 'ChatGPT', status: 'active', providerId: 'prov_openai' }, { id: 'sub_c', name: 'Old', status: 'canceled', providerId: 'prov_openai' });
+  S.db.domains.push({ id: 'dom_a', name: 'example.com' }, { id: 'dom_b', name: 'other.net' }, { id: 'dom_c', name: 'third.org' });
+  const ids = text => recordsIn(text).map(x => x.rec.id);
+  assert.deepEqual(ids('Cancel ChatGPT Pro; example.com renews soon.'), ['sub_a', 'dom_a']);
+  assert.deepEqual(ids('example.com, other.net, third.org and ChatGPT'), ['dom_a', 'dom_b', 'dom_c']);
+  assert.deepEqual(ids('nothing here'), []);
+});
+
+test('the note says what the AI reads, and that nothing goes when data is off', () => {
+  const c = { accountId: 'acct_1', noData: false, preview: false };
+  assert.match(noteHtml(c), /reads your plans/);
+  assert.match(noteHtml(c), /data-chat="see"/);
+  c.noData = true;
+  assert.match(noteHtml(c), /goes alone/);
+  assert.doesNotMatch(noteHtml(c), /data-chat="see"/);
 });
 
 test('Chat is offered only on an account with an active Codex link, and says why not elsewhere', () => {

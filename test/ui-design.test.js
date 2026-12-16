@@ -33,10 +33,10 @@ function page(used, age, reset = 48) {
   return { ai: vAI(), today: railBlocks().find(b => b.id === 'aiquota')?.html || '' };
 }
 
-test('a current reading offers Chat; a low one is amber', () => {
+test('a current reading is green, a low one amber; no row has its own Chat button (one chat for the app)', () => {
   for (const [used, tone] of [[30, 'green'], [85, 'amber']]) {
     const p = page(used, 1);
-    for (const html of [p.ai, p.today]) { assert.match(html, /data-act="chat"/); assert.ok(html.includes('class="bar ' + tone + '"')); }
+    for (const html of [p.ai, p.today]) { assert.doesNotMatch(html, /data-act="chat"/); assert.ok(html.includes('class="bar ' + tone + '"')); }
   }
 });
 test('an old reading is never green and offers a refresh instead of Chat, on both pages', () => {

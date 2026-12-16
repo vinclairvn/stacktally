@@ -106,10 +106,10 @@ export function chatMessage(code) {
   const own = 'chat.error.' + code, shared = 'ai.error.' + code;
   return tr(has(own) ? own : has(shared) ? shared : 'chat.error.unavailable', { tool: 'Codex' });
 }
-// The one thing to do with an account now: chat with it, or get its number up to date. Nothing when neither is possible.
+// The one thing to do with an account now: get its number up to date. Nothing when neither is possible.
 export function accountActs(r, skip) {
   const k = kind(r), source = chatSource(r.a.id) || S.usage?.sources.find(s => s.accountId === r.a.id && s.on && s.code !== 'unlinked');
-  if (k === 'ready' || k === 'low') return chatSource(r.a.id) && !chatBlocked(r) ? '<button class="btn sm quiet" data-act="chat" data-v="' + h(r.a.id) + '">' + h(tr('chat.open')) + '</button>' : '';
+  if (k === 'ready' || k === 'low') return ''; // chat is one for the whole app, opened from the corner button
   if (k === 'limit') return '';
   return source ? '<button class="btn sm quiet" data-act="usage-refresh" data-source="' + h(source.id) + '"' + (S.usageBusy ? ' disabled' : '') + '>' + h(tr('ai.refresh_one')) + '</button>' :
     skip === 'new-obs' ? '' : '<button class="btn sm quiet" data-act="new-obs" data-v="' + h(r.a.id) + '">' + h(tr('ai.enter')) + '</button>';

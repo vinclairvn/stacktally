@@ -1,4 +1,5 @@
 import { arrangeDrawer } from './arrange.js';
+import { chatFab } from './chat.js';
 import { csvModal, openCsv } from './csvimport.js';
 import { drawer } from './drawer.js';
 import { editor } from './editor.js';
@@ -26,7 +27,7 @@ export function render() {
   if (!S.db) { $app.innerHTML = '<div class="content">' + welcome() + '</div>'; document.title = 'stacktally'; return; }
   var cs = document.querySelector('.chart-scroll'), csLeft = cs ? cs.scrollLeft : null;
   ensureWizard(); S._todo = null; S.tbls = {};
-  $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + arrangeDrawer() + editor() + csvModal() + (S.view === 'settings' ? '' : importPreviewHtml()) + wizard();
+  $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + arrangeDrawer() + editor() + csvModal() + (S.view === 'settings' ? '' : importPreviewHtml()) + wizard() + chatFab();
   if (keepId) { var q = document.getElementById(keepId); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
   var tab = tabState(); updateMeta(S.view, tab.n, tab.red);
   // a scrollable chart opens at its right end (the current month and the forecast); a re-render keeps where the reader scrolled it
