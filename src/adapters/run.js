@@ -64,7 +64,8 @@ export async function startProgram(tool, args, { home, configDir, passthrough, s
   if (!path.isAbsolute(tool.file)) return { ok: false, code: 'unavailable' };
   let cwd;
   try {
-    if (!passthrough) cwd = await mkdtemp(path.join(tmpdir(), 'stacktally-run-'));
+    // macOS reaches its temp folder through a link. Use the real path, the one the program itself sees.
+    if (!passthrough) cwd = await mkdtemp(path.join(realpathSync(tmpdir()), 'stacktally-run-'));
     if (signal?.aborted) throw new Error();
     const options = passthrough ? { windowsHide: true } : { cwd, env: environment(home, configDir), windowsHide: true };
     const child = spawn(tool.file, [...tool.args, ...args], {
