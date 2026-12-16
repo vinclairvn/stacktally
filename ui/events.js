@@ -1,4 +1,5 @@
 import { arrangeAct } from './arrange.js';
+import { openChat } from './chat.js';
 import { usageAction } from './connections.js';
 import { runMenu } from './shell.js';
 import { csvAct, csvField } from './csvimport.js';
@@ -43,6 +44,7 @@ $app.addEventListener('click', function (e) {
   if (a.dataset.open && !a.dataset.act) { e.preventDefault(); var p = a.dataset.open.split(':'); S.drawer = { c: p[0], id: p.slice(1).join(':') }; S.q = ''; render(); return; }
   var act = a.dataset.act, v = a.dataset.v;
   if (act === 'run-menu') { runMenu(a); return; }
+  if (act === 'chat') { openChat(a, v); return; }
   if (act?.startsWith('usage-')) { usageAction(act, a); return; }
   if (act === 'ext') { e.stopPropagation(); return; }
   if (act === 'copy') { e.preventDefault(); e.stopPropagation(); copyText(v); return; }

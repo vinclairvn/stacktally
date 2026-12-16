@@ -9,6 +9,7 @@ import { ensureWorkspace, workspaceRoot, pidAlive, langOf, readText, readDb, app
 import { translator } from '../i18n/cli.js';
 import { reminderService } from './reminders.js';
 import { usageService } from './usage.js';
+import { chatService } from './chat.js';
 import { core } from '../core/index.js';
 import { findLogo, listLogos, validateSvg } from './logos.js';
 import { protectEntry, readPrivateFile, removePrivateFile, writePrivateFile } from './private-fs.js';
@@ -141,6 +142,7 @@ export function createServer(dir, opts = {}) {
   let published = false;
   const reminders = reminderService(dir, VERSION, opts.reminders);
   const usage = usageService(dir, opts.usage);
+  const chat = chatService(dir, usage, opts.chat);
   let port = null;
   const okHost = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;
 
@@ -304,6 +306,21 @@ export function createServer(dir, opts = {}) {
             return send(res, status, { code, error: t('usageError', { code }) });
           }
         }
+        const chatRoute = /^\/api\/chat\/(open|send|stream|stop|close|share)$/.exec(p);
+        if (chatRoute && req.method === 'POST') {
+          if (control) return send(res, 403, { error: t('srvSession') }); // a conversation belongs to a browser tab, never to the CLI credential
+          if (!/^application\/json\b/.test(req.headers['content-type'] || '')) return send(res, 415, { error: t('srvNeedJson') });
+          let body;
+          try { body = JSON.parse(await readBody(req, t, 256 * 1024)); }
+          catch (e) { return send(res, e.code === 'too_big' ? 413 : 400, { error: t('srvBadJson') }); }
+          try {
+            if (chatRoute[1] === 'stream') return chat.stream(body ?? {}, res);
+            return send(res, 200, await chat.request(chatRoute[1], body));
+          } catch (e) {
+            const code = e instanceof StoreError ? e.code : 'invalid';
+            return send(res, code === 'chat_gone' ? 404 : ['busy', 'share_changed', 'link_changed', 'identity_changed'].includes(code) ? 409 : 422, { code });
+          }
+        }
         if (p === '/api/shutdown' && req.method === 'POST') {
           if (!control) {
             let body;
@@ -372,7 +389,7 @@ export function createServer(dir, opts = {}) {
   // Abort children before waiting for HTTP requests that are awaiting them.
   const close = server.close.bind(server);
   server.close = callback => {
-    const stopped = usage.close();
+    const stopped = Promise.all([chat.close(), usage.close()]);
     return close(callback && (error => stopped.then(() => callback(error))));
   };
   server.on('close', () => {
