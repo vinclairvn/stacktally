@@ -162,31 +162,20 @@ h3{font-size:var(--fs);font-weight:900;margin:0}
 .ib:hover{color:var(--text);border-color:var(--navy);background:var(--hover)}
 .ib .ic{width:15px;height:15px}
 .acts{display:inline-flex;gap:4px;align-items:center}
-.cl .top-row{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
-.cl .foot{display:flex;align-items:center;gap:6px;margin-top:auto;padding-top:4px}
-.cl .foot small{margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cl .who{display:flex;align-items:center;gap:8px;min-width:0}
-.cl .who .em{min-width:0}
 .copyable{display:inline-flex;align-items:center;gap:6px;max-width:100%}
 .copyable>span,.copyable>a{display:block;min-width:0;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* hero: Claude cards */
 .headline{font-size:var(--fs-h3);font-weight:900;margin:0 0 12px;display:flex;align-items:baseline;gap:12px;white-space:nowrap;min-width:0}
 .headline small{font-size:var(--fs-sm);color:var(--muted);font-weight:700;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .cl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(188px,1fr));gap:12px}
-.cl{border:var(--outline);border-radius:var(--r);background:var(--card);padding:12px 14px 16px;box-shadow:inset 0 -6px 0 var(--lip-c,var(--grey-lip));cursor:pointer;display:flex;flex-direction:column;gap:7px;min-width:0}
-.cl:hover{background:var(--hover)}
 .cl[data-st=ready]{--lip-c:var(--green-lip)}
 .cl[data-st=low],.cl[data-st=limited]{--lip-c:var(--amber)}
 .cl[data-st=limited]{--lip-c:#E5484D}
-.cl .em{font-weight:900;font-size:var(--fs-sm);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar{height:8px;border-radius:99px;background:var(--well);overflow:hidden}
 .bar i{display:block;height:100%;border-radius:99px;background:var(--teal)}
 .bar.amber i{background:var(--amber)}.bar.red i{background:#E5484D}.bar.green i{background:var(--green-lip)}
-.cl .pct{display:flex;justify-content:space-between;font-size:var(--fs-sm);color:var(--muted);font-weight:800}
 .cd{font-size:var(--fs);font-weight:900}
 .cd.soon{color:var(--amber-ink)}
-.cl .reset{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
-.cl .reset small{color:var(--muted);font-weight:700;font-size:var(--fs-sm)}
 /* KPI */
 /* panels & tables */
 .cols{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr);gap:22px;margin-top:22px;align-items:start}
@@ -293,10 +282,6 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:var(--fs-sm);backgrou
 .how{margin:-6px 0 10px;color:var(--muted);font-weight:700}
 .budget.slim{margin-top:12px}
 /* Claude cards */
-.cl .chip.use{margin-left:auto;background:var(--amber);color:#14213D}
-.cl .plan{display:block;color:var(--muted);font-weight:800;font-size:var(--fs-sm)}
-.cl .reset{flex-direction:column;align-items:flex-start;gap:0}
-.cl .reset .cd{font-size:var(--fs-h2);font-weight:900;line-height:1.15}
 
 .acc-chip{margin:2px;gap:6px;padding-left:4px}
 /* Cần anh làm */
@@ -488,12 +473,6 @@ body,.main,.top{background:var(--page)}
 .blk .ok-line{margin:0}
 /* domain month cards */
 /* domains by month: one list in two columns, a caption for each month; a month never becomes a card of its own */
-.months{columns:2;column-gap:48px;column-rule:1px solid var(--groove);padding:0 18px 20px}
-.mc{break-inside:avoid;padding-bottom:var(--gap-3)}
-.mc>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;min-height:var(--h-row-s);font-weight:900;border-bottom:1.5px solid var(--line-2)}
-@media (max-width:1100px){.months{columns:1}}
-.mc>summary::-webkit-details-marker{display:none}
-.mc>summary .cnt{margin-left:auto}
 /* ledger */
 .blk .cwrap{border:0;padding:0;margin:0;display:block;background:transparent}
 .ms .big{font-size:var(--fs-h2);font-weight:900;line-height:1.1}
@@ -570,7 +549,6 @@ code{white-space:nowrap}
 [data-theme=dark] .chart .fut .b{fill:#1E4A52}
 /* layout fixes, part 2 */
 .g3{align-items:start}.g3.stretch{align-items:stretch}
-.fill{display:flex;flex-direction:column}.fill>.cl{flex:1 1 auto} /* a card inside a column wrapper (AI accounts): fills the row height; its icon row sits at the bottom (.foot margin-top:auto) */
 .g3.stretch>.ab{align-self:stretch} /* arrange mode: the dashed wrapper takes the row height too */
 .t td.first{min-width:200px}.t td.first .nm{max-width:240px}
 .t td.cap .copyable>span{max-width:160px}
@@ -1629,3 +1607,42 @@ button.cal-d{cursor:pointer}button.cal-d:hover{background:var(--hover)}
 .g3 .blk .sh:has(+p){margin-bottom:10px}.sh+.ai-tool{border-top:0;margin-top:6px}
 .ai-card[data-st=old] .bar i{background:var(--grey-lip)}.ai-card[data-st=old] .ai-left b{color:var(--muted)}
 @media (max-width:560px){.wz-st>.ic{display:none}}
+/* Sidebar: a thin line between the totals, the pages of the groups, and the rest */
+.nav-line{flex:none;height:1px;margin:8px 10px;background:rgba(255,255,255,.16)}
+/* Spending: the fixed cost of a month beside the groups it is made of */
+.fx{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:var(--gap-4);align-items:center}
+.fx-t h2{font-size:var(--fs);font-weight:800;color:var(--text-2);margin:0}
+.fx-t p{max-width:38ch;margin:2px 0 0;font-size:var(--fs-sm);font-weight:700;color:var(--muted)}
+.fx-v{font-size:var(--fs-big);font-weight:900;line-height:1.15;letter-spacing:-.02em;white-space:nowrap}
+.fx-l{border-left:1px solid var(--groove);box-shadow:inset 1px 0 0 var(--groove-hi);padding-left:var(--gap-4);min-width:0}
+.fx-r{display:grid;grid-template-columns:auto minmax(120px,1.2fr) minmax(60px,1fr) auto auto;gap:12px;align-items:center;min-height:58px;color:inherit;text-decoration:none;border-bottom:1px solid var(--line)}
+.fx-r:last-child{border-bottom:0}
+.fx-r:hover{background:var(--hover)}
+.fx-r .gtile{width:36px;height:36px;border-radius:9px}.fx-r .gtile .ic{width:20px;height:20px}
+.fx-n{min-width:0}.fx-n b,.fx-n small{display:block}
+.fx-n small{color:var(--muted);font-weight:700;font-size:var(--fs-sm)}
+.fx-b{height:10px;border-radius:99px;background:var(--well);overflow:hidden}.fx-b i{display:block;height:100%;border-radius:99px;background:var(--gx)}
+.fx-r .num{font-weight:900;text-align:right}
+.fx-go{font-style:normal;color:var(--teal);font-weight:900}
+/* Domains & Hosting: the total of a year and its two parts; rows with the price of a year in one column */
+.yt{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:var(--gap-4);align-items:center}
+.yt-p{display:flex;gap:12px;align-items:center;min-width:0;border-left:1px solid var(--groove);box-shadow:inset 1px 0 0 var(--groove-hi);padding-left:var(--gap-4)}
+.yt-p .kic{flex:none;width:var(--logo);height:var(--logo);border-radius:calc(var(--logo) * .25);display:grid;place-items:center;background:var(--g-domains-soft);color:var(--g-domains-ink)}
+.yt-p small{display:block;font-size:var(--fs-sm);font-weight:700;color:var(--muted)}
+.yt-p b{font-size:var(--fs-h2);font-weight:900;line-height:1.2;white-space:nowrap}
+.yr{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,auto) 128px;gap:12px;align-items:center;min-height:56px;padding:6px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.yr:last-child{border-bottom:0}
+.yr:hover{background:var(--hover)}
+.yr .logo,.yr .tile{--ts:var(--logo)}
+.yr .tw{min-width:0}.yr .tw b{display:block;overflow-wrap:anywhere}
+.yr small{display:block;font-size:var(--fs-sm);font-weight:700;color:var(--muted)}
+.yr .warn-l{color:var(--red)}
+.yr-m{text-align:right}.yr-m b{font-weight:900;white-space:nowrap}
+.yr.dim{opacity:.55}
+.blk.flat .yrs{padding:0 18px 14px}
+.dr-q{margin-top:8px;gap:8px;flex-wrap:wrap;align-items:center}
+.dr-note{text-wrap:pretty;margin:8px 0 0;font-size:var(--fs-sm);font-weight:700;color:var(--muted)}
+@media (max-width:1100px){.fx{grid-template-columns:minmax(0,1fr)}.fx-l{border-left:0;box-shadow:none;padding-left:0;border-top:1px solid var(--groove)}.yt{grid-template-columns:repeat(2,minmax(0,1fr))}.yt .fx-t{grid-column:1/-1}.yt-p:nth-child(2){border-left:0;box-shadow:none;padding-left:0}}
+@media (max-width:760px){.nav-line{flex:1 0 100%;margin:2px 0}.fx-r{grid-template-columns:auto minmax(0,1fr) auto;row-gap:2px;padding:8px 0}.fx-b{grid-column:1/-1;order:5;height:6px}.fx-go{display:none}.yr{grid-template-columns:auto minmax(0,1fr) auto;row-gap:4px;padding:10px 0}.yr-c{grid-column:1/-1;grid-row:2}.yr-m{grid-column:3;grid-row:1}}
+@media (max-width:560px){.yt{grid-template-columns:minmax(0,1fr);gap:12px}.yt-p{border-left:0;box-shadow:none;padding-left:0}}
+@media (max-width:560px){.lr .r:has([data-act=match]){flex:0 0 56%;min-width:0}.lr .r [data-act=match]{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}

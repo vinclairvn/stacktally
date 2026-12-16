@@ -3,10 +3,12 @@ import { CAT_CLS, spendChart, topProviders } from '../lib/chart.js';
 import { pmChip } from '../lib/chips.js';
 import { blk, h, ic, lrow, okLine, pageHead, sectionHead } from '../lib/dom.js';
 import { groupSlices, spendDonut } from '../lib/donut.js';
+import { hintRow } from '../lib/hints.js';
+import { groupHref, groupName, groupOn, groupTile, groupTone } from '../lib/tracking.js';
 import { approx, fmtD, fmtDate, fmtMoney, fmtRep, fmtShort, monthText, now, partialNote, reportCurrency } from '../lib/format.js';
 import { t as tr, tn } from '../lib/i18n.js';
 import { pmLogo, provTile } from '../lib/logos.js';
-import { get, label, planTitle, repCell, totalText, whyText } from '../lib/records.js';
+import { bareHosts, get, hostPlans, label, liveDomains, planTitle, repCell, totalText, whyText } from '../lib/records.js';
 import { bulkSelect, tbl, toolbar } from '../lib/table.js';
 import { L, S, lfState } from '../state.js';
 
@@ -27,6 +29,47 @@ if (typeof document !== 'undefined') document.addEventListener('click', function
   }
 });
 
+// Amounts rounded for display that still add up to the rounded total: the leftover cent goes to the part that was rounded the furthest.
+export function roundedParts(parts, total) {
+  var k = Math.pow(10, core.currencyDigits(reportCurrency())), r = parts.map(function (v) { return Math.round(v * k); });
+  var left = Math.round(total * k) - r.reduce(function (a, b) { return a + b; }, 0), step = left < 0 ? -1 : 1;
+  parts.map(function (v, i) { return { i: i, off: (v * k - r[i]) * step }; }).sort(function (a, b) { return b.off - a.off; }).slice(0, Math.abs(left)).forEach(function (x) { r[x.i] += step; });
+  return r.map(function (v) { return v / k; });
+}
+// The fixed cost of a month, the largest figure of the page, and the groups it is made of: each row opens the page that lists that group.
+function fixedBlock() {
+  var items = core.recurringItems(S.db), rec = core.recurring(S.db), by = {}, total = 0;
+  items.forEach(function (x) { var g = by[x.group] || (by[x.group] = { id: x.group, n: 0, monthly: 0 }); g.n++; g.monthly += x.monthly; total += x.monthly; });
+  var count = function (g) { var n = hostPlans().length + bareHosts().length; return g.id === 'domains' ? [n ? tn('dom.n_hosts', n) : '', tn('tb.u.domain', liveDomains().length)].filter(Boolean).join(', ') : tn('tb.u.plan', g.n); };
+  var groups = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.monthly - a.monthly; }), shown = roundedParts(groups.map(function (g) { return g.monthly; }), rec.monthly);
+  var rows = groups.map(function (g, i) {
+    return '<a class="fx-r g-' + groupTone(g.id) + '" href="' + h(groupHref(g.id)) + '">' + groupTile(g.id) + '<span class="fx-n"><b>' + h(g.id === 'ai' ? tr('nav.ai') : groupName(g.id)) + '</b><small>' + h(count(g) + (groupOn(g.id) ? '' : ' \u00b7 ' + tr('led.fx_hidden'))) +
+      '</small></span><span class="fx-b" aria-hidden="true"><i style="width:' + (total ? 100 * g.monthly / total : 0).toFixed(1) + '%"></i></span><b class="num">' + h(fmtRep(shown[i])) + '</b><i class="fx-go" aria-hidden="true">\u2192</i></a>';
+  }).join('');
+  var noFx = items.filter(function (x) { return x.missingFx; }).length, noPrice = items.filter(function (x) { return x.unknown && !x.missingFx; }).length;
+  var notes = [noPrice ? '<p>' + h(tn('led.fx_noprice', noPrice)) + '</p>' : '', noFx ? '<p><a href="#/settings">' + h(tn('led.fx_norate', noFx)) + '</a></p>' : ''].join('');
+  return blk(3, '<div class="fx"><div class="fx-t"><h2>' + h(tr('led.fx_month')) + '</h2><div class="fx-v num">' + h((rec.estimated ? '\u2248 ' : '') + fmtRep(rec.monthly)) + '</div><p>' + h(tr('led.fx_year', { v: fmtRep(rec.annual) })) + '</p>' + notes + '</div><div class="fx-l">' +
+    (rows || '<p class="muted">' + h(tr('led.fx_none')) + '</p>') + '</div></div>', 'hero fx-blk');
+}
+// The same monthly total, split by the card that pays it.
+function cardsBlock() {
+  var per = {};
+  core.recurringItems(S.db).forEach(function (x) { if (x.monthly) per[x.paymentMethodId || ''] = (per[x.paymentMethodId || ''] || 0) + x.monthly; });
+  var t = now(), next = {};
+  core.renewals(S.db, t, t + 30 * core.DAY).forEach(function (e) { var id = (e.sub || e.domain).paymentMethodId || ''; if (e.kind !== 'cancels') next[id] = (next[id] || 0) + (e.amount || 0); });
+  var ids = Object.keys(per).sort(function (a, b) { return !a - !b || per[b] - per[a]; });
+  var shown = roundedParts(ids.map(function (id) { return per[id]; }), core.recurring(S.db).monthly);
+  return sectionHead('cards', tr('led.fx_cards'), null, '', null, null, 'acct') + (ids.map(function (id, i) {
+    var p = get('paymentMethods', id);
+    return lrow('<span class="logo">' + (p ? pmLogo(p) : ic('help')) + '</span>', h(p ? p.label : tr('led.fx_nocard')), next[id] ? h(tr('led.next30', { v: fmtRep(next[id]) })) : '', '<b class="num">' + h(fmtRep(shown[i])) + '</b><small>' + h(tr('today.per_month')) + '</small>', p ? 'paymentMethods:' + p.id : '');
+  }).join('') || '<p class="muted">' + h(tr('led.fx_none')) + '</p>');
+}
+function savingsBlock() {
+  var hints = core.savingsHints(S.db), hs = S.hintsAll ? hints : hints.filter(function (x) { return x.kind !== 'no_website'; }).slice(0, 4), nNoWeb = hints.filter(function (x) { return x.kind === 'no_website'; }).length;
+  return sectionHead('trend', tr('today.savings'), hs.length || null, hs.length ? 'amber' : '', '', null, 'save') + (hs.length ? hs.map(hintRow).join('') : okLine(tr('today.no_savings'))) +
+    (nNoWeb ? '<button class="linkbtn" data-act="hintsall">' + (S.hintsAll ? tr('today.collapse') : tn('subs.more_domains', nNoWeb)) + '</button>' : '');
+}
+// ---------- Spending: row 1 = the fixed cost of a month by group; row 2 = paid month by month (2) + which card pays (1); then providers, groups paid, savings, import ----------
 export function vLedger() {
   var f = lfState(), t = now(), p = core.vn(t), from12 = p.m === 12 ? core.monthRange(p.y, 1).from : core.monthRange(p.y - 1, p.m + 1).from, to = core.monthRange(p.y, p.m).to;
   var mp = core.matchPrep(S.db), all = core.ledger(S.db, null, null), ymOf = function (r) { return core.isoVN(r.at).slice(0, 7); };
@@ -55,9 +98,12 @@ export function vLedger() {
       (100 * provider.amount / providers[0].amount) + '%"></span></div></li>';
   }).join('') + '</ol>' : '<p class="muted">' + tr('spend.no_providers') + '</p>';
   var B = [
+    { id: 'fixed', w: 3, html: fixedBlock() },
     { id: 'chart', w: 2, stretch: true, html: blk(2, sc.head + (sc.open ? sc.stat + sc.main : ''), 'hero') },
-    { id: 'bygroup', w: 1, html: blk(1, byGroup) },
-    { id: 'topprov', w: 2, stretch: true, html: blk(2, top) }
+    { id: 'bycard', w: 1, html: blk(1, cardsBlock()) },
+    { id: 'bygroup', w: 1, stack: true, html: blk(1, byGroup) },
+    { id: 'topprov', w: 2, html: blk(2, top) },
+    { id: 'savings', w: 1, html: blk(1, savingsBlock()) }
   ];
   var unm = S.db.transactions.filter(function (x) { return ['unmatched', 'possible', 'amount_mismatch', 'duplicate_suspected', 'disputed'].indexOf(x.recon) >= 0; }).sort(function (a, b) { return core.parseT(b.postedAt || b.txnAt) - core.parseT(a.postedAt || a.txnAt); });
   var um = sectionHead('txns', L.recon.unmatched, unm.length || null, unm.length ? 'amber' : 'green', unm.length ? '<button class="linkbtn" data-act="lf" data-k="unm" data-v="1">' + tr(f.unm ? 'led.show_all' : 'led.show_unmatched') + '</button>' : '', null, 'money') +
@@ -71,13 +117,7 @@ export function vLedger() {
     var m = x.money || { amount: x.amount, currency: reportCurrency() };
     return lrow('<span class="tile" style="background:var(--well);color:var(--muted)">' + ic('refresh') + '</span>', h(x.merchant), h(tn('watch.sus_sub', x.n, { cycle: tr('watch.cycle.' + x.cycle), date: fmtDate(x.last) })), h(fmtMoney(m)) + '<small><button class="btn sm" data-act="suspect-add" data-v="' + h(x.key) + '">' + tr('watch.sus_add') + '</button> <button class="btn sm ghost" data-act="notsub" data-v="' + h(x.key) + '">' + tr('watch.sus_no') + '</button></small>');
   }).join('') + (sus.length > 3 ? '<p class="muted" style="margin:10px 0 0;font-weight:700">' + tn('watch.sus_more', sus.length - 3) + '</p>' : '');
-  var cardsRail = S.db.paymentMethods.map(function (pm) {
-    var per = core.statementPeriod(pm, t), n = S.db.transactions.filter(function (x) { return x.paymentMethodId === pm.id && x.recon !== 'matched'; }).length;
-    var up30 = core.renewals(S.db, t, t + 30 * core.DAY).filter(function (e) { return (e.sub ? e.sub.paymentMethodId : e.domain.paymentMethodId) === pm.id && e.kind !== 'cancels'; }).reduce(function (s, e) { return s + (e.amount || 0); }, 0);
-    return '<button class="fi card' + (f.pm === pm.id ? ' on' : '') + '" data-act="lf" data-k="pm" data-v="' + h(pm.id) + '"><span class="logo">' + pmLogo(pm) + '</span><span>' + h(pm.label) + '</span><b class="num">' + fmtShort(sumOf(inM.filter(function (r) { return r.paymentMethodId === pm.id && keep(r, 'pm'); }))) + '</b><small>' + (per ? tr('led.period', { from: fmtDate(per.from, false), to: fmtDate(per.to - 60000, false) }) : tr('led.no_close')) + ' · ' + tr('led.next30', { v: fmtShort(up30) }) + (n ? ' · ' + tr('led.n_unmatched', { n: n }) : '') + '</small></button>';
-  }).join('');
-  B.push({ id: 'bycard', w: 1, html: blk(1, sectionHead('cards', tr('led.by_card'), null, '', null, null, 'acct') + '<div class="rail">' + cardsRail + '</div>') },
-    { id: 'unmatched', w: 3, html: blk(3, um, unm.length || sus.length ? 'amber' : '') });
+  B.push({ id: 'unmatched', w: 3, html: blk(3, um, unm.length || sus.length ? 'amber' : '') });
   // The ledger table and its filters.
   var opt = function (k, ph, list) { return '<select class="lsel" data-lsel="' + k + '" aria-label="' + h(ph) + '"><option value="">' + h(ph) + '</option>' + list.map(function (o) { return '<option value="' + h(o[0]) + '"' + (f[k] === o[0] ? ' selected' : '') + '>' + h(o[1]) + '</option>'; }).join('') + '</select>'; };
   var uniq = function (getK) { var m = {}; all.forEach(function (r) { var k = getK(r); if (k) m[k] = 1; }); return Object.keys(m); };

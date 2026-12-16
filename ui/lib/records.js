@@ -123,3 +123,7 @@ export function inQueue() { var m = {}; core.verificationQueue(S.db, now()).forE
 export function budgetName(b) { return b.scope === 'category' ? (L.cat[b.key] || b.key) : b.scope === 'project' ? label('projects', get('projects', b.key)) : (L.scope[b.key] || b.key); }
 // A schedule event's price as an entry for core.convertColumn: a price that changes every month is a typical amount, so it carries the estimate mark.
 export function moneyOf(e) { return e.money && e.varies ? Object.assign({}, e.money, { estimated: true }) : e.money || null; }
+// Every hosting the person has: its plans, then the places recorded without a plan (no price, no date yet).
+export function hostPlans(all) { return S.db.subscriptions.filter(s => s.category === 'hosting' && core.groupOfPlan(s) === 'domains' && (all || !['canceled', 'expired'].includes(s.status))); }
+export function bareHosts() { return S.db.hostings.filter(x => !get('subscriptions', x.subscriptionId)); }
+export function liveDomains() { return S.db.domains.filter(d => !['closed', 'expired'].includes(d.status)); }

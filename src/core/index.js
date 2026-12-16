@@ -1360,17 +1360,36 @@ var core = (function () {
     if (!money || !months) return { amount: 0, estimated: false, unknown: !noCost && !(money && money.amount === 0) };
     var v = convert(db, money, null, cur); return { amount: v.amount == null ? 0 : v.amount / months, estimated: v.estimated || s.priceVaries === true, missingFx: v.missingFx, unknown: v.amount == null };
   }
-  function recurring(db) {
-    var m = 0, est = false, unknown = 0, cur = reportCurrencyOf(db);
-    db.subscriptions.forEach(function (s) { if (['active', 'trial'].indexOf(s.status) < 0) return; var v = monthlyCost(db, s, cur); m += v.amount; est = est || v.estimated; if (v.unknown) unknown++; });
-    var ix = index(db);
+  // Every fixed cost in force, one entry each: a live plan, or a domain that renews by itself at its own price.
+  // { c, rec, group, monthly (report currency, not rounded), estimated, unknown, missingFx, paymentMethodId }. recurring() is their sum, so the parts shown on a page always add up to it.
+  // A registrar's shared plan has no price of its own: its domains carry the cost, so it is left out instead of counted as "no price".
+  function recurringItems(db) {
+    var cur = reportCurrencyOf(db), ix = index(db), out = [], carries = {};
+    db.domains.forEach(function (d) { if (d.subscriptionId && !billedByPlan(ix, d)) carries[d.subscriptionId] = 1; });
+    var add = function (c, rec, group, v, monthly) { out.push({ c: c, rec: rec, group: group, monthly: monthly || 0, estimated: !!v.estimated, unknown: !!v.unknown, missingFx: !!v.missingFx, paymentMethodId: rec.paymentMethodId || null }); };
+    db.subscriptions.forEach(function (s) {
+      if (['active', 'trial'].indexOf(s.status) < 0) return;
+      var v = monthlyCost(db, s, cur); if (carries[s.id]) return;
+      add('subscriptions', s, groupOfPlan(s), v, v.amount);
+    });
     db.domains.forEach(function (d) {
       if (d.status !== 'active' || d.autoRenew === false || billedByPlan(ix, d)) return;
       var v = d.renewalPrice ? convert(db, d.renewalPrice, null, cur) : { amount: null };
-      if (v.amount == null) { unknown++; return; }
-      m += v.amount / 12; est = est || v.estimated;
+      add('domains', d, 'domains', { estimated: v.estimated, unknown: v.amount == null, missingFx: v.missingFx }, v.amount == null ? 0 : v.amount / 12);
     });
+    return out;
+  }
+  function recurring(db) {
+    var m = 0, est = false, unknown = 0, cur = reportCurrencyOf(db);
+    recurringItems(db).forEach(function (x) { m += x.monthly; if (x.unknown) unknown++; else est = est || x.estimated; });
     return { monthly: roundTo(m, cur), annual: roundTo(m * 12, cur), currency: cur, estimated: est, unknown: unknown };
+  }
+  // What a domain costs in a year: { amount, estimated, unknown, missingFx } in the report currency, money = the price as recorded, from its own plan when that plan is the bill.
+  function domainYear(db, d, ix) {
+    ix = ix || index(db); var cur = reportCurrencyOf(db);
+    if (billedByPlan(ix, d)) { var s = ix.subscriptions[d.subscriptionId], v = monthlyCost(db, s, cur); return { amount: v.unknown ? null : v.amount * 12 / db.domains.filter(function (x) { return x.subscriptionId === s.id; }).length, estimated: !!v.estimated, unknown: !!v.unknown, missingFx: !!v.missingFx, money: s.expectedRenewal || s.price, plan: s }; }
+    if (!d.renewalPrice) return { amount: null, estimated: false, unknown: true, missingFx: false, money: null, plan: null };
+    var r = convert(db, d.renewalPrice, null, cur); return { amount: r.amount, estimated: !!r.estimated, unknown: r.amount == null, missingFx: !!r.missingFx, money: d.renewalPrice, plan: null };
   }
   // Every charge and domain auto-renewal that falls inside [fromMs, toMs), repeats included, for a window that may lie in the future.
   // Overdue plans are not rolled forward (same rule as renewals()). nowMs defaults to the clock.
@@ -2577,7 +2596,7 @@ var core = (function () {
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageHistory: usageHistory, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
     accountName, aiPlan, planWho, planTitle, aiSpend, aiSpendText, chatContext, currentMonth,
-    statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
+    statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, recurringItems: recurringItems, domainYear: domainYear, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, canUndo: canUndo, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
     detectImportFormat: detectImportFormat, wallosToOps: wallosToOps, wallosBatches: wallosBatches, mergeOps: mergeOps,
     ledger: ledger, spendByMonth: spendByMonth, toCSV: toCSV, exportCols: exportCols, toICS: toICS, calendarUid: calendarUid, ERROR_CODES: ERROR_CODES, TRACK_GROUPS: TRACK_GROUPS, CATEGORY_GROUP: CATEGORY_GROUP, trackingOf: trackingOf, groupOn: groupOn, groupOfPlan: groupOfPlan, groupsWithData: groupsWithData, renewalDecisions: renewalDecisions, priceHistory: priceHistory, priceRises: priceRises, priceRiseSeenOps: priceRiseSeenOps, chargedAfterCancel: chargedAfterCancel, recurringSuspects: recurringSuspects, notSubscriptionOps: notSubscriptionOps, PRICE_RISE_DAYS: PRICE_RISE_DAYS, cardRisks: cardRisks, billedByPlan: billedByPlan, dayKey: dayKey };

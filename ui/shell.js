@@ -5,21 +5,20 @@ import { t, tn } from './lib/i18n.js';
 import { provTile } from './lib/logos.js';
 import { RES_IC, counts, label } from './lib/records.js';
 import { todoGroups } from './lib/todo.js';
-import { groupIcon, groupName, groupTile, groupsOff, groupsOn } from './lib/tracking.js';
+import { groupHref, groupIcon, groupName, groupTile, groupsOff, groupsOn } from './lib/tracking.js';
 import { $app, COLL_NAME, S } from './state.js';
 
 // ---------- shell: sidebar, banners, search, first-run welcome ----------
-// The sidebar follows what the user tracks: Today, Plans, Accounts, Ledger, Projects and Settings are always there; AI and Domains only when that group is on;
-// each other group that is on (bills, insurance, memberships, loans, the user's own) opens Plans filtered to it.
-// An entry is [id, label, icon, href, on]; the label is a ready text.
+// The sidebar follows what the user tracks, in three parts with a line between them: the totals (Today, Spending); one page per group that is on, where each plan
+// lives once (AI, Domains & Hosting, Other software, then bills, insurance, ... and the user's own); accounts, projects and settings.
+// An entry is [id, label, icon, href, on]; the label is a ready text; null is a line.
 function navItems() {
-  var on = S.db ? groupsOn() : ['apps', 'ai', 'domains'], plan = S.view === 'subs' ? S.subsGroup || '' : '', own = on.filter(function (g) { return BUILTIN.indexOf(g) >= 0 || CUSTOM_ID.test(g); }), out = [['today', t('nav.today'), 'today', '#/today', S.view === 'today']];
-  if (on.indexOf('ai') >= 0) out.push(['ai', t('nav.ai'), 'ai', '#/ai', S.view === 'ai']);
-  out.push(['subs', t('nav.subs'), 'subs', '#/subs/all', S.view === 'subs' && own.indexOf(plan) < 0]);
-  own.forEach(function (g) { out.push(['g:' + g, groupName(g), groupIcon(g), '#/subs/' + g, S.view === 'subs' && plan === g]); });
-  if (on.indexOf('domains') >= 0) out.push(['domains', t('nav.domains'), 'domains', '#/domains', S.view === 'domains']);
-  [['accounts', 'nav.accounts'], ['ledger', 'nav.ledger'], ['projects', 'nav.projects'], ['settings', 'nav.settings']].forEach(function (n) { out.push([n[0], t(n[1]), n[0], '#/' + n[0], (NAV_OF[S.view] || S.view) === n[0]]); });
-  return out;
+  var on = S.db ? groupsOn() : ['apps', 'ai', 'domains'], plan = S.view === 'subs' ? S.subsGroup || 'apps' : '', first = ['ai', 'domains', 'apps'];
+  var page = function (id) { return [id, t('nav.' + id), id, '#/' + id, (NAV_OF[S.view] || S.view) === id]; };
+  var groups = first.concat(on.filter(function (g) { return first.indexOf(g) < 0; })).filter(function (g) { return on.indexOf(g) >= 0; });
+  return [page('today'), page('ledger'), null].concat(groups.map(function (g) {
+    return g === 'ai' || g === 'domains' ? page(g) : ['g:' + g, groupName(g), groupIcon(g), groupHref(g), plan === g];
+  }), [null, page('accounts'), page('projects'), page('settings')]);
 }
 // "Hidden: AI · Manage" or "Hidden: 4 groups · Manage" (names in the tooltip) under the nav, left out when every group is on
 function hiddenLine() {
@@ -29,7 +28,6 @@ function hiddenLine() {
 }
 // the entries of a tracking group (AI, Domains, and each group of bills, insurance, ...) wear that group's colour as a small tile; the others keep a plain icon
 function navIcon(n) { var g = n[0] === 'ai' || n[0] === 'domains' ? n[0] : n[0].indexOf('g:') === 0 ? n[0].slice(2) : null; return g ? groupTile(g) : ic(n[2]); }
-var BUILTIN = ['bills', 'insurance', 'memberships', 'loans'], CUSTOM_ID = /^grp_[a-z0-9_-]+$/; // a group link is built only from a built-in group or a well-formed custom id
 var NAV_OF = { verify: 'today', cards: 'ledger', txns: 'ledger' };
 function tasksNow(c, groups) { return (groups || todoGroups()).reduce(function (s, g) { return s + g.items.length; }, 0) + (c.verify ? 1 : 0) + (c.unmatched ? 1 : 0); }
 // For the browser tab: how many to-dos are open, and whether one is red (a red to-do group or a red concentration risk).
@@ -95,6 +93,7 @@ export function runMenu(trigger) {
 export function shell(inner) {
   var c = S.db ? counts() : null, theme = document.documentElement.dataset.theme;
   var nav = navItems().map(function (n) {
+    if (!n) return '<i class="nav-line" aria-hidden="true"></i>';
     var nT = c && n[0] === 'today' ? tasksNow(c) : 0, b = nT ? '<span class="badge">' + nT + '</span>' : c && n[0] === 'ledger' && c.unmatched ? '<span class="badge">' + c.unmatched + '</span>' : '';
     return '<a href="' + h(n[3]) + '" title="' + h(n[1]) + '" class="' + (n[4] ? 'on' : '') + '"' + (n[4] ? ' aria-current="page"' : '') + '>' + ic(n[2]) + '<span>' + h(n[1]) + '</span>' + b + '</a>';
   }).join('');

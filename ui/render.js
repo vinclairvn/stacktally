@@ -13,7 +13,8 @@ import { vDomains } from './views/domains.js';
 import { vLedger } from './views/ledger.js';
 import { vProjects } from './views/projects.js';
 import { importPreviewHtml, vSettings } from './views/settings.js';
-import { vSubs } from './views/subs.js';
+import { plansGroup, vSubs } from './views/subs.js';
+import { groupName } from './lib/tracking.js';
 import { vToday } from './views/today.js';
 import { vVerify } from './views/verify.js';
 
@@ -29,17 +30,19 @@ export function render() {
   ensureWizard(); S._todo = null; S.tbls = {};
   $app.innerHTML = shell((VIEWS[S.view] || vToday)()) + drawer() + arrangeDrawer() + editor() + csvModal() + (S.view === 'settings' ? '' : importPreviewHtml()) + wizard() + chatFab();
   if (keepId) { var q = document.getElementById(keepId); if (q) { q.focus(); try { q.setSelectionRange(caret, caret); } catch (e) {} } }
-  var tab = tabState(); updateMeta(S.view, tab.n, tab.red);
+  var tab = tabState(); updateMeta(S.view, tab.n, tab.red, S.db && S.view === 'subs' ? groupName(plansGroup()) : '');
   // a scrollable chart opens at its right end (the current month and the forecast); a re-render keeps where the reader scrolled it
   document.querySelectorAll('[data-scroll-end]').forEach(function (e) { e.scrollLeft = csLeft != null ? csLeft : e.scrollWidth; });
   window.scrollTo(0, scrollY); var db = document.querySelector('.drawer-b'); if (db) db.scrollTop = dscroll;
   afterWizard(fid);
 }
-// #/<page> or #/<page>/<part>: for Plans the part is a group ('all' = every group); for Settings 'track' scrolls to "What you track"
+// Each plan has one page. An old address of the page that listed every plan, or of a group with a page of its own, leads where that is now.
+export function pageOf(v, part) { v = ALIAS[v] || v; return v !== 'subs' ? v : !part || part === 'all' ? 'ledger' : part === 'ai' || part === 'domains' ? part : 'subs'; }
+// #/<page> or #/<page>/<part>: for 'subs' the part is the group it lists; for Settings 'track' scrolls to "What you track"
 export function route() {
   var m = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = m[1], part = m[2];
-  if (v === 'txns') { lfState().unm = true; } if (v === 'cards') { lfState(); } v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today'; localStorage.setItem(LS.view, S.view); S.drawer = null; S.arrange = null;
-  if (S.view === 'subs' && part) S.subsGroup = part === 'all' ? '' : part;
+  if (v === 'txns') { lfState().unm = true; } if (v === 'cards') { lfState(); } v = pageOf(v, part); S.view = VIEWS[v] ? v : 'today'; localStorage.setItem(LS.view, S.view); S.drawer = null; S.arrange = null;
+  if (S.view === 'subs') S.subsGroup = part;
   if (S.view !== 'settings') { S.trk = null; S.fxForm = null; }
   render(); window.scrollTo(0, 0);
   if (S.view === 'settings' && part === 'track') { var el = document.getElementById('trk'); if (el) el.scrollIntoView(); }

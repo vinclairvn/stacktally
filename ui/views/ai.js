@@ -95,10 +95,10 @@ export function vAI() {
     (S.usageError ? '<div role="alert" class="ai-error">' + h(S.usageError) + '</div>' : '') +
     (S.usageNotice ? '<p role="status">' + h(S.usageNotice) + '</p>' : '') + questions();
   const B = pick ? [{ id: 'now', w: 3, html: answer(pick, title) }] : [];
-  const aiAll = S.db.subscriptions.filter(s => s.category === 'ai'), nCanc = aiAll.filter(s => s.status === 'canceled').length, showCanc = !!S.showCanc?.ai;
+  const aiAll = S.db.subscriptions.filter(s => core.groupOfPlan(s) === 'ai'), nCanc = aiAll.filter(s => s.status === 'canceled').length, showCanc = !!S.showCanc?.ai;
   const subs = aiAll.filter(s => s.status !== 'expired' && (showCanc || s.status !== 'canceled'));
   const toggle = nCanc ? '<button class="linkbtn" data-act="showcanc" data-v="ai">' + h(showCanc ? tr('cancel.hide') : tr('cancel.show', { n: nCanc })) + '</button>' : '';
-  const actions = '<div class="row">' + (subs.length ? '<button class="btn sm" data-act="csv" data-t="ai">' + ic('download') + h(tr('tb.csv')) + '</button>' : '') + '<button class="btn sm" data-act="new" data-c="accounts">' + ic('plus') + h(tr('ai.new')) + '</button><button class="btn sm" data-act="new" data-c="subscriptions">' + ic('plus') + h(tr('ai.add_plan')) + '</button></div>';
+  const actions = '<div class="row">' + (subs.length ? '<button class="btn sm" data-act="csv" data-t="ai">' + ic('download') + h(tr('tb.csv')) + '</button>' : '') + '<button class="btn sm" data-act="new" data-c="accounts">' + ic('plus') + h(tr('ai.new')) + '</button><button class="btn sm" data-act="new" data-c="subscriptions" data-g="ai">' + ic('plus') + h(tr('ai.add_plan')) + '</button></div>';
   const list = aiRows(rows, subs), table = accountList(list);
   B.push({ id: 'all', was: ['accounts'], w: 3, html: blk(3, sectionHead('ai', tr('ai.list'), list.length, '', toggle + actions) + (list.length > MANY || tbState('ai').q ? toolbar('ai', [], 'tb.u.plan', '', { head: true }) : '') + table, 'ai-plans') });
   if (rows.length) B.push({ id: 'spend', w: 3, html: spendBlock() });

@@ -3,7 +3,7 @@ import { countdown, now } from './lib/format.js';
 import { freshUsage } from './connections.js';
 import { updateStatus } from './shell.js';
 import { locale, t } from './lib/i18n.js';
-import { ALIAS, VIEWS, render } from './render.js';
+import { VIEWS, pageOf, render } from './render.js';
 import { LS, S, lsGet } from './state.js';
 import { reminderStatus } from './views/settings.js';
 import './events.js';
@@ -70,8 +70,8 @@ window.addEventListener('hashchange', () => { if (location.hash.startsWith('#pai
   var th = lsGet(LS.theme) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = th;
   if (!await connecting) { showUnpaired(); return; }
-  var hm = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = hm[1] || lsGet(LS.view); v = ALIAS[v] || v; S.view = VIEWS[v] ? v : 'today';
-  if (S.view === 'subs' && hm[2]) S.subsGroup = hm[2] === 'all' ? '' : hm[2]; // a Plans page opened by its address keeps its group
+  var hm = location.hash.match(/^#\/(\w+)(?:\/([\w-]+))?/) || [], v = hm[1] || lsGet(LS.view); v = pageOf(v, hm[2]); S.view = VIEWS[v] ? v : 'today';
+  if (S.view === 'subs') S.subsGroup = hm[2];
   render();
   loadFromServer().then(function () { notify(); checkUsage(); });
 })();

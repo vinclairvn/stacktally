@@ -192,7 +192,7 @@ export function calendarBlock(nowMs) {
   var month = monthTitle(md.y, md.m, true), foot = '';
   if (thisMonth || past) foot += summary(t(thisMonth ? 'cal.paid_so_far' : 'cal.paid_month', { month: month }) + (past ? ':' : ''), approx(md.paidTotal) + fmtRep(md.paidTotal.total), md.paid.length ? tn('cal.n_paid', md.paid.length) : '');
   if (!past) foot += summary(t(thisMonth ? 'cal.total_left' : 'cal.total', { month: month }), md.priced ? approx(md.total) + fmtRep(md.total.amount) : fmtRep(0), md.charges.length ? tn('cal.n_charges', md.charges.length) : '');
-  var head = sectionHead('cal', t('cal.title'), null, '', shLink('#/subs/all', t('cal.view_all')), null, 'money');
+  var head = sectionHead('cal', t('cal.title'), null, '', shLink('#/ledger', t('cal.view_all')), null, 'money');
   return { id: 'calendar', w: 2, html: blk(2, head + nav + '<div class="cal-body"><div class="cal-gw"><div class="cal-g" role="grid" aria-label="' + h(monthTitle(md.y, md.m)) + '"><div class="cal-wd" role="row">' + wds + '</div>' + rows + '</div></div><div class="cal-side' + (st.sel || empty ? '' : ' auto') + '">' + side + '</div></div><div class="cal-feet">' + foot + '</div>', 'cal') };
 }
 // The empty calendar carries the one "Add your first plan" button of an empty workspace (the Getting started list drops its own while the calendar is shown).

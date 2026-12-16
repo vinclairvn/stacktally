@@ -55,7 +55,6 @@ $app.addEventListener('click', function (e) {
   if (csvAct(act, a)) return;
   if (calAct(act, a)) { render(); focusCal(act); return; }
   if (arrangeAct(act, a)) return;
-  if (act === 'subgrp') { location.hash = '#/subs/' + v; return; }
   if (trackAct(act, a)) return;
   if (act === 'save') save();
   else if (act === 'export') exportFile();
@@ -72,7 +71,17 @@ $app.addEventListener('click', function (e) {
   else if (act === 'close') { S.drawer = null; render(); }
   else if (act === 'mclose') { S.modal = null; render(); }
   else if (act === 'edit') { S.modal = { c: S.drawer.c, id: S.drawer.id }; render(); }
-  else if (act === 'new') { S.modal = { c: a.dataset.c, preset: {} }; render(); }
+  else if (act === 'new') { // a plan added on the page of a group starts in that group, so it shows there once saved
+    const g = a.dataset.g, category = g && Object.keys(core.CATEGORY_GROUP).find(k => core.CATEGORY_GROUP[k] === g);
+    S.modal = { c: a.dataset.c, preset: category ? { category } : /^grp_/.test(g || '') ? { groupId: g } : {} }; render();
+  }
+  else if (act === 'new-host') { // hosting is a plan (price, date) and the place a website sits on; one form writes both. v: a place recorded earlier that has no plan yet
+    const x = get('hostings', v); S.modal = { c: 'subscriptions', host: v || true, preset: { category: 'hosting', status: 'active', name: x?.name || null, providerId: x?.providerId || null, accountId: x?.accountId || null, plan: x?.plan || null } }; render();
+  }
+  else if (act === 'price') { // "Add price" on a row: the form of that record, at its price
+    const [c, id] = [a.dataset.ref.split(':')[0], a.dataset.ref.split(':').slice(1).join(':')];
+    S.modal = { c, id }; render(); const box = document.querySelector('#edform [name="' + (c === 'domains' ? 'renewalPrice' : 'price') + '.amount"]'); box?.scrollIntoView({ block: 'center' }); box?.focus();
+  }
   else if (act === 'new-tpl') { // a service tapped on the empty Plans page: the form opens with what is known for sure; the price and the date come from the person's bill
     const x = findTemplate(v), name = x && (x.name || t(x.nameKey)); if (!x) return;
     const have = S.db.providers.find(p => p.name.toLowerCase() === name.toLowerCase());
@@ -144,7 +153,10 @@ $app.addEventListener('submit', function (e) {
   if (errs.length) { showErrors(e.target, errs); return; }
   var np = newProviders(set, fd0, t('ev.note_add')), made = np.ops; // "+ New provider…": one batch, the provider first, then the record that points to it
   var id = m.id || newId(c, set);
-  var ok = commit(uiEvidence().concat(made, [editorOp(c, id, set, old)]), t(old ? 'ev.edited' : 'ev.added'), { quiet: true });
+  // the form of "Add hosting" also records the place a website can sit on, or links the one recorded earlier
+  var hs = !m.host || set.category !== 'hosting' ? null : m.host === true ? { name: set.name, providerId: set.providerId, plan: set.plan || null, subscriptionId: id } : { subscriptionId: id };
+  var host = hs ? [editorOp('hostings', m.host === true ? newId('hostings', hs) : m.host, hs, m.host !== true)] : [];
+  var ok = commit(uiEvidence().concat(made, [editorOp(c, id, set, old)], host), t(old ? 'ev.edited' : 'ev.added'), { quiet: true });
   if (!ok) { showErrors(e.target, issueErrors(S.lastErrors)); return; }
   // a new domain closes the form and opens nothing: the drawer would cover the next "Add" button
   S.modal = null; if (!old && c !== 'usageObs' && c !== 'domains') S.drawer = { c: c, id: id }; render();

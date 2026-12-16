@@ -5,10 +5,10 @@ var THEME_COLOR = { light: '#FFFAF2', dark: '#0E1526' }; // the --page colours i
 var TITLE_KEY = { verify: 'verify.title' };
 var base = null, badged = null, img = null, pendingRed = false;
 
-// n = open to-dos, red = at least one is red, view = current page code
-export function updateMeta(view, n, red) {
+// n = open to-dos, red = at least one is red, view = current page code, title = the name of a page that shows one group of plans
+export function updateMeta(view, n, red, title) {
   if (typeof document === 'undefined') return;
-  var name = t(TITLE_KEY[view] || 'nav.' + view);
+  var name = title || t(TITLE_KEY[view] || 'nav.' + view);
   document.title = (n > 0 ? '(' + n + ') ' : '') + name + ' · stacktally';
   var th = document.documentElement.dataset.theme;
   if (THEME_COLOR[th]) document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute('content', THEME_COLOR[th]); });

@@ -11,6 +11,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - See what you paid for AI this month, per currency, and send those totals with a question after reviewing the exact text.
 
 ### Changed
+- Every plan is listed on one page only: AI plans on AI accounts, hosting and domains on Domains & Hosting, the rest on Other software. The page that listed all plans is gone; its old address opens Spending.
+- Spending (was Ledger) starts with the fixed cost of a month, split by group and by card; each group opens its own page. Ways to save moved here.
+- Domains & Hosting starts with what a year costs, then each hosting plan and each domain with its yearly price, or a button to add the price. "Add hosting" records the plan and the hosting in one form.
+- The panel of an AI account has a Sign in button while the account still needs it, and shows its quota first.
+- A registrar plan whose domains carry the price no longer counts as "no price" in the monthly total.
 - The default port is 7979 (it was 4747). A browser tab still open on the old address has to be opened again.
 - Claude quota arrives without typing, also when Claude Code runs in VS Code: stacktally has Claude Code itself fetch the current quota (`claude -p /usage`, which sends nothing to the AI and uses no quota), then reads the number and the login email it belongs to. The login token is never opened.
 - Quota is shown as Claude shows it: how much is used, the 5-hour quota first and the weekly one under it, each with its own reset time and a mark for the time already gone.

@@ -153,7 +153,7 @@ test('calendar block: at most two logos in a cell and a "+N" badge for the rest;
   assert.equal((html.match(/class="cd-r/g) || []).length, 4, 'four charges listed under the day');
   assert.equal((html.match(/data-act="paid"/g) || []).length, 4);
   assert.match(html, /Charges on Friday, Dec 11, 2026/); assert.match(html, /Still to charge in December 2026<\/b><small>5 charges<\/small>.*?\$147\.50/s);
-  assert.match(html, /href="#\/subs\/all">View all/);
+  assert.match(html, /href="#\/ledger">View all/);
   assert.match(html, /data-act="cal-prev"[^>]*disabled/, 'no month before this one');
 });
 

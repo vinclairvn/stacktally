@@ -25,33 +25,31 @@ function load() {
     { op: 'upsert', c: 'providers', id: 'prov_x', set: { name: 'Acme AI', kind: 'ai' } },
     { op: 'upsert', c: 'providers', id: 'prov_r', set: { name: 'Demo Registrar', kind: 'registrar' } },
     { op: 'upsert', c: 'accounts', id: 'acct_x', set: { providerId: 'prov_x' } },
-    { op: 'upsert', c: 'subscriptions', id: 'sub_a', set: { providerId: 'prov_x', accountId: 'acct_x', name: 'Live Plan', status: 'active', cycle: 'monthly', category: 'ai', price: { amount: 20, currency: 'USD' }, nextRenewalAt: '2026-12-17' }, ev: 'ev_ui_manual' },
-    { op: 'upsert', c: 'subscriptions', id: 'sub_b', set: { providerId: 'prov_x', accountId: 'acct_x', name: 'Stopped Plan', status: 'canceled', cycle: 'monthly', category: 'ai', price: { amount: 20, currency: 'USD' } }, ev: 'ev_ui_manual' },
+    { op: 'upsert', c: 'subscriptions', id: 'sub_a', set: { providerId: 'prov_x', accountId: 'acct_x', name: 'Live Plan', status: 'active', cycle: 'monthly', category: 'saas', price: { amount: 20, currency: 'USD' }, nextRenewalAt: '2026-12-17' }, ev: 'ev_ui_manual' },
+    { op: 'upsert', c: 'subscriptions', id: 'sub_b', set: { providerId: 'prov_x', accountId: 'acct_x', name: 'Stopped Plan', status: 'canceled', cycle: 'monthly', category: 'saas', price: { amount: 20, currency: 'USD' } }, ev: 'ev_ui_manual' },
     { op: 'upsert', c: 'domains', id: 'dom_a', set: { name: 'example.test', registrarId: 'prov_r', status: 'active', autoRenew: false, expiresAt: '2027-01-17', renewalPrice: { amount: 10, currency: 'USD' } }, ev: 'ev_ui_manual' }
   ];
-  S.db = core.applyOps(core.emptyDb(), ops, 'test', NOW).db; S.base = S.db; S.mode = 'ro'; S.pending = []; S._ix = null; S.showCanc = {}; S.subsGroup = ''; S.arrange = null;
+  S.db = core.applyOps(core.emptyDb(), ops, 'test', NOW).db; S.base = S.db; S.mode = 'ro'; S.pending = []; S._ix = null; S.showCanc = {}; S.subsGroup = 'apps'; S.domView = null; S.arrange = null;
   tbState('subs').chips = {}; tbState('domains').chips = {};
 }
 const count = (html, re) => (html.match(re) || []).length;
 
-test('Plans and Domains: one amber primary, Arrange page, Export CSV and Export .ics in the page head', () => {
+test('Other software and Domains: one amber primary, Arrange page, Export CSV and Export .ics once each', () => {
   setLang('en'); load();
-  for (const [name, html, add] of [['Plans', vSubs(), 'Add plan'], ['Domains', vDomains(), 'Add domain']]) {
+  for (const [name, html, add] of [['Other software', vSubs(), 'Add plan'], ['Domains', vDomains(), 'Add domain']]) {
     assert.equal(count(html, /class="btn pri"/g), 1, name + ': one primary');
     assert.match(html, new RegExp('class="btn pri"[^>]*>.*?' + add), name + ': the primary is ' + add);
-    const head = html.slice(html.indexOf('<div class="ph">'), html.indexOf('</div></div>', html.indexOf('<div class="ph">')));
-    for (const a of ['data-act="arrange"', 'data-act="export-ics"', 'data-act="csv"']) assert.ok(head.includes(a), name + ' head has ' + a);
-    assert.match(head, /class="lede"/, name + ' has a subtitle');
-    assert.ok(!/class="btn sm" data-act="csv" data-t="(subs|domains)"/.test(html), name + ': no second CSV button in the card');
+    assert.equal(count(html, /data-act="arrange"/g), 1, name);
+    assert.equal(count(html, /data-act="export-ics"/g), 1, name);
+    assert.equal(count(html, /data-act="csv" data-t="(subs|domains)"/g), 1, name);
   }
+  assert.match(vDomains(), /data-act="new-host"[^>]*>.*?Add hosting/);
 });
 
-test('Plans: group tabs with count, filter chips with icon and count, no group or status select', () => {
+test('Other software: no group tabs, filter chips with icon and count, no group or status select', () => {
   setLang('en'); load();
   const html = vSubs();
-  assert.match(html, /<div class="utabs"[^>]*>/);
-  assert.ok(count(html, /data-act="subgrp"/g) >= 2, 'All plus a group');
-  assert.match(html, /<button data-act="subgrp" data-v="all" class="on"[^>]*>.*?<b class="n">\d+<\/b>/, 'the selected tab is marked and has a count');
+  assert.ok(!html.includes('class="utabs"') && !html.includes('subgrp'), 'each group has its own page');
   const chips = html.match(/<button class="fchip[^"]*"[^>]*data-act="chip"[^>]*>.*?<\/button>/g) || [];
   assert.equal(chips.length, 4);
   for (const c of chips) { assert.match(c, /<svg class="ic"/); assert.match(c, /<b>\d+<\/b>/); }
@@ -59,7 +57,6 @@ test('Plans: group tabs with count, filter chips with icon and count, no group o
   assert.ok(!/Any status|All groups/.test(html));
   assert.match(html, /data-act="showcanc"[^>]*>.*?Show canceled.*?<b>1<\/b>/, 'one "Show canceled (N)" chip');
   assert.ok(!/Show \d+ canceled|cancel\.show/.test(html));
-  assert.ok(!/<div class="sh"/.test(html.slice(html.indexOf('class="utabs"') - 300, html.indexOf('class="utabs"'))), 'no card title above the toolbar');
 });
 
 test('Clear filters appears only while a chip is on; an active chip has the x', () => {
@@ -80,7 +77,7 @@ test('Domains: registrar tabs with a logo and count, the view switch is the same
   const html = vDomains();
   assert.equal(count(html, /<div class="utabs"/g), 2, 'registrar tabs and the view switch');
   assert.match(html, /<button data-act="reg" data-v="prov_r" class=""[^>]*>.*?Demo.*?<b class="n">1<\/b>/);
-  assert.match(html, /data-act="domview" data-v="month" class="on"/);
+  assert.match(html, /data-act="domview" data-v="list" class="on"/);
   const chips = html.match(/<button class="fchip[^"]*"[^>]*data-act="chip"[^>]*>.*?<\/button>/g) || [];
   assert.equal(chips.length, 6);
   for (const c of chips) assert.match(c, /<svg class="ic"/);
@@ -106,14 +103,16 @@ test('CSS: the toolbar block sizes tabs and chips through the role tokens and wr
   assert.ok(!/(?<![-\w])(height|font-size):\d/.test(block.replace(/\.(logo|tile|ic|fx)[^{]*\{[^}]*\}/g, '')), 'no literal height or font size for a role element');
 });
 
-test('Domains by month: every month card is open and lists its domains, even a month more than 90 days away, in one list', () => {
+test('Domains: one list, soonest first, each row with what happens next and the price of a year or a button to add it', () => {
   setLang('en'); load();
-  S.db = core.applyOps(S.db, [{ op: 'upsert', c: 'domains', id: 'dom_far', set: { name: 'far-away.test', registrarId: 'prov_r', status: 'active', autoRenew: true, expiresAt: '2027-05-20', renewalPrice: { amount: 10, currency: 'USD' } } }], 'test', NOW).db;
-  S.base = S.db; S.domView = 'month';
-  const html = vDomains(), cards = html.split('<details class="mc').slice(1).map(c => c.split('</details>')[0]);
-  assert.equal(cards.length, 2);
-  for (const c of cards) { assert.match(c, /^[^>]*\sopen>/, 'card is open'); assert.match(c, /class="lr /, 'card lists a domain'); }
-  assert.match(cards[1], /far-away\.test/);
-  assert.match(html, /<div class="months"/);
-  S.domView = null;
+  const set = (id, x) => ({ op: 'upsert', c: 'domains', id, set: { registrarId: 'prov_r', status: 'active', ...x } });
+  S.db = core.applyOps(S.db, [set('dom_far', { name: 'far-away.test', autoRenew: true, expiresAt: '2027-05-20', renewalPrice: { amount: 12, currency: 'USD' } }), set('dom_np', { name: 'no-price.test', autoRenew: true, expiresAt: '2027-03-01' }),
+    { op: 'upsert', c: 'subscriptions', id: 'sub_own', set: { providerId: 'prov_r', name: 'Own plan', status: 'active', category: 'domain', cycle: 'term', termMonths: 24, price: { amount: 40, currency: 'USD' } } }, set('dom_own', { name: 'own-plan.test', autoRenew: true, expiresAt: '2027-06-20', subscriptionId: 'sub_own' })], 'test', NOW).db;
+  S.base = S.db; S._ix = null;
+  const rows = vDomains().split(/<div class="yr(?=[" ])/).slice(1).filter(x => x.includes('data-open="domains:'));
+  assert.deepEqual(rows.map(x => /data-open="domains:(\w+)"/.exec(x)[1]), ['dom_a', 'dom_np', 'dom_far', 'dom_own']);
+  assert.match(rows[0], /^ dim"/); assert.match(rows[0], /Auto-renew off/);
+  assert.match(rows[1], /data-act="price" data-ref="domains:dom_np"/);
+  assert.match(rows[2], /Renews/); assert.match(rows[2], /\$12\.00/);
+  assert.match(rows[3], /\$20\.00/, 'a 24-month price is shown for one year'); assert.match(rows[3], /\$40\.00 \/ 24 months/);
 });

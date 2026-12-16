@@ -59,10 +59,12 @@ test('account drawer: a plan that runs to its end date reads "Ending · until <d
   assert.match(li('Stopped Plan'), /Canceled/);
 });
 
-test('tables: canceled plans are hidden by default and come back with one click, on the AI page and the Plans page', () => {
-  setLang('en'); load(); S.drawer = null;
+test('tables: canceled plans are hidden by default and come back with one click, on the AI page and the page of a group', () => {
+  setLang('en'); load(); S.drawer = null; S.subsGroup = 'apps';
   const ai0 = vAI(); assert.doesNotMatch(ai0, /Stopped Plan/); assert.match(ai0, /Show canceled plans \(1\)/);
   S.showCanc.ai = true; const ai1 = vAI(); assert.match(ai1, /Stopped Plan/); assert.match(ai1, /Hide canceled plans/);
+  S.db = core.applyOps(S.db, ['sub_live', 'sub_end', 'sub_off'].map(id => ({ op: 'upsert', c: 'subscriptions', id, set: { category: 'saas' } })), 't').db; S._ix = null;
+  assert.doesNotMatch(vAI(), /Live Plan|Stopped Plan/, 'a plan that is not AI is not on the AI page');
   const p0 = vSubs(); assert.doesNotMatch(p0, /Stopped Plan/); assert.match(p0, /data-act="showcanc" data-v="subs"/);
   S.showCanc.subs = true; assert.match(vSubs(), /Stopped Plan/);
   // what the totals count does not change

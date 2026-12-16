@@ -126,7 +126,7 @@ export async function usageAction(action, button) {
     if (tool) connect(button, tool);
     return;
   }
-  if (action === 'usage-signin') { signIn(button); return; }
+  if (action === 'usage-signin') { signIn(button, id); return; }
   S.usageBusy = true;
   button.disabled = true;
   try {
@@ -361,7 +361,8 @@ export function signinBody(rows, { wait, said, at, fresh, other } = {}) {
       '<details class="sg-l"><summary>' + ic('lock') + h(t('ai.sg_safe')) + '</summary><p>' + h(t('ai.sg_how')) + '</p>' + S.usage.tools.filter(x => SIGN_IN[x.adapter]).map(x => '<p>' + h(x.writes) + '</p>').join('') + '</details>');
 }
 // Sign in to accounts one after another without leaving the app: the provider's own program opens its page, this window waits for it.
-function signIn(trigger) {
+// first: the account whose own panel asked for it; its page opens at once.
+function signIn(trigger, first) {
   const dialog = openDialog(trigger, 'ai-dialog');
   let view = {}, id = null, row = null;
   const show = next => {
@@ -428,4 +429,6 @@ function signIn(trigger) {
     } finally { S.usageBusy = false; render(); }
   }
   show({});
+  const own = first && signinRows().find(r => r.a.id === first && r.state === 'go');
+  if (own) start(own);
 }

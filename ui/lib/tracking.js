@@ -14,6 +14,8 @@ export function groupIcon(g) { return GROUP_IC[g] || CUSTOM_IC; }
 // the short name (sidebar, chips) and the full name (settings tiles) of a group id
 export function groupName(g) { var c = customGroup(g); return c ? c.name : t('trk.s.' + g); }
 export function groupFull(g) { var c = customGroup(g); return c ? c.name : t('trk.' + g); }
+// the one page that lists the plans of a group; a group that is switched off has none, so its link leads to the switch
+export function groupHref(g) { return !groupOn(g) ? '#/settings/track' : g === 'ai' || g === 'domains' ? '#/' + g : '#/subs/' + g; }
 // the groups that are on, in a fixed order: built-in groups first, then the custom ones as they were added
 export function groupsOn() { var tr = tracking(); return core.TRACK_GROUPS.filter(function (g) { return tr.groups.indexOf(g) >= 0; }).concat(tr.custom.filter(function (c) { return tr.groups.indexOf(c.id) >= 0; }).map(function (c) { return c.id; })); }
 export function groupsOff() { var tr = tracking(); return core.TRACK_GROUPS.concat(tr.custom.map(function (c) { return c.id; })).filter(function (g) { return tr.groups.indexOf(g) < 0; }); }

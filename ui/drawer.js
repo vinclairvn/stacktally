@@ -1,5 +1,5 @@
 import { autoChip, dueChip, fieldChip, metaChip, planChip, whoBlock, whoOf } from './lib/chips.js';
-import { claudeCard } from './lib/claude.js';
+import { ago, kind, known, meters, needsSignin, usageRows } from './lib/rail.js';
 import { cardFace } from './lib/cardface.js';
 import { copyable, extBtn, h, ic, sectionHead } from './lib/dom.js';
 import { fmtD, fmtDT, fmtDate, fmtMoney, fmtRep, isEmpty, now, reportCurrency } from './lib/format.js';
@@ -84,8 +84,9 @@ export function drawer() {
   var r = get(d.c, d.id); if (!r) { S.drawer = null; return ''; }
   var c = d.c;
   var kv = function (fs) { var rows = fs.filter(function (f) { return f && !isEmpty(r[f[0]]) && !(c === 'subscriptions' && f[0] === 'nextRenewalAt' && (r.status === 'canceled' || r.status === 'expired')); }).map(function (f) { return '<dt>' + h(c === 'subscriptions' && f[0] === 'nextRenewalAt' && r.status === 'canceling' ? t('cancel.ends_on') : flabel(c, f[0])) + '</dt><dd>' + showVal(c, f, r) + fieldChip(r, f[0]) + '</dd>'; }); return rows.length ? '<dl class="kv">' + rows.join('') + '</dl>' : ''; };
+  var use = c === 'accounts' ? usageRows(true).find(function (x) { return x.a.id === r.id; }) : null, signin = !!use && needsSignin(use);
   var face = c === 'paymentMethods', onFace = ['label', 'network', 'last4', 'expMonth', 'expYear'];
-  var body = (face ? cardFace(r) : '') + groupsOf(c).map(function (g) { var x = kv(g[3].filter(function (k) { return !face || onFace.indexOf(k) < 0; }).map(function (k) { return fieldOf(c, k); })); return x ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + x + '</div>' : ''; }).join('');
+  var body = (face ? cardFace(r) : '') + quotaSec(use) + groupsOf(c).map(function (g) { var x = kv(g[3].filter(function (k) { return !face || onFace.indexOf(k) < 0; }).map(function (k) { return fieldOf(c, k); })); return x ? '<div class="dsec">' + sectionHead(g[1], t(g[0]), null, '', null, null, g[2]) + x + '</div>' : ''; }).join('');
   body += related(c, r);
   var m = r._meta || {}, adv = kv(restOf(c));
   if (c !== 'evidence') adv += '<h3 style="margin:12px 0 4px">' + t('dr.sources') + ' ' + metaChip(r) + '</h3><ul class="mini">' + (m.sources || []).map(function (e) { var ev = get('evidence', e); return '<li data-open="evidence:' + h(e) + '"><span>' + h(ev ? (ev.note || ev.ref) : e) + '</span><small>' + h(ev ? fmtD(ev.capturedAt) : '') + '</small>' + (ev && /^imports\//.test(ev.ref || '') ? extBtn(ev.ref, t('dr.open_source', { ref: ev.ref })) : '') + '</li>'; }).join('') + '</ul><p class="muted" style="font-size:13px">' + t('dr.first_seen', { date: fmtDT(core.parseT(m.capturedAt)) }) + (m.verifiedAt ? ' · ' + t('dr.verified_at', { date: fmtDT(core.parseT(m.verifiedAt)) }) : '') + '</p>';
@@ -95,7 +96,7 @@ export function drawer() {
   body += '<details class="dsec"><summary>' + sectionHead('settings', t('dr.advanced'), null, '', null, null, 'data') + '</summary>' + adv + '</details>';
   var pay = c === 'subscriptions' ? core.safeUrl(subUrl(r)) : c === 'domains' ? core.safeUrl((get('providers', r.registrarId) || {}).billingUrl) : null;
   var paid = c === 'subscriptions' && core.payOps(S.db, r.id, {}).ok ? '<button class="btn sm pri" data-act="paid" data-s="' + h(r.id) + '" title="' + h(t('paid.paid_title')) + '">' + ic('check') + t('paid.paid') + '</button>' : '';
-  var acts = '<div class="row" style="margin-top:12px;gap:8px">' + (c !== 'evidence' ? '<button class="btn sm" data-act="edit">' + ic('pen') + t('dr.edit') + '</button>' : '') + paid + planActs(c, r, d) + (pay ? '<a class="btn sm' + (paid ? '' : ' pri') + '" data-act="ext" href="' + h(pay) + '" target="_blank" rel="noopener">' + ic('ext') + t('dr.open_billing') + '</a>' : '') + (r._meta && r._meta.status !== 'verified' ? '<button class="btn sm" data-act="verify" data-ref="' + c + ':' + h(r.id) + '">' + ic('check') + t('tb.verify') + '</button>' : '') + (c === 'accounts' && ['claude', 'chatgpt'].includes(r.platform) ? '<button class="btn sm" data-act="new-obs" data-v="' + h(r.id) + '">' + t('dr.record_usage') + '</button>' : '') + '<span class="sp"></span><button class="btn sm ghost danger" data-act="del">' + t('tb.delete') + '</button></div>';
+  var acts = '<div class="row" style="margin-top:12px;gap:8px">' + (signin ? '<button class="btn sm pri" id="dr-signin" data-act="usage-signin" data-v="' + h(r.id) + '"' + (S.usageBusy ? ' disabled' : '') + '>' + ic('ext') + h(t('ai.sg_go')) + '</button>' : '') + (c !== 'evidence' ? '<button class="btn sm" data-act="edit">' + ic('pen') + t('dr.edit') + '</button>' : '') + paid + planActs(c, r, d) + (pay ? '<a class="btn sm' + (paid ? '' : ' pri') + '" data-act="ext" href="' + h(pay) + '" target="_blank" rel="noopener">' + ic('ext') + t('dr.open_billing') + '</a>' : '') + (r._meta && r._meta.status !== 'verified' ? '<button class="btn sm" data-act="verify" data-ref="' + c + ':' + h(r.id) + '">' + ic('check') + t('tb.verify') + '</button>' : '') + (c === 'accounts' && ['claude', 'chatgpt'].includes(r.platform) ? '<button class="btn sm" data-act="new-obs" data-v="' + h(r.id) + '">' + t('dr.record_usage') + '</button>' : '') + '<span class="sp"></span><button class="btn sm ghost danger" data-act="del">' + t('tb.delete') + '</button></div>' + (signin ? '<p class="dr-note">' + h(t('dr.signin_note')) + '</p>' : '');
   return '<div class="scrim" data-act="close"></div><aside class="drawer"><div class="drawer-h"><div style="flex:1;min-width:0">' + drawerHead(c, r) + acts + '</div><button class="x" data-act="close" aria-label="' + h(t('shell.close')) + '">×</button>' + cancelAsk(c, r, d) + '</div><div class="drawer-b">' + body + '</div></aside>';
 }
 // the status of a listed record; a plan that runs to the end of its period says until when
@@ -126,6 +127,15 @@ export function priceHistoryList(r) {
     return '<li><span class="num">' + h(fmtDate(p.at)) + '</span><b class="num">' + h(fmtMoney(p)) + '</b><small>' + h(t('ph.src.' + p.source)) + (pct ? ' · ' + (pct > 0 ? '+' : '') + pct + '%' : '') + '</small></li>';
   }).reverse().slice(0, 8).join('') + '</ul></div>';
 }
+// The quota of an account, first in its panel: how much is used, when it starts again, how old the number is.
+function quotaSec(row) {
+  if (!row || (!row.u.obs && ['claude', 'chatgpt'].indexOf(row.a.platform) < 0)) return '';
+  var seen = row.u.windows.filter(function (w) { return w.value != null; }).sort(function (a, b) { return a.observedAt - b.observedAt; })[0];
+  var free = ((row.u.obs && row.u.obs.limitResets) || []).filter(function (y) { return !y.expiresAt || core.parseT(y.expiresAt) > now(); });
+  return '<div class="dsec">' + sectionHead('gauge', t('dr.quota'), null, '', row.a.platform === 'claude' ? extBtn('https://claude.ai/settings/usage', t('cl.open_usage')) : '') + (seen ? meters(row.u, kind(row) === 'old') : '<p class="muted">' + h(t('ai.no_number')) + '</p>') +
+    '<div class="row dr-q">' + row.chip + (seen ? '<small class="muted">' + h(t('dr.seen', { ago: ago(seen.observedAt) })) + '</small>' : '') +
+    (free.length ? '<span class="chip teal" title="' + h(t('cl.resets_title')) + '">' + h(tn('cl.resets_n', free.length, { kind: free[0].kind, date: fmtD(free[0].expiresAt) })) + '</span>' : '') + '</div></div>';
+}
 function related(c, r) {
   var out = '';
   function list(title, coll, items) { if (!items.length) return ''; return '<div class="sec"><h3>' + h(title) + ' <span class="chip">' + items.length + '</span></h3><ul class="mini">' + items.map(function (x) { return '<li data-open="' + coll + ':' + h(x.id) + '">' + h(label(coll, x)) + '<small>' + h(x.status ? statusText(coll, x) : x.recon ? L.recon[x.recon] : '') + '</small></li>'; }).join('') + '</ul></div>'; }
@@ -133,7 +143,7 @@ function related(c, r) {
   if (c === 'emails') { out += list(t('dr.rel_accounts_email'), 'accounts', db.accounts.filter(function (a) { return a.loginEmailId === r.id || a.recoveryEmailId === r.id; })); out += list(t('dr.rel_plans_of_accounts'), 'subscriptions', db.subscriptions.filter(function (s) { var a = get('accounts', s.accountId); return a && a.loginEmailId === r.id; })); }
   if (c === 'accounts') {
     out += list(t('grp.plan'), 'subscriptions', db.subscriptions.filter(function (s) { return s.accountId === r.id; }));
-    if (r.platform === 'claude') { var st = core.claudeStatus(db, r.id, now()); out = '<div class="sec">' + claudeCard({ a: r, st: st, sub: db.subscriptions.find(function (s) { return s.accountId === r.id && s.status !== 'canceled'; }), email: get('emails', r.loginEmailId) }) + '</div>' + out; out += list(t('dr.rel_usage'), 'usageObs', db.usageObs.filter(function (o) { return o.accountId === r.id; }).sort(function (a, b) { return core.parseT(b.observedAt) - core.parseT(a.observedAt); })); }
+    out += list(t('dr.rel_usage'), 'usageObs', db.usageObs.filter(function (o) { return o.accountId === r.id; }).sort(function (a, b) { return core.parseT(b.observedAt) - core.parseT(a.observedAt); }));
   }
   if (c === 'subscriptions') out += priceHistoryList(r);
   if (c === 'subscriptions') { out += list(t('grp.invoice'), 'invoices', db.invoices.filter(function (x) { return x.subscriptionId === r.id; }).sort(function (a, b) { return core.parseT(b.date) - core.parseT(a.date); })); out += list(t('f.transactionId'), 'transactions', db.transactions.filter(function (x) { return x.subscriptionId === r.id; })); }

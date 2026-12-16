@@ -118,7 +118,7 @@ export function automatic(r) {
 // The programs that can sign a person in, and whose page they open.
 export const SIGN_IN = { 'claude-code': { platform: 'claude', site: 'Claude', logo: 'claude' }, codex: { platform: 'chatgpt', site: 'ChatGPT', logo: 'openai' } };
 // An account without a link of its own whose program is here: one sign-in and its number comes by itself from then on.
-const needsSignin = r => !!r.email && !S.usage?.sources.some(s => s.accountId === r.a.id) &&
+export const needsSignin = r => !!r.email && !S.usage?.sources.some(s => s.accountId === r.a.id) &&
   !!S.usage?.tools.some(x => x.installed !== false && SIGN_IN[x.adapter]?.platform === r.a.platform);
 // Old numbers share one button at the head of their group: sign in where that is possible, check again where a link can, type only where neither is.
 export function oldAction(rows) {
