@@ -18,7 +18,8 @@
      filter chip              --h-filter 32     --fs-filter 13   --px-filter 10  1.5px line, no lip (on = teal fill)
      small button (.btn.sm)   --h-btn-sm 32     --fs-btn-sm 13   --px-btn-sm 10  2.5px outline + 3px lip
      button, primary button   --h-btn 36        --fs-btn 14      --px-btn 14     2.5px outline + 3px lip (primary = amber fill, same size)
-     link button (.quiet .txt) --h-btn-link 28  --fs-btn-sm      --px-btn-link 8 none
+     link button (.txt)       --h-btn-link 28  --fs-btn-sm      --px-btn-link 8 none
+     row button (.quiet)      --h-btn-link 28  --fs-btn-sm      --px-btn-link 8 1.5px outline + 2px lip
      tab / segment            --h-seg 32 (box)  --fs-seg 13      --px-seg 8      2px outline + 2px lip, 8px corners; one box for .viewsw .seg3 .ab-seg; a view switch (what a block shows) is the .utabs tab component, a choice that changes data, layout or settings is this segment
      select                   --h-select 32     --fs-select 13   --px-select 10  2px outline + 2px lip, 8px corners
      search input (.tq)       --h-search 32     --fs-select 13   --px-select 10  2px outline + 2px lip, 8px corners
@@ -1133,7 +1134,6 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .t td small.sm2{display:flex;align-items:center;gap:6px;min-width:0}
 .sm2 .chip{flex:none}
 .sm2 .sm2t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.paidw{margin-top:8px}
 .paidw .btn{white-space:nowrap}
 .upt-t td.nw .num{white-space:nowrap}
 .trow .tw b,.lr .tw b{overflow:hidden}
@@ -1159,12 +1159,13 @@ body:has(.modal) .toast{bottom:auto;top:16px}
   .upt-t td:nth-child(1){grid-column:1/-1}
   .upt-t td:nth-child(2){grid-column:1;grid-row:2}
   .upt-t td:nth-child(3){grid-column:2;grid-row:2;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 8px}
-  .upt-t td:nth-child(4){grid-column:1;grid-row:3;text-align:left}
-  .upt-t td:nth-child(5){grid-column:2;grid-row:3;text-align:right}
-  .upt-t td:nth-child(6){grid-column:1/-1;grid-row:4}
+  .upt-t td:nth-child(4){grid-column:2;grid-row:3;text-align:right}
+  .upt-t td:nth-child(5){grid-column:1;grid-row:3}
+  .upt-t td:nth-child(6){grid-column:1/-1;grid-row:4;text-align:right}
+  .upt-t td.nw{width:auto}
+  .upt-t td:empty{display:none}
   .upt-t td.first .nm{-webkit-line-clamp:3}
   .upt-t td.first small{white-space:normal}
-  .paidw{margin-top:0}
   .upt-t tr.more{display:block;padding:0}
   .upt-t tr.more td{display:block}
   .upt-t tfoot tr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 12px;border-top:2px solid var(--navy);border-bottom:0;padding:12px 8px 8px}
@@ -1223,9 +1224,19 @@ body:has(.modal) .toast{bottom:auto;top:16px}
 .dg-n{font-size:var(--fs-xs);font-weight:700;color:var(--muted)}
 .dg-v{margin-left:auto;font-weight:800;font-size:var(--fs-sm);color:var(--text-2)}
 .dg-overdue .dg-t,.dg-overdue .dg-v{color:var(--red)}
-.btn.quiet{border:0;box-shadow:none;background:transparent;color:var(--teal);height:var(--h-btn-link);padding:0 var(--px-btn-link);font-size:var(--fs-btn-sm);gap:4px}
-.btn.quiet:hover{background:var(--well)}.btn.quiet:active{transform:none}
-.paidw{margin-top:4px}
+.btn.quiet{border:1.5px solid var(--navy);box-shadow:inset 0 -2px 0 var(--lip);background:var(--card);color:var(--teal);height:var(--h-btn-link);padding:0 var(--px-btn-link);font-size:var(--fs-btn-sm);gap:4px}
+.btn.quiet:hover{background:var(--well)}.btn.quiet:active{box-shadow:none}
+[data-theme=dark] .btn.quiet{border-color:#5A6E9E}
+.cd-v .paidw{margin-top:4px}
+.upt-t td.r small.wrap{white-space:normal}
+/* engraved lines: a fine groove between the columns of a row, shorter than the row */
+:root{--groove:#C3CBD7;--groove-hi:#F1F3F6}
+[data-theme=dark]{--groove:#0A1122;--groove-hi:#3D4D78}
+@media (min-width:561px){
+  .upt-t tbody tr:not(.dg):not(.more) td:not(.first){position:relative}
+  .upt-t tbody tr:not(.dg):not(.more) td:not(.first)::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:1px;background:var(--groove);box-shadow:1px 0 0 var(--groove-hi)}
+  .upt-t td.pay{text-align:right}
+}
 /* the Calendar block ---------- */
 .blk.cal{container-type:inline-size}
 .blk.cal>.sh{margin-bottom:14px}

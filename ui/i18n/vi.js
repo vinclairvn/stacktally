@@ -1105,6 +1105,7 @@ export default {
   'led.pick_csv': 'Chọn file CSV',
   'led.no_profile': 'Chưa có mẫu đọc CSV cho ngân hàng nào. Thả file sao kê mẫu (VCB, Payoneer…) vào imports/inbox rồi nói “nhập” để Claude tạo mẫu.',
   'col.original': 'Giá gốc',
+  'col.price': 'Giá',
   'col.in_report': '≈ {cur}',
   'today.charges_in.one': '{n} khoản sẽ trừ trong {d} ngày tới',
   'today.charges_in.other': '{n} khoản sẽ trừ trong {d} ngày tới',
@@ -1330,7 +1331,7 @@ export default {
   'tpl.student_loan': 'Vay học phí',
   'tpl.personal_loan': 'Vay tiêu dùng',
   // mark paid, undo, match labels
-  'paid.paid': 'Đã trả',
+  'paid.paid': 'Ghi đã trả',
   'paid.paid_title': 'Ghi khoản đã trả và dời ngày gia hạn sang kỳ sau',
   'paid.done': '{name}: đã ghi khoản trả. Kỳ sau là {date}.',
   'paid.undo': 'Hoàn tác',

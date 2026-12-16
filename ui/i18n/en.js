@@ -1105,6 +1105,7 @@ export default {
   'led.pick_csv': 'Choose a CSV file',
   'led.no_profile': 'There is no CSV profile for any bank yet. Drop a sample statement file (VCB, Payoneer…) into imports/inbox and say “import” so Claude can build a profile.',
   'col.original': 'Original',
+  'col.price': 'Price',
   'col.in_report': '≈ {cur}',
   'today.charges_in.one': '{n} charge in the next {d} days',
   'today.charges_in.other': '{n} charges in the next {d} days',
@@ -1330,7 +1331,7 @@ export default {
   'tpl.student_loan': 'Student loan',
   'tpl.personal_loan': 'Personal loan',
   // mark paid, undo, match labels
-  'paid.paid': 'Paid',
+  'paid.paid': 'Mark paid',
   'paid.paid_title': 'Record this payment and move the renewal to the next date',
   'paid.done': '{name}: payment recorded. Next renewal {date}.',
   'paid.undo': 'Undo',

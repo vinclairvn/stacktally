@@ -37,8 +37,8 @@ export function twoFAChip(v) { return v === 'on' ? '<span class="chip green">' +
 export function autoChip(d) { var a = core.parseT(d.autoRenewAt); return (d.autoRenew === true ? '<span class="chip green">' + t('chip.auto_on') + '</span>' : d.autoRenew === false ? '<span class="chip red" title="' + h(t('chip.auto_off_title')) + '">' + ic('alert') + L.twoFA.off + '</span>' : '<span class="chip">' + L.twoFA.unknown + '</span>') + (a && d.autoRenew === true ? '<small>' + t('chip.charged', { date: fmtDate(a) }) + '</small>' : ''); }
 export function fieldChip(r, f) { var m = r._meta && r._meta.fields && r._meta.fields[f]; return m && m.status !== 'verified' ? '<span class="chip ' + (m.status === 'inferred' ? 'teal' : 'amber') + '">' + t(m.status === 'inferred' ? 'chip.guessed' : 'chip.not_seen') + '</span>' : ''; }
 // "Paid" sits on the plan's own next bill only (an overdue one, or the first charge); the repeats after it are forecasts, and the muted rows are not due yet.
-// a quiet text button (no heavy outline), shared by the Today list and the calendar's day list.
+// a row button (thin line and lip, lighter than a normal button), shared by the Today list and the calendar's day list.
 export function paidBtn(e, later) {
   var s = e.sub; if (!s || later || (e.kind !== 'overdue' && e.kind !== 'charge') || e.at !== core.parseT(s.nextRenewalAt) || !core.payOps(S.db, s.id, {}).ok) return '';
-  return '<div class="paidw"><button class="btn sm quiet" data-act="paid" data-s="' + h(s.id) + '" title="' + h(t('paid.paid_title')) + '">' + ic('check') + t('paid.paid') + '</button></div>';
+  return '<div class="paidw"><button class="btn sm quiet" data-act="paid" data-s="' + h(s.id) + '" title="' + h(t('paid.paid_title')) + '">' + t('paid.paid') + '</button></div>';
 }
