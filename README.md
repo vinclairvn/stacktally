@@ -34,21 +34,17 @@ The web UI is in English or Vietnamese. It follows your browser language until y
 
 You need [Node.js](https://nodejs.org) 22 or newer. There is nothing else to install: no dependencies.
 
-**1. Run it straight from GitHub**
+**1. For everyday use: download a release**
 
-```sh
-npx github:vinclairvn/stacktally
-```
+Download the zip from [GitHub Releases](https://github.com/vinclairvn/stacktally/releases), unzip it into a folder you keep, then run `start.cmd` (Windows, double-click) or `./start.sh` (macOS, Linux). This is the stable version, and it changes only when you download a new one.
 
-Your browser opens `http://127.0.0.1:4747`. To look around first with made-up data:
+**2. To try it: run it from GitHub**
 
 ```sh
 npx github:vinclairvn/stacktally demo
 ```
 
-**2. Or download a release**
-
-Download the zip from [GitHub Releases](https://github.com/vinclairvn/stacktally/releases), unzip it, then run `start.cmd` (Windows, double-click) or `./start.sh` (macOS, Linux).
+Your browser opens the app with made-up data. Leave out `demo` to start with your own. This runs the newest code, which can be ahead of the last release; add a release tag to run that version: `npx github:vinclairvn/stacktally#v0.3.0`. Linking Claude Code needs the release from step 1, because npx runs from a temporary folder.
 
 Your data lives in `%LOCALAPPDATA%\StackTally` (Windows) or `~/.stacktally` (macOS, Linux) unless you pass `--data <folder>`. To work on the code, see [CONTRIBUTING](.github/CONTRIBUTING.md).
 
