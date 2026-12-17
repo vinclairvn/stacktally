@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.1] - 2026-12-17
 
 ### Changed
 - The README opens with pictures of the app as it is now and tells what the app is for: why it exists, what renews next, which AI account to use, what to drop, then install. The table of commands moved to `docs/cli.md`.
@@ -268,6 +268,7 @@ First public version.
 - Edits made while a save is in flight are kept and saved next.
 - A missing `xdg-open` or `open` no longer crashes the CLI; the address is printed instead.
 
+[0.4.1]: https://github.com/vinclairvn/stacktally/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/vinclairvn/stacktally/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/vinclairvn/stacktally/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/vinclairvn/stacktally/compare/v0.2.2...v0.2.3
