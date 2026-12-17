@@ -2,6 +2,14 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The README's Install section starts with a message to send to Claude Code, Codex or Antigravity, then the one-line `npx` command.
+
+### Removed
+- The desktop icon, and `start.cmd`, `stop.cmd`, `start.sh` and `stop.sh`. stacktally no longer writes to your desktop. An icon made by 0.4.0 or 0.4.1 stops working once its folder is updated: delete it and run `node bin/stacktally.js` in that folder, or `npx github:vinclairvn/stacktally`.
+
 ## [0.4.1] - 2026-12-17
 
 ### Changed

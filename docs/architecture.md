@@ -148,7 +148,7 @@ Design rules for the UI are in [AGENTS.md](../AGENTS.md).
 
 ## Release and CI
 
-`.github/workflows/ci.yml` runs the tests and the release guard on Ubuntu, Windows and macOS (Node 22), then packs the package, installs the tarball in an empty folder and runs `stacktally --help`. Pushing a tag `v*` runs `.github/workflows/release.yml`. It first checks that the tagged commit is on `main` and that every CI job (one per OS in the `ci.yml` matrix) passed on that exact commit (`scripts/release-ci.js`); otherwise it stops. Then tests, then `stacktally-<version>.zip` (bin, src, ui, assets, launchers, README, LICENSE, CHANGELOG, `.github/SECURITY.md`) attached to a GitHub Release with the CHANGELOG section as notes. Nothing is published to npm.
+`.github/workflows/ci.yml` runs the tests and the release guard on Ubuntu, Windows and macOS (Node 22), then packs the package, installs the tarball in an empty folder and runs `stacktally --help`. Pushing a tag `v*` runs `.github/workflows/release.yml`. It first checks that the tagged commit is on `main` and that every CI job (one per OS in the `ci.yml` matrix) passed on that exact commit (`scripts/release-ci.js`); otherwise it stops. Then tests, then `stacktally-<version>.zip` (bin, src, ui, assets, README, LICENSE, CHANGELOG, `.github/SECURITY.md`) attached to a GitHub Release with the CHANGELOG section as notes. Nothing is published to npm.
 
 ## Tests
 

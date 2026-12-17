@@ -36,7 +36,7 @@ test('Skip on the first step writes "onboarded" through commit and saves at once
   calls.length = 0;
   assert.equal(W.setupAct('wz-skip', { dataset: {} }), true);
   assert.equal(S.setup, null, 'the dialog is closed');
-  const saves = calls.filter((c) => c.url === '/api/ops'); // the page may also ask other things (the desktop icon)
+  const saves = calls.filter((c) => c.url === '/api/ops'); // the page may also ask other things
   assert.equal(saves.length, 1, 'the save request went out in the same tick');
   assert.ok(saves[0].body.ops.some((o) => o.op === 'setting' && o.key === 'onboarded'), 'onboarded is in the saved ops');
 });

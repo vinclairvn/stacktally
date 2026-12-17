@@ -1,10 +1,9 @@
 // Build the release zip: stacktally-<version>.zip with only what a user needs to run the app.
 //   node scripts/build-release.js [--out <folder>] [--notes <file>]
 // Contents (inside a folder named stacktally-<version>/): bin, src, ui, assets, package.json, README.md, LICENSE, CHANGELOG.md,
-// .github/SECURITY.md (the privacy contract README links to),
-// and the launchers (start.cmd, stop.cmd, start.sh, stop.sh), which sit next to bin/ in the repository too.
+// .github/SECURITY.md (the privacy contract README links to).
 // --notes writes the CHANGELOG section of this version (what the GitHub Release shows as its notes).
-// No dependencies: a small zip writer (deflate, unix file modes kept so start.sh stays executable).
+// No dependencies: a small zip writer (deflate, unix file modes kept so bin/stacktally.js stays executable).
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -21,7 +20,6 @@ const top = `stacktally-${version}`;
 export const INCLUDE_DIRS = ['bin', 'src', 'ui', 'assets'];
 // package.json is required: "type": "module" makes the .js files ES modules, and the CLI reads its version.
 export const INCLUDE_FILES = ['package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', '.github/SECURITY.md'];
-export const LAUNCHERS = ['start.cmd', 'stop.cmd', 'start.sh', 'stop.sh'];
 
 // Only plain files go into the zip. A symlink could pull in a file from outside the repo, so it stops the build.
 function assertRegular(file) {
@@ -51,7 +49,7 @@ export function regularPath(root, name) {
 
 // [{ name (inside the zip), file (on disk), exec }]. `root` is the repository folder (a parameter so the tests can use a temp tree).
 export function listEntries(root = ROOT) {
-  const required = [...INCLUDE_FILES, ...LAUNCHERS];
+  const required = INCLUDE_FILES;
   const index = execFileSync('git', ['ls-files', '--stage', '-z', '--', ...INCLUDE_DIRS, ...required], { cwd: root });
   const names = new Set();
   const entries = new TextDecoder('utf-8', { fatal: true }).decode(index).split('\0').filter(Boolean).map(record => {
@@ -60,7 +58,7 @@ export function listEntries(root = ROOT) {
     const rel = match[2];
     if (/(^|\/)\.env[^/]*($|\/)|\.env$/i.test(rel)) throw new Error('Forbidden release input');
     names.add(rel);
-    return { name: checkArchiveName(`${top}/${rel}`), file: regularPath(root, rel), exec: rel === 'bin/stacktally.js' || LAUNCHERS.includes(rel) && rel.endsWith('.sh') };
+    return { name: checkArchiveName(`${top}/${rel}`), file: regularPath(root, rel), exec: rel === 'bin/stacktally.js' };
   });
   if (![...required, 'bin/stacktally.js'].every(f => names.has(f)) || !INCLUDE_DIRS.every(dir => entries.some(e => e.name.startsWith(`${top}/${dir}/`)))) {
     throw new Error('Missing tracked release input');

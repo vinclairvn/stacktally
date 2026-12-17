@@ -4,7 +4,7 @@
 node bin/stacktally.js [command] [--data <dir>] [--json]
 ```
 
-From a clone use `node bin/stacktally.js`. Through npx it is `npx github:vinclairvn/stacktally [command]`. At the top of the repository and of the release zip, `start.cmd` / `start.sh` and `stop.cmd` / `stop.sh` wrap `start` and `stop`. The examples below write `stacktally` for whichever way you run it.
+From a clone use `node bin/stacktally.js`. Through npx it is `npx github:vinclairvn/stacktally [command]`. The same command works in an unzipped release. The examples below write `stacktally` for whichever way you run it.
 
 ## Workspace
 
@@ -84,7 +84,7 @@ CLI and server messages are English or Vietnamese. The language is, in this orde
 
 | Command | What it does |
 |---|---|
-| (none) / `open` | Start or reuse the server and open the browser with a new pairing code. Pair again after restarting the server. With `--background` the server runs without a window and the command ends once the browser is open; stop it from the status line at the bottom of the sidebar, or with `stop`. The desktop icon uses this. |
+| (none) / `open` | Start or reuse the server and open the browser with a new pairing code. Pair again after restarting the server. With `--background` the server runs without a window and the command ends once the browser is open; stop it from the status line at the bottom of the sidebar, or with `stop`. |
 | `start [--port N] [--no-open]` | Start the server and keep running in this terminal. `--port` sets the first port to try (default 7979). `--no-open` skips the browser. |
 | `demo [--port N] [--no-open] [--data dir]` | Build a fictional workspace in `%LOCALAPPDATA%\StackTally-demo` (Windows) or `~/.stacktally-demo` (or `--data dir`; per user, mode 0700, and it refuses a symlink, a folder owned by another user, or one that is not a demo), start the server on it and open the browser. It refuses a folder that holds real data (only a workspace marked `meta.demo` is rebuilt). It prints the `stop` command to run. |
 | `stop` | Ask the running server for this workspace to shut down. |
@@ -159,7 +159,7 @@ After a restore the older timeline is not lost: its backups stay, and the backup
 
 ## Node version and older servers
 
-stacktally needs Node.js 22 or newer. `bin/stacktally.js` checks this before it loads anything else and, on an older Node, prints one plain message with the download address (https://nodejs.org) and exits with code 1. `start.cmd` and `start.sh` check it too. When a server is already running for the workspace but is a different version than the one you just started (for example after unzipping a new release), `start`, `open` and `demo` say so and exit with code 1 instead of opening the old one: run `stacktally stop`, then start again.
+stacktally needs Node.js 22 or newer. `bin/stacktally.js` checks this before it loads anything else and, on an older Node, prints one plain message with the download address (https://nodejs.org) and exits with code 1. When a server is already running for the workspace but is a different version than the one you just started (for example after unzipping a new release), `start`, `open` and `demo` say so and exit with code 1 instead of opening the old one: run `stacktally stop`, then start again.
 
 A data file made by a newer stacktally (`meta.schemaVersion` higher than this version knows) is never opened for writing: every command that reads it stops with "made by a newer stacktally, update first", and the file is not changed. Keys this version does not know are kept when it writes.
 

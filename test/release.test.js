@@ -16,7 +16,7 @@ function temp(t) {
 function tree(t) {
   const root = temp(t);
   for (const d of ['bin', 'src', 'ui', 'assets', '.github']) fs.mkdirSync(path.join(root, d), { recursive: true });
-  for (const f of ['bin/stacktally.js', 'src/a.js', 'ui/index.html', 'assets/x.svg', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', '.github/SECURITY.md', 'start.cmd', 'stop.cmd', 'start.sh', 'stop.sh']) fs.writeFileSync(path.join(root, f), 'x');
+  for (const f of ['bin/stacktally.js', 'src/a.js', 'ui/index.html', 'assets/x.svg', 'package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', '.github/SECURITY.md']) fs.writeFileSync(path.join(root, f), 'x');
   execFileSync('git', ['init', '-q'], { cwd: root });
   fs.writeFileSync(path.join(root, '.gitignore'), '*.log\n');
   execFileSync('git', ['-c', 'core.autocrlf=false', 'add', '.'], { cwd: root });
@@ -26,7 +26,7 @@ function tree(t) {
 
 test('listEntries takes only tracked release files, omitting ignored files', (t) => {
   const entries = listEntries(tree(t));
-  assert.equal(entries.length, 13);
+  assert.equal(entries.length, 9);
   assert.ok(entries.every((e) => /^stacktally-[^/]+\/[^/]/.test(e.name)));
   assert.ok(makeZip(entries).length > 100);
 });

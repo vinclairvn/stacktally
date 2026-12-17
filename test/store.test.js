@@ -398,16 +398,6 @@ test('bin: a Node older than 22 gets a plain message and exit code 1, and the gu
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-test('launchers: start.cmd and start.sh check for Node 22 before they start the app', () => {
-  const dir = path.resolve(path.dirname(CLI), '..');
-  for (const f of ['start.cmd', 'start.sh']) {
-    const text = fs.readFileSync(path.join(dir, f), 'utf8');
-    assert.match(text, /parseInt\(process\.versions\.node\)>=22/, f);
-    assert.match(text, /https:\/\/nodejs\.org/, f);
-    assert.ok(text.indexOf('>=22') < text.lastIndexOf('stacktally.js'), f);
-  }
-});
-
 test('restore and wipe abort on live read or safety-copy flush errors', (t) => {
   const dir = tmpDir(), p = paths(dir);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

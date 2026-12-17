@@ -185,10 +185,6 @@ test('Getting started: ticked from the data, the rate item only when another cur
   assert.deepEqual(items(withRate), { plan: true, card: true, rate: true, reminders: false, backup: true });
   d.currency = 'USD'; const usd = core.applyOps(core.emptyDb(), S.buildSetupOps(d, c), 'ui').db;
   assert.equal('rate' in items(usd), false, 'everything is in the report currency: no rate item');
-  // the desktop icon: only where one can be made, ticked once it is there
-  const icon = (st) => G.startedItems(none, { notif: 'default', icon: st }).find((i) => i.id === 'icon');
-  assert.equal(icon(null), undefined); assert.equal(icon({ can: false, made: false }), undefined);
-  assert.equal(icon({ can: true, made: false }).done, false); assert.equal(icon({ can: true, made: true }).done, true);
   // shown after the setup, until hidden; never on a workspace that did not run it
   assert.equal(G.showStarted(none), false);
   assert.equal(G.showStarted(db), true);

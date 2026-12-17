@@ -155,7 +155,7 @@ function checkExportTarget(dir, out, t) {
   if (fs.existsSync(out)) throw new Error(t('exportExists', { file: out }));
 }
 
-// `open --background` (the desktop icon): the server gets a process of its own with no window, and this one only opens the browser and ends.
+// `open --background`: the server gets a process of its own with no window, and this one only opens the browser and ends.
 // When that server does not come up, the caller goes on in the foreground, where the real error is printed.
 async function startHidden(dir, a) {
   if (await findRunning(dir)) return;
