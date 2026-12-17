@@ -198,3 +198,10 @@ test('no Vietnamese letters in ui/**/*.js or ui/index.html outside ui/i18n/vi.js
   assert.ok(VI.test(fs.readFileSync(viFile, 'utf8')), 'the scanner does see Vietnamese in vi.js');
   assert.equal(/lang="en"/.test(fs.readFileSync(path.join(UI_DIR, 'index.html'), 'utf8')), true);
 });
+
+test('no Vietnamese text has lost its accents to question marks', async () => {
+  const ui = (await import(pathToFileURL(path.join(UI_DIR, 'i18n', 'vi.js')))).default;
+  for (const [where, dict] of [['ui', ui], ['cli', MESSAGES.vi]]) {
+    for (const [key, text] of Object.entries(dict)) if (typeof text === 'string') assert.doesNotMatch(text.replace(/https?:\S+/g, ''), /\p{L}\?\p{L}|\p{L}\? \p{Ll}/u, where + ' ' + key);
+  }
+});
