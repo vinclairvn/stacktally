@@ -1,7 +1,7 @@
 <p align="center"><img src="images/banner-vi.webp" width="100%" alt="stacktally. Biết trước khoản sắp trừ. Xấp tiền có mặt cười rung chuông và chỉ vào một ngày được khoanh trên lịch."></p>
 
 <p align="center">
-  <a href="https://github.com/vinclairvn/stacktally/releases/latest"><img src="images/button-download-vi.webp" height="40" alt="Tải về"></a>
+  <a href="#cài-đặt"><img src="images/button-download-vi.webp" height="40" alt="Tải về"></a>
   <a href="#xem-thử-bằng-dữ-liệu-mẫu"><img src="images/button-demo-vi.webp" height="40" alt="Xem thử"></a>
   <a href="../README.md"><img src="images/button-en.webp" height="40" alt="English"></a>
 </p>
@@ -74,21 +74,37 @@ App còn có lịch xuất được sang Google Calendar hay Outlook, có nhắc
 <table>
   <tr>
     <td width="26%"><img src="../assets/illustrations/getting-started.webp" width="100%" alt="Nhân vật vừa đi vừa vẫy tay"></td>
-    <td width="74%"><kbd>1</kbd> &nbsp;Cài <a href="https://nodejs.org">Node.js</a>, bản 22 trở lên.<br><br><kbd>2</kbd> &nbsp;Tải file zip ở <a href="https://github.com/vinclairvn/stacktally/releases/latest">bản mới nhất</a>, giải nén vào một thư mục bạn giữ lâu dài.<br><br><kbd>3</kbd> &nbsp;Trên Windows, bấm đúp <code>start.cmd</code>. Trên macOS và Linux, chạy <code>./start.sh</code>.</td>
+    <td width="74%"><b>Nhờ AI bạn đang dùng cài giùm</b><br><br>Claude Code, Codex hay Antigravity đều cài stacktally được. Bạn chép mấy dòng dưới đây rồi gửi cho nó.</td>
   </tr>
 </table>
 
+```
+Cài stacktally giúp tôi:
+https://github.com/vinclairvn/stacktally
+1. Clone về một thư mục tôi giữ lâu dài.
+2. Kiểm tra máy có Node.js 22 trở lên.
+3. Chạy: node bin/stacktally.js
+```
+
+Hoặc bạn tự mở bằng một dòng, nếu máy đã có [Node.js](https://nodejs.org) 22 trở lên:
+
+```
+npx github:vinclairvn/stacktally
+```
+
+Muốn nối Claude Code thì dùng cách đầu, vì phần nối này cần một thư mục cố định, còn npx chạy từ thư mục tạm.
+
 Trình duyệt tự mở stacktally ở `http://127.0.0.1:7979`, máy khác không vào được địa chỉ này. Lần đầu mở, app hỏi bạn đang trả tiền cho những gì và gợi ý sẵn các gói hay gặp kèm giá thường thấy. Bạn chỉ cần sửa số cho đúng. Không thích thì bỏ qua bước này cũng được.
 
-Trang đầu có nút đặt biểu tượng ra màn hình máy tính, lần sau bạn mở từ đó.
+stacktally chạy tới khi bạn đóng cửa sổ dòng lệnh đó. Muốn mở lại thì chạy lại đúng lệnh cũ.
 
 ### Xem thử bằng dữ liệu mẫu
 
 ```
-node bin/stacktally.js demo
+npx github:vinclairvn/stacktally demo
 ```
 
-Chạy lệnh này trong thư mục stacktally. App mở bộ dữ liệu trong các ảnh ở trên, không lẫn vào dữ liệu của bạn.
+App mở bộ dữ liệu trong các ảnh ở trên, không lẫn vào dữ liệu của bạn.
 
 ## Dữ liệu và riêng tư
 
@@ -144,7 +160,7 @@ Không mất. Dữ liệu nằm ngoài thư mục stacktally, nên bản mới m
 <details>
 <summary><b>Muốn gỡ app thì làm sao?</b></summary>
 
-Xóa thư mục stacktally. Không cần dữ liệu nữa thì xóa luôn thư mục dữ liệu. Nếu bạn đã nối Claude Code thì ngắt kết nối ở trang Tài khoản AI trước.
+Nếu đã clone về thì xóa thư mục stacktally. Không cần dữ liệu nữa thì xóa luôn thư mục dữ liệu. Nếu bạn đã nối Claude Code thì ngắt kết nối ở trang Tài khoản AI trước.
 
 </details>
 

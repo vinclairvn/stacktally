@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="stacktally. Know what renews. A smiling stack of banknotes rings a bell and points at a date circled on a calendar."></p>
 
 <p align="center">
-  <a href="https://github.com/vinclairvn/stacktally/releases/latest"><img src="docs/images/button-download.webp" height="40" alt="Download"></a>
+  <a href="#install"><img src="docs/images/button-download.webp" height="40" alt="Download"></a>
   <a href="#try-it-with-made-up-data"><img src="docs/images/button-demo.webp" height="40" alt="Try the demo"></a>
   <a href="docs/README.vi.md"><img src="docs/images/button-vi.webp" height="40" alt="Tiếng Việt"></a>
 </p>
@@ -74,21 +74,37 @@ There is also a calendar you can export to Google Calendar or Outlook, reminders
 <table>
   <tr>
     <td width="26%"><img src="assets/illustrations/getting-started.webp" width="100%" alt="The character walks and waves"></td>
-    <td width="74%"><kbd>1</kbd> &nbsp;Install <a href="https://nodejs.org">Node.js</a>, version 22 or newer.<br><br><kbd>2</kbd> &nbsp;Download the zip from the <a href="https://github.com/vinclairvn/stacktally/releases/latest">latest release</a> and unzip it into a folder you keep.<br><br><kbd>3</kbd> &nbsp;Double-click <code>start.cmd</code> on Windows, or run <code>./start.sh</code> on macOS and Linux.</td>
+    <td width="74%"><b>Ask the AI you already use</b><br><br>Claude Code, Codex or Antigravity can install stacktally for you. Copy the lines below and send them.</td>
   </tr>
 </table>
 
+```
+Install stacktally for me:
+https://github.com/vinclairvn/stacktally
+1. Clone it into a folder I will keep.
+2. Check that I have Node.js 22 or newer.
+3. Run: node bin/stacktally.js
+```
+
+Or open it yourself with one line, if you have [Node.js](https://nodejs.org) 22 or newer:
+
+```
+npx github:vinclairvn/stacktally
+```
+
+To link Claude Code, use the first way: the link needs a folder that stays, and npx runs from a temporary one.
+
 Your browser opens stacktally at `http://127.0.0.1:7979`, an address that other computers cannot reach. A short setup asks what you pay for and suggests common plans with their usual price, so you correct a number instead of typing everything. You can skip it.
 
-The first page offers an icon for your desktop, so next time you open stacktally from there.
+stacktally runs until you close that terminal window. To open it again, run the same command.
 
 ### Try it with made-up data
 
 ```
-node bin/stacktally.js demo
+npx github:vinclairvn/stacktally demo
 ```
 
-Run this in the stacktally folder. It opens the workspace you see in the pictures, apart from your own data.
+It opens the workspace you see in the pictures, apart from your own data.
 
 ## Data and privacy
 
@@ -144,7 +160,7 @@ It stays. Your data lives outside the stacktally folder, so the new version open
 <details>
 <summary><b>How do I remove it?</b></summary>
 
-Delete the stacktally folder, and the data folder if you no longer want the data. If you linked Claude Code, disconnect it on the AI accounts page first.
+Delete the stacktally folder if you cloned it, and the data folder if you no longer want the data. If you linked Claude Code, disconnect it on the AI accounts page first.
 
 </details>
 
