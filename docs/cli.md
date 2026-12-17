@@ -18,6 +18,29 @@ The data file is `data/stacktally.json`. Commands other than `open`, `start`, `d
 
 A workspace from before the rename holds `data/acc.json`. The first command that opens it copies it into `backups/`, renames it to `data/stacktally.json` and prints one line to stderr. If both files exist, the command stops with an error and changes nothing.
 
+## Commands
+
+Every command accepts `--json`. Messages are English unless `settings.lang` or `STACKTALLY_LANG` says `vi`.
+
+| Command | What it does |
+|---|---|
+| `stacktally` / `open` | Start the local server and open the browser |
+| `stacktally start [--port N] [--no-open]` | Run the server and keep this window open |
+| `stacktally stop` / `status` / `doctor` | Stop it, show its state, check the setup |
+| `stacktally demo` | Build a fictional workspace in your user folder (`StackTally-demo`) and open it |
+| `stacktally validate` | Check all data |
+| `stacktally apply ops.json [--dry]` | Write a batch of changes (backed up and logged) |
+| `stacktally find <text>` | Find records |
+| `stacktally summary` | AI quota, charges in the next 30 days, this month's spend, risks |
+| `stacktally risks` | Where too much depends on one place |
+| `stacktally import-csv <profile> <file.csv>` | Import a bank statement |
+| `stacktally match` | Suggest matches between bank transactions and plans |
+| `stacktally export <table>` | Export CSV (`ledger`, `subscriptions`, `domains`, `accounts`, `websites`) |
+| `stacktally inbox` / `backups` | Files waiting to import / list backups |
+| `stacktally logo list` / `logo add <provider>` | Providers without a logo / download one logo |
+
+With the npx form, put the command after the package: `npx github:vinclairvn/stacktally summary`.
+
 ## AI usage
 
 `stacktally usage` shows each account's windows, reset times in UTC, age in minutes, reading source and link IDs. All management commands accept `--data` and `--json`. They use the authenticated server when running. Otherwise they use the workspace locally.

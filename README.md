@@ -1,101 +1,159 @@
-English | [Tiếng Việt](docs/README.vi.md)
+<p align="center"><img src="docs/images/banner.webp" width="100%" alt="stacktally. Know what renews. A smiling stack of banknotes rings a bell and points at a date circled on a calendar."></p>
 
-<p align="center"><img src="assets/brand/stacktally.svg" width="72" height="72" alt="stacktally"></p>
+<p align="center">
+  <a href="https://github.com/vinclairvn/stacktally/releases/latest"><img src="docs/images/button-download.webp" height="40" alt="Download"></a>
+  <a href="#try-it-with-made-up-data"><img src="docs/images/button-demo.webp" height="40" alt="Try the demo"></a>
+  <a href="docs/README.vi.md"><img src="docs/images/button-vi.webp" height="40" alt="Tiếng Việt"></a>
+</p>
 
-<h1 align="center">stacktally</h1>
-<p align="center"><b>Know what renews.</b></p>
-<p align="center">A product of <b>VINCLAIR</b></p>
+<p align="center"><kbd>Free</kbd> &nbsp;<kbd>Runs on your computer</kbd> &nbsp;<kbd>No account</kbd> &nbsp;<kbd>Windows, macOS, Linux</kbd></p>
+
+<p align="center">stacktally shows which AI plans, apps and domains renew next, how much they cost, and which card pays.</p>
 
 <p align="center">
   <a href="https://github.com/vinclairvn/stacktally/actions/workflows/ci.yml"><img src="https://github.com/vinclairvn/stacktally/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22-brightgreen" alt="Node 22 or newer">
+  <br>A product of <b>VINCLAIR</b>
 </p>
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.png"><img src="docs/images/today.png" width="900" alt="The Today page of stacktally on made-up demo data: next charges, AI quota, this month's spend"></picture></p>
+## Why it exists
 
-stacktally tracks everything you pay for on repeat: software and AI subscriptions, domains, hosting, bills, insurance, memberships, loans, and the cards they charge. Your data stays in one folder on your machine. No account, no cloud. Nothing goes over the network unless you turn it on.
+Each plan is small, so it is easy to lose track. One is on this card and another on that one. Some charge every month, and some only once a year, long after you stopped thinking about them. Often the message from your bank is the first reminder that you still pay for something.
 
-The web UI is in English or Vietnamese. It follows your browser language until you pick one under Settings > Appearance > Language. Totals are in the report currency you choose, in any ISO currency, with rate pairs you set for the conversions.
+stacktally puts all of them on one page: AI plans, apps, domains, hosting, bills, insurance, memberships and loans. Open it in the morning and you know what will be charged, when, and on which card, while there is still time to change your mind.
 
-## Features
+## What renews next?
 
-- **What renews next**: how much, on which card, in how many days. The Today page leads with the total of upcoming charges, and two money columns show each price as "Original" and as "≈ your report currency".
-- **What you spent this month**, the full-month forecast, and your fixed monthly cost, in the currency you choose (USD, EUR, VND or any other ISO code).
-- **AI quota**: for any AI provider with usage readings, how much of the weekly limit you have used and when it resets.
-- **Track what matters to you**: apps, AI, domains, bills, insurance, memberships, loans, or groups you name yourself. Turn a group off and its pages and blocks leave the interface; the data stays.
-- **Your own layout**: the Arrange page lets you drag blocks, hide them, and give each one 1, 2 or 3 columns on every page.
-- **What to cut**: plans no project uses anymore, domains with no website, plans that just got more expensive.
-- **Where one loss breaks many things**: one email logging into too many accounts, one card paying almost everything, one registrar login holding a whole batch of domains.
-- **A first-run setup**: a five-step setup on an empty workspace; skippable; a demo workspace stays separate.
-- **A command line for scripts and AI agents**: every command can print JSON, and every write is validated, backed up and logged.
+The Today page starts with one number: everything that will be charged in the next 14 days. In the demo that is $94.43. The next charge stands right under it in large type: Claude Pro, $20, in 3 days, on the Visa. The later ones follow, one line each.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.webp"><img src="docs/images/today.webp" width="100%" alt="The Today page on made-up demo data: the total of the next 14 days, the next charge in large type, the charges after it, and AI quota beside them"></picture></p>
+
+A card that expires before its next charge turns red, so you can change it before the payment fails. When a charge has gone through, press <kbd>Mark paid</kbd>. stacktally records it and moves the plan to its next date.
+
+## Which AI account can I use now?
+
+If you pay for more than one AI account, you know the moment when one stops in the middle of your work. stacktally keeps the 5-hour and the weekly quota of every account side by side, and puts the one with the most left at the top.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/ai-dark.webp"><img src="docs/images/ai.webp" width="100%" alt="A drawn character turns a dial beside the Use now panel: account studio, 22 percent of the 5-hour quota and 38 percent of the weekly quota used"></picture></p>
+
+Link Claude Code or Codex once and the numbers arrive by themselves. It never opens your login token. For any other account you type the number in. When an account has run out, you see the day and time it works again.
+
+## What can I drop?
+
+Plans outlive the work they were bought for. Tell stacktally which project uses which plan, and it points out the ones that only serve projects you have paused or closed. In the demo, Buffer still costs $6 a month for a project that is on hold. It also shows prices that went up, with the old price beside the new one.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/save-dark.webp"><img src="docs/images/save.webp" width="100%" alt="The Ways to save panel beside a drawn character holding up one of four cards"></picture></p>
+
+Before a yearly plan renews, it asks you to choose <kbd>Keep</kbd> or <kbd>Drop</kbd>.
+
+> [!NOTE]
+> stacktally does not cancel anything for you. After you choose Drop, it reminds you to turn off the renewal at the provider.
+
+## The rest of the app
+
+<table>
+  <tr>
+    <td width="34%"><img src="assets/illustrations/track.webp" width="100%" alt="The character ticks a checklist"></td>
+    <td width="66%"><b>Spending</b><br><br>Your fixed cost of a month, split by group and by card, and then what you really paid, month by month. Drop in a CSV file from your bank and it matches each line to its plan, so you notice a charge you do not recognise.</td>
+  </tr>
+  <tr>
+    <td width="34%"><img src="assets/illustrations/empty-domains.webp" width="100%" alt="The character beside a globe"></td>
+    <td width="66%"><b>Domains &amp; Hosting</b><br><br>Every domain with its registrar, its yearly price and its renewal date. The ones that will not renew by themselves are marked.</td>
+  </tr>
+  <tr>
+    <td width="34%"><img src="assets/illustrations/cards.webp" width="100%" alt="The character holds a payment card beside an alarm clock"></td>
+    <td width="66%"><b>Accounts, email and cards</b><br><br>Where too much hangs on one thing: one email that logs into most of your accounts, or one card that pays for nearly everything and is about to expire.</td>
+  </tr>
+</table>
+
+There is also a calendar you can export to Google Calendar or Outlook, reminders, and a chat about your own numbers through a Codex account you link. You choose the currency, English or Vietnamese, light or dark, and which blocks each page shows. Scripts and AI agents can use the [command line](docs/cli.md).
 
 ## Install
 
-stacktally runs on your own computer and opens in your browser at `http://127.0.0.1:7979`. Only you can reach that address. It needs no account and nothing else from the internet.
+<table>
+  <tr>
+    <td width="26%"><img src="assets/illustrations/getting-started.webp" width="100%" alt="The character walks and waves"></td>
+    <td width="74%"><kbd>1</kbd> &nbsp;Install <a href="https://nodejs.org">Node.js</a>, version 22 or newer.<br><br><kbd>2</kbd> &nbsp;Download the zip from the <a href="https://github.com/vinclairvn/stacktally/releases/latest">latest release</a> and unzip it into a folder you keep.<br><br><kbd>3</kbd> &nbsp;Double-click <code>start.cmd</code> on Windows, or run <code>./start.sh</code> on macOS and Linux.</td>
+  </tr>
+</table>
 
-**1. Install Node.js** (once). Download it from [nodejs.org](https://nodejs.org), version 22 or newer, and install it with the default choices.
+Your browser opens stacktally at `http://127.0.0.1:7979`, an address that other computers cannot reach. A short setup asks what you pay for and suggests common plans with their usual price, so you correct a number instead of typing everything. You can skip it.
 
-**2. Get stacktally.** On this page, press **Code**, then **Download ZIP**. Unzip it into a folder you keep, for example `Documents\stacktally`. With git: `git clone https://github.com/vinclairvn/stacktally`.
+The first page offers an icon for your desktop, so next time you open stacktally from there.
 
-**3. Open it.** In that folder, double-click `start.cmd` (Windows). On macOS or Linux, run `./start.sh` in a terminal. Your browser opens stacktally. A small window stays open while it runs: closing it closes stacktally. Your data is kept.
+### Try it with made-up data
 
-**Next time** do step 3 again. `stop.cmd` (or `./stop.sh`) closes it from outside the browser.
+```
+node bin/stacktally.js demo
+```
 
-Your data lives in `%LOCALAPPDATA%\StackTally` (Windows) or `~/.stacktally` (macOS, Linux), outside the stacktally folder, so a newer copy of stacktally opens the same data. Pass `--data <folder>` to keep it elsewhere.
-
-**Other ways**
-- A fixed version: the zip on [GitHub Releases](https://github.com/vinclairvn/stacktally/releases) holds the same files and changes only when you download a new one.
-- From a terminal, without keeping a folder: `npx github:vinclairvn/stacktally` (add `demo` to look around with made-up data). It runs from a temporary folder, so linking Claude Code needs one of the ways above.
-- To work on the code, see [CONTRIBUTING](.github/CONTRIBUTING.md).
-
-## Command line
-
-Every command accepts `--json`. Messages are English unless `settings.lang` or `STACKTALLY_LANG` says `vi`. The web UI uses the same `settings.lang` (else your browser language), and you can switch it in Settings. Full reference: [docs/cli.md](docs/cli.md).
-
-| Command | What it does |
-|---|---|
-| `stacktally` / `open` | Start the local server and open the browser |
-| `stacktally start [--port N] [--no-open]` | Run the server and keep this window open |
-| `stacktally stop` / `status` / `doctor` | Stop it, show its state, check the setup |
-| `stacktally demo` | Build a fictional workspace in your user folder (`StackTally-demo`) and open it |
-| `stacktally validate` | Check all data |
-| `stacktally apply ops.json [--dry]` | Write a batch of changes (backed up and logged) |
-| `stacktally find <text>` | Find records |
-| `stacktally summary` | AI quota, charges in the next 30 days, this month's spend, risks |
-| `stacktally risks` | Where too much depends on one place |
-| `stacktally import-csv <profile> <file.csv>` | Import a bank statement |
-| `stacktally match` | Suggest matches between bank transactions and plans |
-| `stacktally export <table>` | Export CSV (`ledger`, `subscriptions`, `domains`, `accounts`, `websites`) |
-| `stacktally inbox` / `backups` | Files waiting to import / list backups |
-| `stacktally logo list` / `logo add <provider>` | Providers without a logo / download one logo |
-
-With the npx form, put the command after the package: `npx github:vinclairvn/stacktally summary`.
+Run this in the stacktally folder. It opens the workspace you see in the pictures, apart from your own data.
 
 ## Data and privacy
 
-- One folder holds everything: `data/stacktally.json`, `backups/` (a copy on every save; the last 30, plus one per day for 14 days and one per week for 8 weeks, are kept) and `imports/` (invoices and statements you drop in).
-- The server listens on `127.0.0.1` only and checks every request.
-- It refuses to store passwords, API keys, tokens, cookies, recovery codes, full card numbers, CVV and PIN. Cards keep only the last 4 digits and the expiry month. One exception: an ntfy or webhook URL you enter for reminders may contain a secret token. It is saved in `data/stacktally.json` and in every backup made while it is set, is masked in Settings, and is left out of exports. Restoring a backup or replacing your data turns reminders off and drops it.
-- Network use is off by default. Only ntfy and webhook reminders, the update check, `stacktally logo add`, and the AI accounts you link (quota, sign-in and chat) reach the network, and only after you turn them on or run them. Chat sends your stacktally data with your question unless you switch that off. What each one sends and where: [What leaves your machine](.github/SECURITY.md#what-leaves-your-machine).
+A list like this says a lot about you, so it stays on your computer, in one folder you can copy or delete.
 
-More in [SECURITY](.github/SECURITY.md) and [docs/architecture.md](docs/architecture.md).
+<table>
+  <tr>
+    <td width="26%"><b>Where it is</b></td>
+    <td width="74%"><code>%LOCALAPPDATA%\StackTally</code> on Windows, <code>~/.stacktally</code> on macOS and Linux. Every save makes a backup there.</td>
+  </tr>
+  <tr>
+    <td width="26%"><b>Never stored</b></td>
+    <td width="74%">Passwords, API keys, full card numbers, CVV and PIN. Of a card it keeps the last 4 digits and the expiry month. A reminder address you enter may hold a secret token, and it is saved with your data.</td>
+  </tr>
+  <tr>
+    <td width="26%"><b>Network</b></td>
+    <td width="74%">Off until you turn on a feature that needs it: reminders, the update check, logo downloads, and the AI accounts you link.</td>
+  </tr>
+  <tr>
+    <td width="26%"><b>Chat</b></td>
+    <td width="74%">Sends your stacktally data with your question, unless you switch that off.</td>
+  </tr>
+</table>
 
-## Logos
+What each feature sends, and where, is listed in [what leaves your machine](.github/SECURITY.md#what-leaves-your-machine).
 
-Brand icons in `assets/logos/` come from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) and from [theSVG](https://github.com/glincker/thesvg) (Ideogram, Canva, Adobe, Slack, Disney+, Microsoft and a few others). The licence of a drawing covers only the file; the marks themselves stay with their owners. Versions and sources are in `assets/logos/sources.json`. Logos are trademarks of their owners and are used only to identify the services. A provider with no logo shows a tile with its first letters.
+> [!IMPORTANT]
+> Copy the data folder to another disk now and then. The backups sit beside your data, so a broken disk takes both.
 
-To add a logo we do not ship: `stacktally logo add "Provider name"` downloads it once from Simple Icons (or theSVG with `--from thesvg`) into `<workspace>/logos/` and links it to the provider. See [docs/cli.md](docs/cli.md#logos).
+## Questions
+
+<details>
+<summary><b>Does it connect to my bank?</b></summary>
+
+No. You add plans yourself, or drop in a CSV statement that you downloaded from your bank.
+
+</details>
+
+<details>
+<summary><b>Can I open it on my phone?</b></summary>
+
+Not over the network. Only the computer it runs on can open it. You can export the calendar and see the dates on your phone.
+
+</details>
+
+<details>
+<summary><b>What happens to my data when I install a new version?</b></summary>
+
+It stays. Your data lives outside the stacktally folder, so the new version opens the same data.
+
+</details>
+
+<details>
+<summary><b>How do I remove it?</b></summary>
+
+Delete the stacktally folder, and the data folder if you no longer want the data. If you linked Claude Code, disconnect it on the AI accounts page first.
+
+</details>
 
 ## Contributing
 
-Small on purpose: Node 22, no dependencies, no build step. Read [CONTRIBUTING](.github/CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Docs: [architecture](docs/architecture.md), [data model](docs/data-model.md), [CLI](docs/cli.md), [changelog](CHANGELOG.md).
+Bug reports, ideas and pull requests are welcome: start with [CONTRIBUTING](.github/CONTRIBUTING.md). How it works: [architecture](docs/architecture.md), [data model](docs/data-model.md), [changelog](CHANGELOG.md).
 
-MIT © 2026 VINCLAIR. Nunito font under the SIL Open Font License 1.1.
+MIT © 2026 VINCLAIR · [vinclair.cloud](https://vinclair.cloud) · [Threads](https://www.threads.net/@vinclair.93)
 
-## By VINCLAIR
+The MIT license covers the code. The stacktally name, the logo and the character drawings are not part of it and belong to VINCLAIR.
 
-stacktally is a product of VINCLAIR.
-
-- Website: [vinclair.cloud](https://vinclair.cloud)
-- Threads: [@vinclair.93](https://www.threads.net/@vinclair.93)
+Service logos belong to their owners and only identify the services ([sources](assets/logos/sources.json)). Nunito font: SIL Open Font License 1.1.

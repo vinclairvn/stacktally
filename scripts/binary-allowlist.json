@@ -50,12 +50,72 @@
   "assets/illustrations/welcome.webp": [
     "2e9e88f93b489128f55b702544e34ff62d784602d763939071d9116a9043ece8"
   ],
+  "docs/images/ai-dark.webp": [
+    "64cb196aa20cd3244f262953fc984be65980c27e0db12a9f264736614472eb0c"
+  ],
+  "docs/images/ai-vi-dark.webp": [
+    "c3b263f9a25d2cef08a089e317dc019b125001c872d79cd9108c4d4a7fa8ba0a"
+  ],
+  "docs/images/ai-vi.webp": [
+    "ecc6cc4c9a068a1d2ea5d239343ccc56e4de7fff276924aafeabf5005180b5e6"
+  ],
+  "docs/images/ai.webp": [
+    "bce31af7bb54fcf4211df9e33253cdeba500a5a11877f1a7a77177318d59312f"
+  ],
+  "docs/images/banner-vi.webp": [
+    "6658906cdb3c7a5651fb9cdfa7c4c032bb4c2333fcc2c7e3ab8382c42829bb6b"
+  ],
+  "docs/images/banner.webp": [
+    "5b9373d125a4ab1eaa7d290ea8d78323c7da2ff649cbf005b6b9d13a225f890e"
+  ],
+  "docs/images/button-demo-vi.webp": [
+    "a3dcaddbd816d536d1901c1f3d10ed1da1605bba825e306343d2a98093e805c2"
+  ],
+  "docs/images/button-demo.webp": [
+    "11946ee8ffeb7201910aec5cbe75bf74af787bada79908331fde91cbb8ad35e5"
+  ],
+  "docs/images/button-download-vi.webp": [
+    "0c4e0f0f9e6bc08454bf827bdfe7cf001666a9f66347569f39eab483d3dc65c7"
+  ],
+  "docs/images/button-download.webp": [
+    "342bcc1f26f889927634dc46d6bc06ebf596aa512f3e80eda946fd2ca5431e45"
+  ],
+  "docs/images/button-en.webp": [
+    "e13e4095992dd8688fb22ac345ad195c3843a61af5d1245c92282c17566a980a"
+  ],
+  "docs/images/button-vi.webp": [
+    "65a429527bcba06e7f5255158e4d32cae0a20293fffde142926baa4c661c1777"
+  ],
+  "docs/images/save-dark.webp": [
+    "ea327ca0123f0e6eb89c1085daca4e509713088bbccff30857c35a7f2f03c8b8"
+  ],
+  "docs/images/save-vi-dark.webp": [
+    "af21480e834376505c45aba32608ee71720ad62241433576cdc75b0300c3479c"
+  ],
+  "docs/images/save-vi.webp": [
+    "e51965faa39f686b6597370a06d9dac0874ab7892bd32cb4250db909f901c97b"
+  ],
+  "docs/images/save.webp": [
+    "7e91e406a6af6c25e34337f7818167e2725722a6c0cdb129d9c01ac463d0ef92"
+  ],
   "docs/images/today-dark.png": [
     "3b091e0685bfcb100cc3d782ab2badf386a4109c00ccb278467f62eaf571e66c",
     "989ea8b96ca0019c5f51dac7cd2345c2b2cb2129c9544d88452ab1922bcdf64d"
   ],
+  "docs/images/today-dark.webp": [
+    "d61c4ec378d339224dafeed3ea083d1fbcdef29621d8442a0e6a217cf81cc56a"
+  ],
+  "docs/images/today-vi-dark.webp": [
+    "159397c734522e1b192b39a3ab6e20cf175c81e609931d9fc63e02c65997c2c4"
+  ],
+  "docs/images/today-vi.webp": [
+    "7f9a271820fd33cddef2217b6cc1936a2014c28aa624e3075afd9bb97169b625"
+  ],
   "docs/images/today.png": [
     "e415e464d3d8ddb41ab2e3f4f789d81630c47af2b0e48e2a311740b73c98a77b",
     "f598d9e67c61b4c4ef18dc322bdfc4c3b538b48fd352dfc9f74c07aeccf3f98d"
+  ],
+  "docs/images/today.webp": [
+    "0ddc6f7ae226a3ba724757680fc1e307a9d87906875dbca371918be46358445a"
   ]
 }

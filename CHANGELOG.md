@@ -2,6 +2,19 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The README opens with pictures of the app as it is now and tells what the app is for: why it exists, what renews next, which AI account to use, what to drop, then install. The table of commands moved to `docs/cli.md`.
+- The README says the MIT license covers the code; the stacktally name, the logo and the character drawings belong to VINCLAIR.
+- The demo workspace is a small web studio: 13 plans, 6 domains, 5 websites, 4 projects, 5-hour and weekly AI quota, and months that differ.
+
+### Fixed
+- Vietnamese: the warning before your data is replaced, and its button, had lost their accents and could not be read.
+- The note about domains with no website names the page that lists them. It still named a page that 0.4.0 removed.
+- A pull request from a fork no longer fails CI because of the email in its commits.
+- The Vietnamese README lists every feature that uses the network: AI quota, sign-in and chat were missing.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
