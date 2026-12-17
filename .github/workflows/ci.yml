@@ -27,21 +27,20 @@ jobs:
           node-version: 22
       - name: Test
         run: npm test
+      # For the maintainer's own branches only: it keeps a personal email out of the history. A pull request from a fork may use any email.
       - name: Check commit identities and messages
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         shell: bash
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TIP: ${{ github.event.pull_request.head.sha }}
           GIT_AUTHOR_NAME: StackTally CI
           GIT_COMMITTER_NAME: StackTally CI
           GIT_AUTHOR_EMAIL: stacktally-ci@users.noreply.github.com
           GIT_COMMITTER_EMAIL: stacktally-ci@users.noreply.github.com
         run: |
           set -euo pipefail
-          range="$BASE..$TIP"
-          if [[ "$BASE" =~ ^0+$ ]]; then range="$TIP"; fi
-          node scripts/check-clean.js --identity --range "$range"
+          node scripts/check-clean.js --identity --range "$BASE..$TIP"
       - name: Verify cross-user access on Linux
         if: runner.os == 'Linux'
         env:

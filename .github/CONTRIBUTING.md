@@ -66,7 +66,7 @@ The hook checks the effective Git author and committer (including environment ov
 
 ## Pull requests
 
-- One change per pull request, with a short description of what and why.
+- One change per pull request, with a short description of what and why. From a fork, your commits may use any name and email; the identity rules above are for the maintainer.
 - `npm test` and `npm run check:clean` pass. CI runs on Linux, Windows and macOS.
 - If you touched the interface, check the pages you changed in the light and the dark theme on the demo workspace.
 - No new dependencies without asking in an issue first.
