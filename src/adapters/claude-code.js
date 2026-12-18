@@ -128,7 +128,7 @@ export async function login({ tool, signal, configDir }) {
   } catch { return { ok: false, code: 'malformed' }; }
 }
 // Signing in to one more account, in a folder of its own. email only fills in the sign-in page.
-export const signIn = ({ tool, folder, email, signal }) => runSignIn(tool, ['auth', 'login', '--claudeai', '--email', email], { configDir: folder, signal });
+export const signIn = ({ tool, folder, email, signal, onUrl }) => runSignIn(tool, ['auth', 'login', '--claudeai', '--email', email], { configDir: folder, signal, onUrl, hosts: ['claude.ai', 'claude.com'] });
 export const signOut = ({ tool, folder }) => run(tool, ['auth', 'logout'], { configDir: folder });
 export const who = async ({ tool, folder, signal }) => (await login({ tool, configDir: folder, signal })).display?.email ?? null;
 export default { id, capabilities, detect, collect, login, cached, renew, signIn, signOut, who };

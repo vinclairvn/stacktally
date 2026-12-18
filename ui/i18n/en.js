@@ -484,6 +484,7 @@ export default {
   'ai.sg_other': 'Another account',
   'ai.sg_email': 'Type the email, then choose where to sign in',
   'ai.sg_opened': '{site} page opened',
+  'ai.sg_link': 'No sign-in page? Open it',
   'ai.sg_there': 'Sign in on that page',
   'ai.sg_number': 'See what is used',
   'ai.sg_check': 'Check that the page shows this email before you agree.',

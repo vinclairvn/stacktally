@@ -129,7 +129,7 @@ export function usageService(dir, options = {}) {
       unsure.push({ id, adapter, windows, accountIds: item.accountIds });
     }
     const live = liveReadings(db, entries);
-    return { tools, sources: links, unsure, live, signin: signin && { id: signin.id, state: signin.state, adapter: signin.adapter, email: signin.email, candidate: signin.candidate, got: signin.got }, turns: turnTotals(dir, now()) };
+    return { tools, sources: links, unsure, live, signin: signin && { id: signin.id, state: signin.state, adapter: signin.adapter, email: signin.email, candidate: signin.candidate, got: signin.got, url: signin.state === 'waiting' ? signin.url ?? null : null }, turns: turnTotals(dir, now()) };
   }
   // A further account gets a folder of its own, so the usual login stays as it is.
   function folderFor(adapter, email) {
@@ -172,7 +172,8 @@ export function usageService(dir, options = {}) {
       if (fresh) fs.mkdirSync(folder, { mode: 0o700 });
       let state = 'failed';
       try {
-        const got = await kind.signIn({ tool, folder: own(folder), email, signal }) ? await kind.who({ tool, folder: own(folder), signal }) : null;
+        const onUrl = url => { if (signin === item) item.url = url; };
+        const got = await kind.signIn({ tool, folder: own(folder), email, signal, onUrl }) ? await kind.who({ tool, folder: own(folder), signal }) : null;
         if (sameMail(got, email)) { item.candidate = candidateOf(folder); if (item.candidate) state = 'done'; }
         // The browser was signed in to somebody else: that login is undone, so the folder never holds an account nobody chose.
         else if (got) { await kind.signOut({ tool, folder: own(folder) }); item.got = got; state = 'other'; }

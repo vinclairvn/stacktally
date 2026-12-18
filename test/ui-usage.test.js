@@ -503,3 +503,10 @@ test('F3 preview discloses the embedded command and private sibling backup', () 
   setLang('vi');
   assert.match(lineBody({ before: 'old', after: 'new' }), /lệnh cũ.*dòng mới.*Bản sao riêng.*cùng thư mục/);
 });
+
+test('the waiting sign-in row offers the printed link, and only an https one', () => {
+  const rows = signinRows(), wait = rows[rows.length - 1]?.a.id;
+  assert.match(signinBody(rows, { wait, url: 'https://claude.ai/oauth/authorize?a=1&b=2' }), /<p class="sg-u"><a href="https:\/\/claude\.ai\/oauth\/authorize\?a=1&amp;b=2" target="_blank" rel="noopener noreferrer"/);
+  assert.doesNotMatch(signinBody(rows, { wait, url: 'javascript:alert(1)' }), /sg-u/);
+  assert.doesNotMatch(signinBody(rows, { wait }), /sg-u/);
+});

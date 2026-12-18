@@ -484,6 +484,7 @@ export default {
   'ai.sg_other': 'Tài khoản khác',
   'ai.sg_email': 'Gõ email, rồi chọn nơi đăng nhập',
   'ai.sg_opened': 'Đã mở trang {site}',
+  'ai.sg_link': 'Không thấy trang đăng nhập? Mở trang',
   'ai.sg_there': 'Đăng nhập trên trang đó',
   'ai.sg_number': 'Hiện số đã dùng',
   'ai.sg_check': 'Xem trang đó có đúng email này không rồi mới bấm đồng ý.',

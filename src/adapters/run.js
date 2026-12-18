@@ -163,12 +163,25 @@ export async function run(tool, args = [], { input = '', home, configDir, timeou
 }
 
 // The provider's own program signs the person in: it opens the provider's page in their browser, waits for the answer and keeps the token
-// in its own folder. Stacktally starts and stops it, and reads nothing it prints.
-export async function runSignIn(tool, args, { home, configDir, signal }) {
+// in its own folder. Stacktally starts and stops it. Of what it prints, only the sign-in page address is read: the first https link on one of
+// the provider's sign-in hosts, handed to onUrl so the app can offer it when no browser tab opened. Nothing else is kept.
+export function signInLink(text, hosts) {
+  for (const m of String(text).matchAll(/https:\/\/[^\s"'<>]+/g)) {
+    try { const u = new URL(m[0]); if (u.protocol === 'https:' && !u.username && !u.password && !u.port && hosts.includes(u.hostname)) return u.href; } catch { /* not a link */ }
+  }
+  return null;
+}
+export async function runSignIn(tool, args, { home, configDir, signal, hosts = [], onUrl }) {
   const program = await startProgram(tool, args, { home, configDir, signal });
   if (!program.ok) return false;
   const { child, close } = program;
-  child.stdout.resume();
+  let seen = '', found = !onUrl || !hosts.length;
+  child.stdout.on('data', chunk => {
+    if (found) return;
+    seen = (seen + chunk).slice(-16384);
+    const url = signInLink(seen.slice(0, seen.lastIndexOf('\n') + 1), hosts);
+    if (url) { found = true; seen = ''; onUrl(url); }
+  });
   const code = await new Promise(resolve => {
     child.once('exit', resolve);
     child.once('error', () => resolve(null));

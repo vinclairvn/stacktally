@@ -344,9 +344,11 @@ export function signinRows() {
   }).sort((x, y) => (x.state === 'go') - (y.state === 'go'));
 }
 // wait: the account being signed in to (its id, or '' for one that is not in the list). said: what went wrong, under that same row. fresh: linked just now.
-export function signinBody(rows, { wait, said, at, fresh, other } = {}) {
-  const busy = wait !== undefined, track = adapter => '<ol class="sg-t" role="status">' + [['ok', 'ai.sg_opened'], ['now', 'ai.sg_there'], ['', 'ai.sg_number']].map(([k, key]) =>
-    '<li class="' + k + '"><i>' + (k === 'ok' ? ic('check') : '') + '</i>' + h(t(key, { site: SIGN_IN[adapter].site })) + '</li>').join('') + '</ol>';
+// url: the sign-in page the provider's program printed, offered in case no browser tab opened (the server passes only https links on the provider's own sign-in hosts).
+export function signinBody(rows, { wait, said, at, fresh, other, url } = {}) {
+  const busy = wait !== undefined, link = url && /^https:\/\//.test(url) ? '<p class="sg-u"><a href="' + h(url) + '" target="_blank" rel="noopener noreferrer" data-act="ext">' + ic('ext') + h(t('ai.sg_link')) + '</a></p>' : '';
+  const track = adapter => '<ol class="sg-t" role="status">' + [['ok', 'ai.sg_opened'], ['now', 'ai.sg_there'], ['', 'ai.sg_number']].map(([k, key]) =>
+    '<li class="' + k + '"><i>' + (k === 'ok' ? ic('check') : '') + '</i>' + h(t(key, { site: SIGN_IN[adapter].site })) + '</li>').join('') + '</ol>' + link;
   const chip = { ok: ['green', 'ai.connected'], paused: ['', 'ai.paused'], bad: ['red', 'ai.attention'], none: ['', 'ai.sg_missing'] };
   const error = id => said && at === id ? '<p class="ai-error" role="alert">' + h(said) + '</p>' : '';
   return '<div class="sg">' + rows.map(({ a, adapter, email, state }) => {
@@ -395,6 +397,7 @@ function signIn(trigger, first) {
       while (id === started && dialog.open) {
         await new Promise(resolve => setTimeout(resolve, 1000));
         const now = (await api('/api/usage').catch(() => null))?.signin;
+        if (now && id === started && now.id === started && now.state === 'waiting' && now.url && now.url !== view.url && dialog.open) show({ ...view, url: now.url });
         if (!now || id !== started || (now.id === started && now.state === 'waiting')) continue;
         id = null;
         if (now.id !== started || now.state !== 'done') throw new Error(now.state === 'other' ? t('ai.sg_wrong', { got: now.got, email: now.email }) : t('ai.sg_failed'));

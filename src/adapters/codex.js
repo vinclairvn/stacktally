@@ -91,7 +91,7 @@ export async function collect({ home, expectedIdentity, tool = resolveTool(id), 
   return run(tool, ['app-server'], { home: home && resolve(home), timeout, protocol, signal });
 }
 
-export const signIn = ({ tool, folder, signal }) => runSignIn(tool, ['login'], { home: folder, signal });
+export const signIn = ({ tool, folder, signal, onUrl }) => runSignIn(tool, ['login'], { home: folder, signal, onUrl, hosts: ['auth.openai.com'] });
 export const signOut = ({ tool, folder }) => run(tool, ['logout'], { home: folder });
 export const who = async ({ tool, folder, signal }) => (await collect({ tool, home: folder, signal })).display?.email ?? null;
 export default { id, capabilities, detect, collect, signIn, signOut, who };

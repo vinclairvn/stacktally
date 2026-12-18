@@ -785,3 +785,27 @@ test('F11 wipe, restore and replace never restart collection', async t => {
     assert.equal((await svc.refresh(source))[0].code, 'waiting');
   }
 });
+
+test('while a sign-in waits, the page gets the sign-in link the program printed, and only a link on the provider\'s sign-in host', async t => {
+  const { dir, options } = workspace(t);
+  const printing = lines => { options.tools['claude-code'] = { file: process.execPath, args: ['-e', `
+    const a = process.argv.slice(1);
+    if (a.includes('--version')) console.log('2.1.337');
+    else if (a[1] === 'login') { process.stdout.write(${JSON.stringify(lines)}); setTimeout(() => {}, 60000); }
+    else console.log(JSON.stringify({ loggedIn: false }));`, '--'] }; };
+  const svc = usageService(dir, options); t.after(() => svc.close());
+  const wait = async id => { for (let i = 0; i < 100; i++) { const { signin } = await svc.status(); if (signin.id === id && signin.url) return signin; await new Promise(r => setTimeout(r, 50)); } return (await svc.status()).signin; };
+  printing('Opening browser to sign in…\nIf the browser didn\'t open, visit:\nhttps://evil.example/oauth?x=1\nhttps://claude.ai/oauth/authorize?code=true&login_hint=a%40example.invalid\nPaste code here if prompted > ');
+  const { id } = await svc.request('signin', { adapter: 'claude-code', email: 'a@example.invalid' });
+  const seen = await wait(id);
+  assert.equal(seen.state, 'waiting');
+  assert.equal(seen.url, 'https://claude.ai/oauth/authorize?code=true&login_hint=a%40example.invalid');
+  await svc.request('signin', { cancel: id });
+  for (let i = 0; i < 100 && (await svc.status()).signin.state === 'waiting'; i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal((await svc.status()).signin.url, null, 'the link goes away with the wait');
+  printing('visit http://claude.ai/x\nhttps://user:pw@claude.ai/x\nhttps://claude.ai.evil.example/x\n');
+  const other = await svc.request('signin', { adapter: 'claude-code', email: 'a@example.invalid' });
+  await new Promise(r => setTimeout(r, 600));
+  assert.equal((await svc.status()).signin.url, null, 'no plain http, no login in the link, no look-alike host');
+  await svc.request('signin', { cancel: other.id });
+});
