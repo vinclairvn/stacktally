@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.4] - 2026-12-18
 
 ### Fixed
 - Sign in: when no browser tab opens, the Sign in window now shows the provider's sign-in link so you can open it yourself. Only an https link on the provider's own sign-in host is shown.
@@ -290,6 +290,7 @@ First public version.
 - Edits made while a save is in flight are kept and saved next.
 - A missing `xdg-open` or `open` no longer crashes the CLI; the address is printed instead.
 
+[0.4.4]: https://github.com/vinclairvn/stacktally/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/vinclairvn/stacktally/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/vinclairvn/stacktally/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/vinclairvn/stacktally/compare/v0.4.0...v0.4.1
