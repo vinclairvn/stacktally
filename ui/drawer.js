@@ -10,21 +10,8 @@ import { groupName } from './lib/tracking.js';
 import { COLL_NAME, L, S } from './state.js';
 
 // ---------- drawer ----------
-export var FIELDS = {
-  providers: [['name', 'text'], ['kind', 'enum', 'kind'], ['merchantAliases', 'list'], ['logo', 'text'], ['billingUrl', 'text'], ['website', 'text'], ['notes', 'textarea']],
-  projects: [['name', 'text'], ['kind', 'text'], ['status', 'enum', 'proj'], ['scope', 'enum', 'scope'], ['notes', 'textarea']],
-  emails: [['address', 'text'], ['providerId', 'ref', 'providers'], ['recoveryEmailId', 'ref', 'emails'], ['twoFA', 'enum', 'twoFA'], ['status', 'enum', 'acct'], ['notes', 'textarea']],
-  accounts: [['providerId', 'ref', 'providers'], ['platform', 'text'], ['handle', 'text'], ['profileUrl', 'text'], ['loginEmailId', 'ref', 'emails'], ['recoveryEmailId', 'ref', 'emails'], ['projectIds', 'refs', 'projects'], ['status', 'enum', 'acct'], ['twoFA', 'enum', 'twoFA'], ['createdAt', 'date'], ['lastActivityAt', 'date'], ['notes', 'textarea']],
-  paymentMethods: [['label', 'text'], ['bank', 'text'], ['network', 'enum', 'net'], ['type', 'text'], ['last4', 'text'], ['expMonth', 'number'], ['expYear', 'number'], ['ownerLabel', 'text'], ['statementCloseDay', 'number'], ['dueDay', 'number'], ['status', 'enum', 'pmst'], ['notes', 'textarea']],
-  subscriptions: [['name', 'text'], ['providerId', 'ref', 'providers'], ['accountId', 'ref', 'accounts'], ['plan', 'text'], ['tier', 'text'], ['category', 'enum', 'cat'], ['groupId', 'cgroup'], ['scope', 'enum', 'scope'], ['status', 'enum', 'sub'], ['cycle', 'enum', 'cycle'], ['termMonths', 'number'], ['price', 'money'], ['expectedRenewal', 'money'], ['priceVaries', 'check'], ['autoRenew', 'bool'], ['nextRenewalAt', 'date'], ['cancelsAt', 'date'], ['trialEndsAt', 'date'], ['paymentMethodId', 'ref', 'paymentMethods'], ['projectIds', 'refs', 'projects'], ['billingUrl', 'text'], ['todo', 'text'], ['todoNote', 'textarea'], ['notes', 'textarea']],
-  transactions: [['type', 'enum', 'type'], ['txnAt', 'date'], ['postedAt', 'date'], ['merchant', 'text'], ['original', 'money'], ['chargedVND', 'number'], ['fees', 'number'], ['paymentMethodId', 'ref', 'paymentMethods'], ['subscriptionId', 'ref', 'subscriptions'], ['domainId', 'ref', 'domains'], ['invoiceId', 'ref', 'invoices'], ['recon', 'enum', 'recon'], ['scope', 'enum', 'scope'], ['refundOf', 'ref', 'transactions'], ['notes', 'textarea']],
-  invoices: [['date', 'date'], ['plan', 'text'], ['total', 'money'], ['status', 'enum', 'inv'], ['subscriptionId', 'ref', 'subscriptions'], ['paymentMethodId', 'ref', 'paymentMethods'], ['transactionId', 'ref', 'transactions'], ['fileRef', 'text'], ['notes', 'textarea']],
-  domains: [['name', 'text'], ['registrarId', 'ref', 'providers'], ['registrarAccountId', 'ref', 'accounts'], ['registeredAt', 'date'], ['expiresAt', 'date'], ['autoRenew', 'bool'], ['autoRenewAt', 'date'], ['renewalPrice', 'money'], ['paymentMethodId', 'ref', 'paymentMethods'], ['dnsProvider', 'text'], ['projectId', 'ref', 'projects'], ['status', 'enum', 'dom'], ['notes', 'textarea']],
-  websites: [['name', 'text'], ['url', 'text'], ['domainId', 'ref', 'domains'], ['hostingId', 'ref', 'hostings'], ['cms', 'text'], ['projectId', 'ref', 'projects'], ['status', 'enum', 'web'], ['notes', 'textarea']],
-  hostings: [['name', 'text'], ['providerId', 'ref', 'providers'], ['accountId', 'ref', 'accounts'], ['plan', 'text'], ['type', 'text'], ['subscriptionId', 'ref', 'subscriptions'], ['notes', 'textarea']],
-  usageObs: [['accountId', 'ref', 'accounts'], ['observedAt', 'datetime'], ['weekPct', 'number'], ['resetWeekday', 'enum', 'wd'], ['resetTime', 'text'], ['note', 'textarea']],
-  evidence: [['type', 'text'], ['ref', 'text'], ['capturedAt', 'date'], ['note', 'textarea']]
-};
+// The fields a person can edit, per collection: [name, type, enum labels | ref collection]. One copy, in the core (core.FIELDS).
+export function fieldsOf(c) { return core.FIELDS[c] || []; }
 function showVal(c, f, r) {
   var v = r[f[0]], ty = f[1];
   if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '<span class="muted">—</span>';
@@ -57,9 +44,9 @@ var GROUPS = {
   hostings: [['grp.hosting', 'globe', 'domain', ['name', 'providerId', 'accountId', 'plan', 'type', 'subscriptionId']]],
   usageObs: [['grp.usage', 'refresh', 'claude', ['accountId', 'observedAt', 'weekPct', 'resetWeekday', 'resetTime']]]
 };
-export function groupsOf(c) { if (GROUPS[c]) return GROUPS[c]; return [['grp.info', 'list', 'data', (FIELDS[c] || []).map(function (f) { return f[0]; }).filter(function (k) { return k !== 'notes'; })]]; }
-export function restOf(c) { var used = {}; groupsOf(c).forEach(function (g) { g[3].forEach(function (k) { used[k] = 1; }); }); return (FIELDS[c] || []).filter(function (f) { return !used[f[0]]; }); }
-export function fieldOf(c, k) { return (FIELDS[c] || []).find(function (f) { return f[0] === k; }); }
+export function groupsOf(c) { if (GROUPS[c]) return GROUPS[c]; return [['grp.info', 'list', 'data', fieldsOf(c).map(function (f) { return f[0]; }).filter(function (k) { return k !== 'notes'; })]]; }
+export function restOf(c) { var used = {}; groupsOf(c).forEach(function (g) { g[3].forEach(function (k) { used[k] = 1; }); }); return fieldsOf(c).filter(function (f) { return !used[f[0]]; }); }
+export function fieldOf(c, k) { return fieldsOf(c).find(function (f) { return f[0] === k; }); }
 var STATUS_L = { subscriptions: 'sub', domains: 'dom', accounts: 'acct', emails: 'acct', projects: 'proj', invoices: 'inv' };
 // The head of a plan or an account is the same three-line card as everywhere else; the price line below a plan already has its date.
 function headName(c, r, status) {

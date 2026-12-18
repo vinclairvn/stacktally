@@ -1,11 +1,13 @@
 import { loadUsage } from './connections.js';
-import { api, apiRequest, loadFromServer } from './lib/api.js';
+import { api, apiRequest, loadFromServer, undoable } from './lib/api.js';
+import { flabel } from './drawer.js';
+import { fmtD, fmtMoney } from './lib/format.js';
 import { h, ic, openDialog } from './lib/dom.js';
 import { t } from './lib/i18n.js';
 import { logoOf, provTile } from './lib/logos.js';
 import { chatBlocked, chatMessage as message, chatSource, dayTime, usageRows } from './lib/rail.js';
-import { accountName, aiPlan, get, planTitle, planWho } from './lib/records.js';
-import { S } from './state.js';
+import { accountName, aiPlan, get, label, planTitle, planWho } from './lib/records.js';
+import { L, S } from './state.js';
 
 // ---------- chat: one assistant for the whole app, opened from the corner button ----------
 // It runs on one ChatGPT account at a time through Codex: the one with the most quota left, unless the person picks another.
@@ -16,13 +18,13 @@ let c = null; // the conversation
 let panel = null; // the open dialog
 
 function remember() {
-  try { sessionStorage.setItem(KEY, JSON.stringify(c?.id && !c.over ? { id: c.id, source: c.source, accountId: c.accountId, models: c.models, model: c.model, files: c.files, sent: c.sent, noData: c.noData } : {})); } catch { /* private mode: the chat ends with the page */ }
+  try { sessionStorage.setItem(KEY, JSON.stringify(c?.id && !c.over ? { id: c.id, source: c.source, accountId: c.accountId, models: c.models, model: c.model, files: c.files, sent: c.sent, refs: c.refs, rev: c.rev, noData: c.noData } : {})); } catch { /* private mode: the chat ends with the page */ }
 }
 function recall() {
   try { return JSON.parse(sessionStorage.getItem(KEY) || '{}'); } catch { return {}; }
 }
 const fresh = (source, accountId) => ({ source, accountId, id: null, models: [], model: null, files: 0, seq: 0, turns: [], busy: false, over: null, error: null,
-  share: null, preview: false, sent: null, noData: false, picking: false, draft: '' });
+  share: null, preview: false, sent: null, refs: null, rev: null, noData: false, picking: false, draft: '' });
 
 async function post(action, body) {
   const r = await api('/api/chat/' + action, { method: 'POST', body }).catch(() => null);
@@ -145,7 +147,9 @@ async function submit(text) {
     const body = { chat: c.id, text, model: c.model, request: crypto.randomUUID(), ...(attach ? { share: data.digest } : {}) };
     // One retry after a lost reply: the request id makes the server answer with the turn it already started.
     await post('send', body).catch(e => { if (e.code !== 'offline') throw e; return post('send', body); });
-    if (attach) c.sent = data.digest;
+    // The codes in the text the assistant read, and the revision it was read at: a proposed change is read against them.
+    if (attach) Object.assign(c, { sent: data.digest, refs: data.refs });
+    if (data) c.rev = data.rev;
     Object.assign(c, { draft: '' });
     field.value = ''; grow(field);
   } catch (e) {
@@ -182,6 +186,8 @@ async function onClick(e) {
       await start(c, pick.source.id, pick.row.a.id);
     }
   }
+  if (action === 'apply') applyChange(c, c.turns[+el.dataset.i]);
+  if (action === 'skip') { const turn = c.turns[+el.dataset.i]; if (turn) turn.skipped = true; }
   if (action === 'ask') { paint(c); await submit(el.dataset.q); return; }
   if (action === 'see') {
     if (c.preview) c.preview = false;
@@ -235,16 +241,76 @@ export function recordsIn(text) {
 }
 const recChip = x => '<button type="button" class="chat-rec" data-rec="' + h(x.col + ':' + x.rec.id) + '">' + logoOf(x.col, x.rec) + '<span>' + h(x.label) + '</span></button>';
 const count = n => Number(n).toLocaleString(document.documentElement.lang || undefined);
-function turnHtml(turn, last, c) {
+// ---------- a change the assistant proposes ----------
+// The answer may end with a <stacktally-change> block (core.chatChangeBlock). It is read once against the codes of the data the assistant
+// got (c.refs); Apply reads it again against the data as it is now and writes through the normal path, with Undo.
+export function changeOf(turn, last, c) {
+  const { block } = core.chatChangeBlock(turn.answer);
+  if (block === undefined || !turn.end || turn.end.status !== 'completed') return null;
+  turn.proposal ||= core.chatProposal(S.db, c.refs || {}, block);
+  const p = turn.proposal;
+  const state = turn.applied ? 'applied' : turn.skipped ? 'skipped' : !p.ok ? (p.code === 'unknown_ref' && !c.refs ? 'nodata' : 'bad') :
+    !last ? 'old' : S.pending.length || S.saving || S.baseRev !== c.rev ? 'stale' : 'ready';
+  return { p, state };
+}
+export function applyChange(c, turn) {
+  const last = turn === c.turns.at(-1), now = turn && changeOf(turn, last, c);
+  if (!now || now.state !== 'ready') return;
+  // Read again on the data as it is at the click: a field changed meanwhile is never overwritten blind.
+  const fresh = core.chatProposal(S.db, c.refs || {}, core.chatChangeBlock(turn.answer).block);
+  if (!fresh.ok) { turn.proposal = fresh; return; }
+  if (undoable(fresh.ops, t('chat.ch_done'), { plain: true })) turn.applied = true;
+  else c.error = t('chat.ch_cannot');
+}
+// A value as the app shows it. A record created in the same proposal is named from its own fields.
+function shown(row, value, p) {
+  if (value == null || value === '') return '—';
+  if (row.type === 'money') return fmtMoney(value);
+  if (row.type === 'date') return fmtD(value);
+  if (row.type === 'bool' || row.type === 'check') return t(value ? 'yes' : 'no');
+  if (row.type === 'enum') { const f = core.FIELDS[row.c]?.find(x => x[0] === row.field), names = f && L[f[2]]; return names?.[value] || String(value); }
+  if (row.type === 'ref') {
+    const rec = get(row.to, value) || p.ops.find(o => o.c === row.to && o.id === value)?.set;
+    return rec ? label(row.to, { id: value, ...rec }) : '—';
+  }
+  return String(value);
+}
+function changeHtml(turn, i, change) {
+  const { p, state } = change;
+  if (state === 'bad' || state === 'nodata') {
+    const why = p.code === 'invalid' ? t('chat.ch_why.invalid', { first: p.errors?.[0]?.code || '' }) : t('chat.ch_why.' + p.code);
+    return '<p class="chat-s ai-error">' + h(state === 'nodata' ? t('chat.ch_nodata') : t('chat.ch_bad', { why })) + '</p>';
+  }
+  const items = p.items.map(item => {
+    const rec = item.isNew ? p.ops.find(o => o.id === item.id).set : get(item.c, item.id);
+    const name = label(item.c, { id: item.id, ...rec });
+    const prov = item.c === 'providers' ? item.id : rec?.providerId || rec?.registrarId;
+    const tile = item.c === 'paymentMethods' || !prov ? ic(item.c === 'paymentMethods' ? 'cards' : 'accounts') : provTile(prov, rec?.platform);
+    return '<div class="chat-ch-rec"><span class="chat-ch-logo">' + tile + '</span><b>' + h(name) + '</b><span class="chip">' + h(t(item.isNew ? 'chat.ch_new' : 'chat.ch_edit')) + '</span></div>' +
+      '<table class="chat-ch-t"><tbody>' + item.rows.map(row => {
+        row.c = item.c;
+        const before = shown(row, row.before, p), after = shown(row, row.after, p);
+        return '<tr><th>' + h(flabel(item.c, row.field)) + '</th><td>' + (item.isNew ? '' : '<s>' + h(before) + '</s><span class="chat-ch-to">→</span>') + (item.isNew ? '<b>' + h(after) + '</b>' : '<b class="chat-ch-new">' + h(after) + '</b>') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }).join('');
+  const foot = state === 'ready' ? '<div class="chat-ch-f"><button type="button" class="btn pri" data-chat="apply" data-i="' + i + '">' + ic('check') + h(t('chat.ch_apply')) + '</button>' +
+      '<button type="button" class="btn" data-chat="skip" data-i="' + i + '">' + h(t('chat.ch_skip')) + '</button></div>' :
+    '<p class="chat-s' + (state === 'stale' ? ' ai-error' : '') + '">' + h(t({ applied: 'chat.ch_applied', skipped: 'chat.ch_skipped', old: 'chat.ch_old', stale: 'chat.ch_stale' }[state])) + '</p>';
+  return '<div class="chat-ch' + (state === 'ready' ? '' : ' done') + '"><div class="chat-ch-h"><span class="sh-ic sc-up">' + ic('pen') + '</span><div><h3>' + h(t('chat.ch_title')) + '</h3>' +
+    (state === 'ready' ? '<p>' + h(t('chat.ch_note')) + '</p>' : '') + '</div></div>' + items + foot + '</div>';
+}
+function turnHtml(turn, last, c, i) {
   const { end } = turn, running = last && c.busy && !end;
   const state = !end ? '' : end.status === 'interrupted' ? t('chat.stopped') : end.status === 'lost' ? t('chat.lost') :
     end.status === 'refused' ? t('chat.not_sent') + ' ' + message(end.code) : end.status === 'failed' ? message(end.code || 'failed') : '';
-  const recs = end && turn.answer ? recordsIn(turn.answer) : [];
+  const said = core.chatChangeBlock(turn.answer).text, change = changeOf(turn, last, c);
+  const recs = end && said ? recordsIn(said) : [];
   return '<div class="chat-q">' + h(turn.question) + '</div>' + (turn.shared ? '<small class="chat-tag">' + h(t('chat.with_data')) + '</small>' : '') +
-    (turn.answer || running ? '<div class="chat-ar"><span class="chat-ic">' + ic('ai') + '</span><div class="chat-a' + (running ? ' on' : '') + '">' + h(turn.answer || t('chat.thinking')) + '</div></div>' : '') +
+    (said || running ? '<div class="chat-ar"><span class="chat-ic">' + ic('ai') + '</span><div class="chat-a' + (running ? ' on' : '') + '">' + h(said || t('chat.thinking')) + '</div></div>' : '') +
     (recs.length ? '<div class="chat-recs">' + recs.map(recChip).join('') + '</div>' : '') +
     (state ? '<p class="chat-s' + (end.status === 'interrupted' ? '' : ' ai-error') + '">' + h(state) + '</p>' : '') +
-    (end?.tokens ? '<small class="chat-n">' + h(t('chat.tokens', { total: count(end.tokens.total), input: count(end.tokens.input), cached: count(end.tokens.cached), output: count(end.tokens.output) })) + '</small>' : '');
+    (end?.tokens ? '<small class="chat-n">' + h(t('chat.tokens', { total: count(end.tokens.total), input: count(end.tokens.input), cached: count(end.tokens.cached), output: count(end.tokens.output) })) + '</small>' : '') +
+    (change ? changeHtml(turn, i, change) : '');
 }
 const SUGGEST = ['chat.s_renew', 'chat.s_quota', 'chat.s_card'];
 export function logHtml(c) {
@@ -252,7 +318,7 @@ export function logHtml(c) {
   const a = get('accounts', c.accountId), provider = get('providers', a?.providerId)?.name || 'OpenAI';
   const intro = '<div class="chat-i"><p>' + h(t('chat.private', { provider })) + '</p>' + (c.files ? '<p>' + h(t('chat.files')) + '</p>' : '') + '</div>' +
     (c.id && !c.over ? '<div class="chat-sug">' + SUGGEST.map(k => '<button type="button" class="chat-q-s" data-chat="ask" data-q="' + h(t(k)) + '">' + h(t(k)) + '</button>').join('') + '</div>' : '');
-  return (c.turns.length || !c.id ? '' : intro) + c.turns.map((turn, i) => turnHtml(turn, i === c.turns.length - 1, c)).join('') +
+  return (c.turns.length || !c.id ? '' : intro) + c.turns.map((turn, i) => turnHtml(turn, i === c.turns.length - 1, c, i)).join('') +
     (c.over ? '<p class="chat-s ai-error">' + h(message(c.over)) + '</p><button type="button" class="btn" data-chat="new">' + h(t('chat.new')) + '</button>' : '') +
     (c.error ? '<p class="chat-s ai-error" role="alert">' + h(c.error) + '</p>' + (c.id ? '' : '<button type="button" class="btn" data-chat="new">' + h(t('chat.again')) + '</button>') : '');
 }

@@ -28,6 +28,22 @@ var core = (function () {
     evidence:       { prefix: 'ev', req: ['type'], enums: { type: ['screenshot', 'invoice', 'csv', 'chat', 'manual', 'email'] } },
     audit:          { prefix: 'au', req: ['at', 'op'] }
   };
+  // What a person can edit, per collection: [field, type, enum label group (UI) | ref collection]. The record editor and the chat read it.
+  var FIELDS = {
+    providers: [['name', 'text'], ['kind', 'enum', 'kind'], ['merchantAliases', 'list'], ['logo', 'text'], ['billingUrl', 'text'], ['website', 'text'], ['notes', 'textarea']],
+    projects: [['name', 'text'], ['kind', 'text'], ['status', 'enum', 'proj'], ['scope', 'enum', 'scope'], ['notes', 'textarea']],
+    emails: [['address', 'text'], ['providerId', 'ref', 'providers'], ['recoveryEmailId', 'ref', 'emails'], ['twoFA', 'enum', 'twoFA'], ['status', 'enum', 'acct'], ['notes', 'textarea']],
+    accounts: [['providerId', 'ref', 'providers'], ['platform', 'text'], ['handle', 'text'], ['profileUrl', 'text'], ['loginEmailId', 'ref', 'emails'], ['recoveryEmailId', 'ref', 'emails'], ['projectIds', 'refs', 'projects'], ['status', 'enum', 'acct'], ['twoFA', 'enum', 'twoFA'], ['createdAt', 'date'], ['lastActivityAt', 'date'], ['notes', 'textarea']],
+    paymentMethods: [['label', 'text'], ['bank', 'text'], ['network', 'enum', 'net'], ['type', 'text'], ['last4', 'text'], ['expMonth', 'number'], ['expYear', 'number'], ['ownerLabel', 'text'], ['statementCloseDay', 'number'], ['dueDay', 'number'], ['status', 'enum', 'pmst'], ['notes', 'textarea']],
+    subscriptions: [['name', 'text'], ['providerId', 'ref', 'providers'], ['accountId', 'ref', 'accounts'], ['plan', 'text'], ['tier', 'text'], ['category', 'enum', 'cat'], ['groupId', 'cgroup'], ['scope', 'enum', 'scope'], ['status', 'enum', 'sub'], ['cycle', 'enum', 'cycle'], ['termMonths', 'number'], ['price', 'money'], ['expectedRenewal', 'money'], ['priceVaries', 'check'], ['autoRenew', 'bool'], ['nextRenewalAt', 'date'], ['cancelsAt', 'date'], ['trialEndsAt', 'date'], ['paymentMethodId', 'ref', 'paymentMethods'], ['projectIds', 'refs', 'projects'], ['billingUrl', 'text'], ['todo', 'text'], ['todoNote', 'textarea'], ['notes', 'textarea']],
+    transactions: [['type', 'enum', 'type'], ['txnAt', 'date'], ['postedAt', 'date'], ['merchant', 'text'], ['original', 'money'], ['chargedVND', 'number'], ['fees', 'number'], ['paymentMethodId', 'ref', 'paymentMethods'], ['subscriptionId', 'ref', 'subscriptions'], ['domainId', 'ref', 'domains'], ['invoiceId', 'ref', 'invoices'], ['recon', 'enum', 'recon'], ['scope', 'enum', 'scope'], ['refundOf', 'ref', 'transactions'], ['notes', 'textarea']],
+    invoices: [['date', 'date'], ['plan', 'text'], ['total', 'money'], ['status', 'enum', 'inv'], ['subscriptionId', 'ref', 'subscriptions'], ['paymentMethodId', 'ref', 'paymentMethods'], ['transactionId', 'ref', 'transactions'], ['fileRef', 'text'], ['notes', 'textarea']],
+    domains: [['name', 'text'], ['registrarId', 'ref', 'providers'], ['registrarAccountId', 'ref', 'accounts'], ['registeredAt', 'date'], ['expiresAt', 'date'], ['autoRenew', 'bool'], ['autoRenewAt', 'date'], ['renewalPrice', 'money'], ['paymentMethodId', 'ref', 'paymentMethods'], ['dnsProvider', 'text'], ['projectId', 'ref', 'projects'], ['status', 'enum', 'dom'], ['notes', 'textarea']],
+    websites: [['name', 'text'], ['url', 'text'], ['domainId', 'ref', 'domains'], ['hostingId', 'ref', 'hostings'], ['cms', 'text'], ['projectId', 'ref', 'projects'], ['status', 'enum', 'web'], ['notes', 'textarea']],
+    hostings: [['name', 'text'], ['providerId', 'ref', 'providers'], ['accountId', 'ref', 'accounts'], ['plan', 'text'], ['type', 'text'], ['subscriptionId', 'ref', 'subscriptions'], ['notes', 'textarea']],
+    usageObs: [['accountId', 'ref', 'accounts'], ['observedAt', 'datetime'], ['weekPct', 'number'], ['resetWeekday', 'enum', 'wd'], ['resetTime', 'text'], ['note', 'textarea']],
+    evidence: [['type', 'text'], ['ref', 'text'], ['capturedAt', 'date'], ['note', 'textarea']]
+  };
   var ADAPTERS = ['codex', 'claude-code', 'manual']; // where a reading can come from
   // Settings with a fixed set of values. Other settings are free-form. lang = language of the CLI and server text (unset = STACKTALLY_LANG, then en).
   var CURRENCY_RE = /^[A-Z]{3}$/;
@@ -1180,8 +1196,19 @@ var core = (function () {
   // What the chat assistant reads: one plain-text picture of the workspace in the reader's language, so the user can check exactly
   // what is sent. Names are cleaned as in aiSpendText (no address, record id, link or long number); a card is its label and last 4 digits;
   // an account is its handle or the part of its login before the @. `limit` caps the rows of each list.
-  function chatContext(db, nowMs, lang, text, limit) {
+  function chatContext(db, nowMs, lang, text, limit) { return chatShare(db, nowMs, lang, text, limit).text; }
+  // The same text, plus refs: { code: { c, id } } for the short codes ([p1], [d2], [c1], [a3], [v4]) that end each row. The codes let the
+  // assistant name a record in a proposed change (chatProposal) without seeing its id; the map stays on this computer.
+  var CHAT_TAG = { subscriptions: 'p', domains: 'd', paymentMethods: 'c', accounts: 'a', providers: 'v' };
+  function chatShare(db, nowMs, lang, text, limit) {
     limit = limit || 60;
+    var refs = {}, tags = {}, counts = {};
+    function tag(c, id) {
+      if (!id) return '';
+      var key = c + ':' + id;
+      if (!tags[key]) { counts[c] = (counts[c] || 0) + 1; tags[key] = CHAT_TAG[c] + counts[c]; refs[tags[key]] = { c: c, id: id }; }
+      return '[' + tags[key] + ']';
+    }
     var ix = index(db), cur = reportCurrencyOf(db), locale = lang === 'vi' ? 'vi-VN' : 'en-US';
     function amount(n, c) { return n == null ? '?' : currencyCodeText(n, c, locale, currencyDigits(c)); }
     function money(m) { return m && m.amount != null ? amount(m.amount, m.currency || cur) : ''; }
@@ -1223,30 +1250,161 @@ var core = (function () {
       .map(function (s) {
         var m = s.price || s.expectedRenewal;
         return [plan(s), provider(s.providerId), money(m) + (m && s.cycle ? ' / ' + s.cycle : ''), s.status === 'active' ? '' : s.status,
-          s.status === 'canceling' ? text('ctxKind_cancels') + ' ' + day(parseT(s.cancelsAt) || parseT(s.nextRenewalAt)) : s.nextRenewalAt ? text('ctxNext', { date: day(parseT(s.nextRenewalAt)) }) : '', card(s.paymentMethodId)];
+          s.status === 'canceling' ? text('ctxKind_cancels') + ' ' + day(parseT(s.cancelsAt) || parseT(s.nextRenewalAt)) : s.nextRenewalAt ? text('ctxNext', { date: day(parseT(s.nextRenewalAt)) }) : '', card(s.paymentMethodId), tag('subscriptions', s.id)];
       }));
     list('ctxDomains', db.domains.filter(function (d) { return ['closed', 'expired'].indexOf(d.status) < 0; }).map(function (d) {
       var sites = db.websites.filter(function (w) { return w.domainId === d.id && w.status !== 'closed'; }).map(function (w) { return clean(w.name); });
       return [clean(d.name), provider(d.registrarId), d.expiresAt ? text('ctxExpires', { date: day(parseT(d.expiresAt)) }) : '', money(d.renewalPrice),
-        text(d.autoRenew === true ? 'ctxAutoOn' : d.autoRenew === false ? 'ctxAutoOff' : 'ctxAutoUnknown'), sites.length ? text('ctxSites', { names: sites.join(', ') }) : text('ctxNoSite')];
+        text(d.autoRenew === true ? 'ctxAutoOn' : d.autoRenew === false ? 'ctxAutoOff' : 'ctxAutoUnknown'), sites.length ? text('ctxSites', { names: sites.join(', ') }) : text('ctxNoSite'), tag('domains', d.id)];
     }));
     list('ctxCards', db.paymentMethods.filter(function (c) { return c.status !== 'closed'; }).map(function (c) {
-      return [card(c.id), c.expMonth && c.expYear ? text('ctxCardExp', { date: c.expMonth + '/' + c.expYear }) : '', c.status === 'active' ? '' : c.status];
+      return [card(c.id), c.expMonth && c.expYear ? text('ctxCardExp', { date: c.expMonth + '/' + c.expYear }) : '', c.status === 'active' ? '' : c.status, tag('paymentMethods', c.id)];
+    }));
+    list('ctxAccounts', db.accounts.filter(function (a) { return a.status !== 'closed'; }).map(function (a) {
+      return [who(a, db.accounts), provider(a.providerId), clean(a.platform), a.status && a.status !== 'active' ? a.status : '', a.twoFA ? text('ctxTwoFA', { v: a.twoFA }) : '', tag('accounts', a.id)];
+    }));
+    list('ctxProviders', db.providers.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); }).map(function (v) {
+      return [provider(v.id), v.kind, tag('providers', v.id)];
     }));
     list('ctxDue', renewals(db, nowMs, nowMs + 30 * DAY, nowMs).map(function (e) {
-      return [day(e.at), text('ctxKind_' + e.kind), e.sub ? plan(e.sub) : clean(e.domain ? e.domain.name : ''), money(e.money)];
+      return [day(e.at), text('ctxKind_' + e.kind), e.sub ? plan(e.sub) : clean(e.domain ? e.domain.name : ''), money(e.money), e.sub ? tag('subscriptions', e.sub.id) : e.domain ? tag('domains', e.domain.id) : ''];
     }));
     var rises = priceRises(db, nowMs);
-    if (rises.length) list('ctxRises', rises.map(function (x) { return [x.c === 'domains' ? clean(x.rec.name) : plan(x.rec), money(x.old) + ' → ' + money(x.new), '+' + x.percent + '%', day(x.at)]; }));
+    if (rises.length) list('ctxRises', rises.map(function (x) { return [x.c === 'domains' ? clean(x.rec.name) : plan(x.rec), money(x.old) + ' → ' + money(x.new), '+' + x.percent + '%', day(x.at), tag(x.c, x.rec.id)]; }));
     var quota = usageAccounts(db);
     list('ctxQuota', quota.map(function (a) {
       var u = usageStatus(db, a.id, nowMs), owned = db.subscriptions.find(function (s) { return s.accountId === a.id && live.indexOf(s.status) >= 0; });
       var windows = u.windows.map(function (w) {
         return text('ctxWindow', { key: text('ctxWin_' + w.key) || w.key, pct: w.value, reset: w.resetsAt ? time(w.resetsAt) : '?' }) + (w.stale || w.expected ? ' ' + text('ctxOld') : '');
       });
-      return [who(a, db.accounts), provider(a.providerId), owned ? clean(aiPlan(db, a, owned, ix)) : '', windows.join('; ') || text('ctxNoNumber')];
+      return [who(a, db.accounts), provider(a.providerId), owned ? clean(aiPlan(db, a, owned, ix)) : '', windows.join('; ') || text('ctxNoNumber'), tag('accounts', a.id)];
     }));
+    return { text: lines.join('\n'), refs: refs };
+  }
+  // ---------- chat: a proposed change ----------
+  // The assistant only proposes. Its answer may end with one <stacktally-change>{json}</stacktally-change> block; chatProposal turns it into
+  // upsert ops on the records the chat text named by code (chatShare refs) and a list of field changes to show. Nothing is written here:
+  // the person presses Apply, and the ops go through the normal write path. No delete, no settings, no field outside CHAT_FIELDS.
+  var CHAT_TYPES = { text: 1, textarea: 1, number: 1, date: 1, money: 1, bool: 1, check: 1, enum: 1, ref: 1 };
+  var CHAT_NAMES = { subscriptions: 'plan', domains: 'domain', paymentMethods: 'card', accounts: 'account', providers: 'provider' };
+  var CHAT_MAX = 20, CHAT_TEXT = 500;
+  function chatFields(c) {
+    return (FIELDS[c] || []).filter(function (f) { return CHAT_TYPES[f[1]] && (f[1] !== 'ref' || CHAT_TAG[f[2]]); });
+  }
+  // The English text that tells the assistant how to propose a change: block shape, codes, and the fields it may set (from FIELDS and SPEC).
+  function chatGuide() {
+    var lines = ['When the person asks to add or change something, say in one or two sentences what you propose, then end the answer with exactly one block:',
+      '<stacktally-change>{"summary":"<one short sentence>","changes":[{"ref":"p1","set":{"price":{"amount":25,"currency":"USD"}}},{"new":"accounts","as":"n1","set":{"providerId":"v2","handle":"name"}},{"new":"subscriptions","set":{"providerId":"v2","accountId":"n1","name":"Plan","status":"active"}}]}</stacktally-change>',
+      'Rules: "ref" is a code from the data (the last column, without the brackets) for a record to change; "new" adds a record of that kind, and "as" lets a later change in the same block point to it. ' +
+      'A reference field takes a code. Dates are YYYY-MM-DD; money is {"amount": number, "currency": "USD"}; null clears a field. Use only the fields below, and only values the person gave or the data shows; ask when something is missing. ' +
+      'You cannot delete anything: to stop a plan set its status. Never put passwords, codes, keys or full card numbers in a block. Nothing changes until the person presses Apply, so never say a change is done.',
+      'Fields you may set:'];
+    Object.keys(CHAT_TAG).forEach(function (c) {
+      var spec = SPEC[c];
+      lines.push('- ' + c + ' (' + CHAT_NAMES[c] + ', codes ' + CHAT_TAG[c] + '1, ' + CHAT_TAG[c] + '2…; required for new: ' + spec.req.join(', ') + '): ' + chatFields(c).map(function (f) {
+        var en = spec.enums && spec.enums[f[0]];
+        return f[0] + ' ' + (f[1] === 'ref' ? 'code ' + CHAT_TAG[f[2]] : en ? '(' + en.filter(function (v) { return v !== null; }).join('|') + ')' : f[1] === 'check' ? 'bool' : f[1] === 'textarea' ? 'text' : f[1]);
+      }).join(', '));
+    });
     return lines.join('\n');
+  }
+  // Splits an answer into the text to show and the block. block: undefined (none), the parsed object, or { error } when it does not parse.
+  // While an answer streams, an unfinished block is hidden too.
+  function chatChangeBlock(answer) {
+    var s = String(answer || ''), at = s.search(/<stacktally-change>/i);
+    if (at < 0) return { text: s, block: undefined };
+    var rest = s.slice(at).replace(/^<stacktally-change>/i, ''), end = rest.search(/<\/stacktally-change>/i), text = s.slice(0, at).trim();
+    if (end < 0) return { text: text, block: undefined, partial: true };
+    var raw = rest.slice(0, end).trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, '');
+    try { return { text: text, block: JSON.parse(raw) }; } catch { return { text: text, block: { error: 'bad_block' } }; }
+  }
+  function chatSlug(v) { return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0111/g, 'd').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32) || 'x'; }
+  function chatValue(f, v, spec) {
+    var ty = f[1];
+    if (ty === 'money') {
+      if (!v || typeof v !== 'object' || Array.isArray(v) || typeof v.amount !== 'number' || !isFinite(v.amount) || v.amount < 0 || typeof v.currency !== 'string' || !CURRENCY_RE.test(v.currency) || Object.keys(v).length !== 2) return undefined;
+      return { amount: v.amount, currency: v.currency };
+    }
+    if (ty === 'number') return typeof v === 'number' && isFinite(v) ? v : undefined;
+    if (ty === 'bool' || ty === 'check') return typeof v === 'boolean' ? v : undefined;
+    if (ty === 'date') return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && parseT(v) != null ? v : undefined;
+    if (ty === 'enum') { var en = spec.enums && spec.enums[f[0]]; return en ? (en.indexOf(v) >= 0 ? v : undefined) : typeof v === 'string' && v.length <= CHAT_TEXT ? v : undefined; }
+    return typeof v === 'string' && v.trim() && v.length <= CHAT_TEXT ? v.trim() : undefined;
+  }
+  // block: the parsed object from chatChangeBlock; refs: the map of the text the assistant read. Returns { ok: true, summary, ops, items }
+  // (items: [{ c, id, isNew, rows: [{ field, type, before, after }] }]) or { ok: false, code, at }.
+  function chatProposal(db, refs, block, nowMs) {
+    function no(code, at) { return { ok: false, code: code, at: at == null ? null : at }; }
+    if (!block || typeof block !== 'object' || Array.isArray(block) || block.error) return no('bad_block');
+    if (Object.keys(block).some(function (k) { return k !== 'summary' && k !== 'changes'; })) return no('bad_block');
+    var list = block.changes;
+    if (!Array.isArray(list) || !list.length) return no('bad_block');
+    if (list.length > CHAT_MAX) return no('too_many');
+    var summary = typeof block.summary === 'string' ? block.summary.trim().slice(0, 200) : '';
+    var ix = index(db), named = {}, taken = {}, ops = [], items = [];
+    function target(code) {
+      if (typeof code !== 'string') return null;
+      if (named[code]) return named[code];
+      var r = refs && Object.prototype.hasOwnProperty.call(refs, code) ? refs[code] : null;
+      return r && CHAT_TAG[r.c] && ix[r.c] && ix[r.c][r.id] ? r : null;
+    }
+    for (var k = 0; k < list.length; k++) {
+      var ch = list[k];
+      if (!ch || typeof ch !== 'object' || Array.isArray(ch) || !ch.set || typeof ch.set !== 'object' || Array.isArray(ch.set)) return no('bad_change', k);
+      if (Object.keys(ch).some(function (x) { return ['ref', 'new', 'as', 'set'].indexOf(x) < 0; })) return no('bad_change', k);
+      var c, id, isNew = ch.new !== undefined;
+      if (isNew === (ch.ref !== undefined)) return no('bad_change', k);
+      if (isNew) {
+        c = ch.new;
+        if (!CHAT_TAG[c]) return no('not_allowed', k);
+        if (ch.as !== undefined && (typeof ch.as !== 'string' || !/^n\d{1,3}$/.test(ch.as) || named[ch.as])) return no('bad_change', k);
+      } else {
+        var t = target(ch.ref);
+        if (!t) return no('unknown_ref', k);
+        if (ch.as !== undefined) return no('bad_change', k);
+        c = t.c; id = t.id;
+      }
+      var spec = SPEC[c], fields = chatFields(c), set = {}, unset = [];
+      var keys = Object.keys(ch.set);
+      if (!keys.length) return no('bad_change', k);
+      for (var j = 0; j < keys.length; j++) {
+        var name = keys[j], f = fields.find(function (x) { return x[0] === name; }), v = ch.set[name];
+        if (!f) return no('not_allowed', k);
+        if (v === null) { if (isNew) return no('bad_value', k); unset.push(name); continue; }
+        if (f[1] === 'ref') {
+          var to = target(v);
+          if (!to || to.c !== f[2]) return no('unknown_ref', k);
+          set[name] = to.id; continue;
+        }
+        var val = chatValue(f, v, spec);
+        if (val === undefined) return no('bad_value', k);
+        set[name] = val;
+      }
+      if (isNew) {
+        var base = spec.prefix + '_' + chatSlug(set.name || set.handle || set.label || set.platform), n = 2;
+        id = base;
+        while ((ix[c] && ix[c][id]) || taken[id]) id = base + '_' + n++;
+        taken[id] = 1;
+        if (ch.as) named[ch.as] = { c: c, id: id };
+      }
+      var rec = isNew ? {} : ix[c][id], rows = [];
+      Object.keys(set).forEach(function (f) { if (!same(rec[f], set[f])) rows.push({ field: f, before: rec[f] === undefined ? null : rec[f], after: set[f] }); });
+      unset = unset.filter(function (f) { return rec[f] !== undefined; });
+      unset.forEach(function (f) { rows.push({ field: f, before: rec[f], after: null }); });
+      if (!rows.length) continue;
+      rows.forEach(function (r) { var f = fields.find(function (x) { return x[0] === r.field; }); r.type = f[1]; r.to = f[1] === 'ref' ? f[2] : undefined; });
+      var op = { op: 'upsert', c: c, id: id, set: set, ev: 'ev_chat', note: summary || null };
+      if (unset.length) op.unset = unset;
+      ops.push(op);
+      items.push({ c: c, id: id, isNew: isNew, rows: rows });
+    }
+    if (!ops.length) return no('nothing');
+    if (!ix.evidence.ev_chat) ops.unshift({ op: 'upsert', c: 'evidence', id: 'ev_chat', set: { type: 'chat', ref: 'stacktally chat', capturedAt: isoVN(nowMs == null ? Date.now() : nowMs).slice(0, 10) } });
+    var trial;
+    try { trial = applyOps(db, ops, 'ui', nowMs); } catch { return no('bad_change'); }
+    var v = validate(trial.db);
+    if (!v.ok) return { ok: false, code: 'invalid', at: null, errors: v.errors };
+    return { ok: true, summary: summary, ops: ops, items: items };
   }
   function includePaid(total, item) {
     if (item.amount == null) {
@@ -2595,7 +2753,7 @@ var core = (function () {
     exampleReminder: exampleReminder, exportJson: exportJson, SCHEMA_VERSION: SCHEMA_VERSION, SPEC: SPEC, SETTINGS_SPEC: SETTINGS_SPEC, COLLECTIONS: COLLECTIONS, DAY: DAY, emptyDb: emptyDb, migrate: migrate, validate: validate, scanSecrets: scanSecrets, maskCardNumbers: maskCardNumbers,
     applyOps: applyOps, rebase: rebase, serialize: serialize, index: index, parseT: parseT, vn: vn, fromVN: fromVN, isoVN: isoVN, monthRange: monthRange, addCycle: addCycle,
     fxRate: fxRate, fxInfo: fxInfo, fxCurrencies: fxCurrencies, reportCurrencyOf: reportCurrencyOf, toReport: toReport, convertColumn: convertColumn, parseRate: parseRate, formatMoney: formatMoney, currencyDigits: currencyDigits, safeUrl: safeUrl, concentrationRisks: concentrationRisks, configure: configure, tzStr: tzStr, toVND: toVND, latestObs: latestObs, claudeStatus: claudeStatus, usageHistory: usageHistory, usageStatus: usageStatus, usageAccounts: usageAccounts, nextWeekday: nextWeekday, renewals: renewals, spend: spend, txnAmount: txnAmount, txnTime: txnTime,
-    accountName, aiPlan, planWho, planTitle, aiSpend, aiSpendText, chatContext, currentMonth,
+    accountName, aiPlan, planWho, planTitle, aiSpend, aiSpendText, chatContext, chatShare, chatGuide, chatChangeBlock, chatProposal, currentMonth, FIELDS,
     statementPeriod: statementPeriod, paidItems: paidItems, nextOf: nextOf, monthlyCost: monthlyCost, recurring: recurring, recurringItems: recurringItems, domainYear: domainYear, forecastWindow: forecastWindow, forecastMonth: forecastMonth, projectCosts: projectCosts, budgetStatus: budgetStatus,
     matchCandidates: matchCandidates, matchPrep: matchPrep, payOps: payOps, matchOps: matchOps, invertOps: invertOps, canUndo: canUndo, cancelOps: cancelOps, resumeOps: resumeOps, cycleKeyOf: cycleKeyOf, duplicateSuspects: duplicateSuspects, verificationQueue: verificationQueue, parseCSV: parseCSV, csvToOps: csvToOps, savingsHints: savingsHints,
     detectImportFormat: detectImportFormat, wallosToOps: wallosToOps, wallosBatches: wallosBatches, mergeOps: mergeOps,

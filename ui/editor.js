@@ -1,4 +1,4 @@
-import { FIELDS, fieldOf, flabel, groupsOf, restOf } from './drawer.js';
+import { fieldOf, fieldsOf, flabel, groupsOf, restOf } from './drawer.js';
 import { errText } from './lib/i18n.js';
 import { cardFace } from './lib/cardface.js';
 import { h, sectionHead } from './lib/dom.js';
@@ -92,7 +92,7 @@ export function editor() {
 }
 export function readForm(form, c, old, partial = false) {
   var set = {}, fd = new FormData(form);
-  FIELDS[c].forEach(function (f) {
+  fieldsOf(c).forEach(function (f) {
     var k = f[0], ty = f[1], v;
     if (partial && !fd.has(ctlName(f))) return;
     if (ty === 'refs') v = fd.getAll(k);

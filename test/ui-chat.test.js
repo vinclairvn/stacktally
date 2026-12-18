@@ -5,11 +5,11 @@ import { core } from '../src/core/index.js';
 globalThis.core = core;
 const noop = () => {};
 const element = () => ({ addEventListener: noop, focus: noop, appendChild: noop, remove: noop, style: {}, dataset: {}, setAttribute: noop, querySelector: () => null, querySelectorAll: () => [] });
-globalThis.document = { ...element(), documentElement: element(), getElementById: element, createElement: element, body: element() };
+globalThis.document = { ...element(), documentElement: element(), getElementById: element, createElement: element, createTextNode: element, body: element() };
 globalThis.window = { addEventListener: noop, dispatchEvent: noop, scrollTo: noop };
 globalThis.localStorage = { getItem: () => null, setItem: noop };
 const { S } = await import('../ui/state.js');
-const { applyEvent, chatAccounts, chatBlocked, chatSource, logHtml, noteHtml, recordsIn, whoHtml } = await import('../ui/chat.js');
+const { applyChange, applyEvent, chatAccounts, chatBlocked, chatSource, logHtml, noteHtml, recordsIn, whoHtml } = await import('../ui/chat.js');
 const { accountActs, usageRows } = await import('../ui/lib/rail.js');
 const { setLang } = await import('../ui/lib/i18n.js');
 
@@ -116,4 +116,59 @@ test('Chat is offered only on an account with an active Codex link, and says why
   S.usage.sources = [{ ...link, adapter: 'claude-code' }];
   assert.equal(chatSource('acct_1'), null);
   assert.match(chatBlocked(row), /Anthropic/);
+});
+
+test('a proposed change shows its fields and Apply only while the data is what the assistant read', () => {
+  const block = '<stacktally-change>{"summary":"New handle","changes":[{"ref":"a1","set":{"handle":"home","twoFA":"on"}}]}</stacktally-change>';
+  const c = { ...convo(), busy: false, refs: { a1: { c: 'accounts', id: 'acct_1' } }, rev: 0 };
+  S.baseRev = 0; S.pending = []; S.saving = false;
+  applyEvent(c, { seq: 1, type: 'user', text: 'Rename it', shared: true });
+  applyEvent(c, { seq: 2, type: 'text', text: 'I propose a new handle.\n' + block.slice(0, 30) });
+  assert.doesNotMatch(logHtml(c), /stacktally-change/, 'an unfinished block is never shown');
+  applyEvent(c, { seq: 3, type: 'text', text: block.slice(30) });
+  assert.doesNotMatch(logHtml(c), /data-chat="apply"/, 'no Apply before the answer is finished');
+  applyEvent(c, { seq: 4, type: 'end', status: 'completed', tokens: null });
+  const html = logHtml(c);
+  assert.doesNotMatch(html, /stacktally-change|"changes"/);
+  assert.match(html, /I propose a new handle\./);
+  assert.match(html, /Proposed change/);
+  assert.match(html, /<s>work<\/s><span class="chat-ch-to">→<\/span><b class="chat-ch-new">home<\/b>/);
+  assert.match(html, /data-chat="apply" data-i="0"/);
+  S.baseRev = 1;
+  assert.doesNotMatch(logHtml(c), /data-chat="apply"/, 'data changed since the assistant read it');
+  assert.match(logHtml(c), /Ask again/);
+  S.baseRev = 0;
+  c.turns[0].skipped = true;
+  assert.match(logHtml(c), /Dismissed\. Nothing was changed\./);
+});
+
+test('a proposal that cannot be used says why, and one without data says to send the data', () => {
+  const c = { ...convo(), busy: false, refs: null, rev: 0 };
+  S.baseRev = 0; S.pending = [];
+  applyEvent(c, { seq: 1, type: 'user', text: 'x' });
+  applyEvent(c, { seq: 2, type: 'text', text: 'Ok <stacktally-change>{"changes":[{"ref":"a1","set":{"handle":"x"}}]}</stacktally-change>' });
+  applyEvent(c, { seq: 3, type: 'end', status: 'completed' });
+  assert.match(logHtml(c), /did not get your data/);
+  const d = { ...convo(), busy: false, refs: { a1: { c: 'accounts', id: 'acct_1' } }, rev: 0 };
+  applyEvent(d, { seq: 1, type: 'user', text: 'x' });
+  applyEvent(d, { seq: 2, type: 'text', text: 'Ok <stacktally-change>{"changes":[{"ref":"a1","op":"delete","set":{}}]}</stacktally-change>' });
+  applyEvent(d, { seq: 3, type: 'end', status: 'completed' });
+  assert.match(logHtml(d), /cannot be used: one change is not in the expected shape/);
+});
+
+test('Apply writes the change through the normal edit path once, and then the card says it is done', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // the Undo toast
+  S.base = S.db; S.baseRev = 0; S.pending = []; S.saving = false; S.mode = 'ro';
+  const c = { ...convo(), busy: false, refs: { a1: { c: 'accounts', id: 'acct_1' } }, rev: 0 };
+  applyEvent(c, { seq: 1, type: 'user', text: 'x' });
+  applyEvent(c, { seq: 2, type: 'text', text: 'Ok <stacktally-change>{"changes":[{"ref":"a1","set":{"twoFA":"on"}}]}</stacktally-change>' });
+  applyEvent(c, { seq: 3, type: 'end', status: 'completed' });
+  logHtml(c);
+  applyChange(c, c.turns[0]);
+  assert.equal(S.db.accounts[0].twoFA, 'on');
+  assert.equal(S.pending.filter(o => o.c === 'accounts').length, 1);
+  assert.match(logHtml(c), /Applied\./);
+  applyChange(c, c.turns[0]);
+  assert.equal(S.pending.filter(o => o.c === 'accounts').length, 1, 'a second click writes nothing');
+  S.pending = []; S.db = S.base;
 });

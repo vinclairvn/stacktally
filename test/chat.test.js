@@ -115,6 +115,17 @@ test('a conversation answers only to its own key, and only a few are open at a t
   assert.deepEqual([fake.log.opened, fake.log.closed], [4, 4]);
 });
 
+test('the assistant is told it may only propose a change, and how', async t => {
+  let told;
+  const fake = fakeChat();
+  const { service } = setup(t, {}, { openers: { codex: options => { told = options.instructions; return fake.openChat(options); } } });
+  await service.request('open', { source: 'src_1' });
+  assert.match(told, /You cannot change anything yourself/);
+  assert.match(told, /<stacktally-change>/);
+  assert.match(told, /never say a change is done/);
+  assert.doesNotMatch(told, /delete"|"op"/);
+});
+
 test('an idle conversation ends its program', async t => {
   const { service, fake } = setup(t, {}, { idle: 30 });
   await service.request('open', { source: 'src_1' });
@@ -132,6 +143,12 @@ test('spending leaves only as the text that was shown, and the chat text never r
   await read(service, chat, after);
   assert.equal(fake.log.sent.length, 1);
   assert.ok(fake.log.sent[0].text.includes(shown.text) && fake.log.sent[0].text.endsWith('private question'));
+  // The codes that name records stay in the tab: the text that left has codes, never the record ids behind them.
+  assert.ok(Object.keys(shown.refs).length > 5 && Number.isSafeInteger(shown.rev));
+  for (const [code, ref] of Object.entries(shown.refs)) {
+    assert.ok(fake.log.sent[0].text.includes('[' + code + ']') || !shown.text.includes('[' + code + ']'), code);
+    assert.equal(fake.log.sent[0].text.includes(ref.id), false, ref.id);
+  }
   // The next question goes alone unless the browser attaches the data again.
   const second = await service.request('send', ask(chat, 'second question', {}));
   await read(service, chat, second.after);

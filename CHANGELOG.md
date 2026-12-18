@@ -2,6 +2,15 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Chat can propose changes: ask it to update a price, a renewal date, a card or a status, or to add an account, a plan, a domain or a card. The panel shows each field before and after; nothing is written until you press Apply, and Undo puts it back. The assistant cannot delete anything.
+
+### Changed
+- The data text sent with a chat question ends each row with a short code (`p1`, `d2`, `a3`…) and now lists accounts and providers. The codes map to records only inside your browser tab.
+- The list of editable fields per record moved from the UI into the core (`core.FIELDS`).
+
 ## [0.4.2] - 2026-12-17
 
 ### Changed
